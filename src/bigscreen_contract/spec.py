@@ -40,6 +40,12 @@ ERROR_CODES = frozenset(
 # when there is none.
 EXAMPLE_ORIGIN = "https://trusted.invalid"
 
+# Section 1, "String bounds": the same in the bridge and in every component.
+MAX_URL_LENGTH = 2048
+TEXT = {"min_length": 1, "max_length": 200}  # titles and messages
+ID_RULE = {"pattern": r"[A-Za-z0-9_.:-]+", "min_length": 1, "max_length": 128}
+ICON_RULE = {"pattern": r"[A-Za-z0-9_.-]+", "min_length": 1, "max_length": 128}
+
 KINDS = frozenset({"str", "number", "bool", "object", "list", "url", "value", "content", "params"})
 
 
@@ -53,6 +59,7 @@ class Arg:
     minimum: float | None = None
     maximum: float | None = None
     pattern: str | None = None  # full match
+    min_length: int | None = None
     max_length: int | None = None
     min_items: int | None = None
     max_items: int | None = None
@@ -105,8 +112,9 @@ def _has_control(text: str) -> bool:
 
 
 def url_problem(value: object) -> str | None:
-    """Section 2 URL rules except trust: http or https, a host, no user-info."""
-    if not isinstance(value, str) or not value or _has_control(value):
+    """Section 1 string bounds and section 2 URL rules except trust: 1..2048 characters, http or
+    https, a host, no user-info."""
+    if not isinstance(value, str) or not 1 <= len(value) <= MAX_URL_LENGTH or _has_control(value):
         return "must be an http or https URL"
     try:
         parts = urlsplit(value)
@@ -172,6 +180,8 @@ def value_problem(arg: Arg, value: object, where: str = "") -> str | None:
             return f"{name} must not contain control characters"
         if arg.max_length is not None and len(value) > arg.max_length:
             return f"{name} is longer than {arg.max_length} characters"
+        if arg.min_length is not None and len(value) < arg.min_length:
+            return f"{name} is shorter than {arg.min_length} characters"
         if arg.pattern is not None and not re.fullmatch(arg.pattern, value):
             return f"{name} does not have the required form"
         return None
@@ -186,8 +196,11 @@ def value_problem(arg: Arg, value: object, where: str = "") -> str | None:
     if kind == "bool":
         return None if isinstance(value, bool) else f"{name} must be true or false"
     if kind == "value":
-        if isinstance(value, dict | list):
-            return f"{name} must be a single value"
+        # A sensor value: a string of 1..64 characters or a finite number.
+        if _is_number(value):
+            return None
+        if not isinstance(value, str) or not 1 <= len(value) <= 64 or _has_control(value):
+            return f"{name} must be a string of 1 to 64 characters or a number"
         return None
     if kind == "url":
         problem = url_problem(value)
@@ -230,11 +243,13 @@ def _candidates(arg: Arg) -> list[object]:
     kind = arg.kind
     if kind == "url":
         # Scheme and user-info are probed by the Glance checks: they may also answer `untrusted`.
-        out: list[object] = [1, True, [], {}, "", "not a url"]
+        out: list[object] = [1, True, [], {}, "", "not a url", EXAMPLE_ORIGIN + "/" + "a" * MAX_URL_LENGTH]
     elif kind == "str":
         out = [1, True, [], {}, "a\x07b", "zz not valid!", ""]
         if arg.max_length is not None:
             out.append("a" * (arg.max_length + 1))
+        if arg.min_length:
+            out.append("a" * (arg.min_length - 1))
     elif kind == "number":
         out = ["50", True, [], {}]
         if arg.minimum is not None:
@@ -244,7 +259,7 @@ def _candidates(arg: Arg) -> list[object]:
     elif kind == "bool":
         out = [1, 0, "true", []]
     elif kind == "value":
-        out = [[], {}]
+        out = [[], {}, True, "", "a" * 65]
     elif kind == "list":
         out = ["x", {}, 1]
         if arg.items is not None:
@@ -290,6 +305,20 @@ def invalid_values(arg: Arg) -> list[object]:
     return seen
 
 
+def boundary_values(arg: Arg) -> list[object]:
+    """Valid values at the edges of `arg`'s rule: section 1 says a component is never stricter."""
+    out: list[object] = []
+    if arg.kind == "str" and not arg.choices:
+        for length in (arg.min_length, arg.max_length):
+            if length:
+                out.append("a" * length)
+    elif arg.kind == "number":
+        out = [b for b in (arg.minimum, arg.maximum) if b is not None]
+    elif arg.kind == "url":
+        out.append(EXAMPLE_ORIGIN + "/" + "a" * (MAX_URL_LENGTH - len(EXAMPLE_ORIGIN) - 1))
+    return [value for value in out if value_problem(arg, value) is None]
+
+
 def contains_url(value: object) -> bool:
     if isinstance(value, str):
         return value.startswith(EXAMPLE_ORIGIN)
@@ -314,7 +343,7 @@ def with_origin(value: object, trusted: str) -> object:
 # --- section 2: Glance -------------------------------------------------------------------------
 
 IMAGE_URL = f"{EXAMPLE_ORIGIN}/image.jpg"
-TITLE = Arg("title", "str", example="Front door")
+TITLE = Arg("title", "str", example="Front door", **TEXT)
 SOURCE = Arg(
     "source",
     "object",
@@ -325,7 +354,7 @@ SOURCE = Arg(
     ),
 )
 CAMERA_FIELDS = (
-    Arg("entity", "str", required=True, pattern=r"camera\.[a-z0-9_]+", example="camera.front_door"),
+    Arg("entity", "str", required=True, pattern=r"camera\.[a-z0-9_]{1,255}", example="camera.front_door"),
     TITLE,
     # Absent: the request is forwarded to Home Assistant (section 2); present: at least one.
     Arg("sources", "list", min_items=1, items=SOURCE, example=[SOURCE.example]),
@@ -340,13 +369,14 @@ CONTENT_TYPES: Mapping[str, tuple[Arg, ...]] = MappingProxyType(
         "video": (TYPE, Arg("url", "url", required=True, example=f"{EXAMPLE_ORIGIN}/clip.mp4"), TITLE),
         "notification": (
             TYPE,
-            Arg("title", "str", required=True, example="Washing machine"),
-            Arg("message", "str", max_length=500, example="The cycle has finished."),
-            Arg("icon", "str", example="dialog-information"),
+            Arg("title", "str", required=True, example="Washing machine", **TEXT),
+            # Section 2's table still says "<= 500"; section 1's bounds (normative) say 1..200.
+            Arg("message", "str", example="The cycle has finished.", **TEXT),
+            Arg("icon", "str", example="dialog-information", **ICON_RULE),
         ),
         "sensor": (
             TYPE,
-            Arg("title", "str", required=True, example="Living room"),
+            Arg("title", "str", required=True, example="Living room", **TEXT),
             Arg(
                 "items",
                 "list",
@@ -359,16 +389,18 @@ CONTENT_TYPES: Mapping[str, tuple[Arg, ...]] = MappingProxyType(
                     "object",
                     example={"label": "Temperature", "value": "21.5", "unit": "°C"},
                     fields=(
-                        Arg("label", "str", required=True, example="Temperature"),
+                        Arg(
+                            "label", "str", required=True, min_length=1, max_length=64, example="Temperature"
+                        ),
                         Arg("value", "value", required=True, example="21.5"),
-                        Arg("unit", "str", example="°C"),
+                        Arg("unit", "str", min_length=1, max_length=16, example="°C"),
                     ),
                 ),
             ),
         ),
         "experience": (
             TYPE,
-            Arg("experience", "str", required=True, example="tv-controls"),
+            Arg("experience", "str", required=True, example="tv-controls", **ID_RULE),
             Arg("params", "params", example={}),
         ),
     }
@@ -407,7 +439,7 @@ EXPERIENCE_PARAMS: Mapping[str, tuple[Arg, ...]] = MappingProxyType(
 )
 
 PRESENTATIONS = ("passive", "interactive", "fullscreen")
-OVERLAY_ID = Arg("overlay_id", "str", example="o-1")
+OVERLAY_ID = Arg("overlay_id", "str", example="o-1", **ID_RULE)
 GLANCE_COMMANDS = (
     Command(
         "show",
@@ -439,7 +471,7 @@ GLANCE_COMMANDS = (
     Command(
         "open",
         args=(
-            Arg("experience", "str", required=True, example="tv-controls"),
+            Arg("experience", "str", required=True, example="tv-controls", **ID_RULE),
             Arg("params", "params", example={}),
             Arg("presentation", "str", choices=PRESENTATIONS, example="fullscreen"),
             Arg("pause_media", "bool", example=False),
@@ -527,18 +559,32 @@ STYLES = ("kenburns", "pan", "crossfade", "still")
 CONFIGURE_ARGS = (
     Arg("enabled", "bool", example=True),
     Arg("source", "str", choices=("scenic", "immich"), example="scenic"),
-    Arg("collection", "str", example="all"),
+    Arg("collection", "str", example="all", **ID_RULE),
     Arg("style", "str", choices=STYLES, example="kenburns"),
     Arg("interval", "number", minimum=5, maximum=3600, example=60),
     Arg("show_clock", "bool", example=True),
     Arg("show_date", "bool", example=True),
     Arg("show_music", "bool", example=True),
     Arg("idle_timeout", "number", minimum=30, maximum=86400, example=600),
-    Arg("albums", "list", max_items=50, items=Arg("id", "str", example=ALBUM_ID), example=[ALBUM_ID]),
-    Arg("people", "list", max_items=20, items=Arg("id", "str", example=ALBUM_ID), example=[ALBUM_ID]),
+    Arg(
+        "albums",
+        "list",
+        max_items=50,
+        items=Arg("id", "str", example=ALBUM_ID, **ID_RULE),
+        example=[ALBUM_ID],
+    ),
+    Arg(
+        "people",
+        "list",
+        max_items=20,
+        items=Arg("id", "str", example=ALBUM_ID, **ID_RULE),
+        example=[ALBUM_ID],
+    ),
     Arg("people_match", "str", choices=("any", "all"), example="any"),
     Arg("favorites", "bool", example=False),
-    Arg("tags", "list", max_items=20, items=Arg("id", "str", example=ALBUM_ID), example=[ALBUM_ID]),
+    Arg(
+        "tags", "list", max_items=20, items=Arg("id", "str", example=ALBUM_ID, **ID_RULE), example=[ALBUM_ID]
+    ),
     # The contract says "ISO dates"; null (no limit) is how a date is cleared.
     Arg("taken_after", "str", pattern=DATE, nullable=True, example="2020-01-01"),
     Arg("taken_before", "str", pattern=DATE, nullable=True, example="2030-12-31"),
@@ -667,6 +713,7 @@ ASSIST = ComponentSpec(
             "pipeline": _str_or_none,
             "conversation": _bool,
             "partial_transcription": _bool,
+            "last_outcome": lambda v: v in (None, "done", "cancelled", "error"),
         }
     ),
 )

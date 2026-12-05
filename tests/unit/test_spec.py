@@ -132,8 +132,41 @@ def test_invalid_values_of_text():
     values = spec.invalid_values(key)
     assert "a" * 65 in values and "" in values and "a\x07b" in values
     message = spec.CONTENT_TYPES["notification"][2]
-    assert "a" * 501 in spec.invalid_values(message)
+    assert "a" * 201 in spec.invalid_values(message) and "" in spec.invalid_values(message)
     assert spec.value_problem(message, "two\nlines") is None
+
+
+def test_sensor_values_are_short_strings_or_finite_numbers():
+    value = spec.CONTENT_TYPES["sensor"][2].items.fields[1]
+    for good in ("on", 21.5, 0, "a" * 64):
+        assert spec.value_problem(value, good) is None
+    for bad in (True, "", "a" * 65, float("nan"), [], {}):
+        assert spec.value_problem(value, bad) is not None
+
+
+def test_string_bounds_of_section_1():
+    show = spec.GLANCE.commands["show"]
+    assert spec.value_problem(show.arg("content"), {"type": "notification", "title": "a" * 200}) is None
+    assert spec.value_problem(show.arg("content"), {"type": "notification", "title": "a" * 201})
+    entity = spec.CAMERA_FIELDS[0]
+    assert spec.value_problem(entity, "camera." + "a" * 255) is None
+    assert spec.value_problem(entity, "camera." + "a" * 256)
+    collection = spec.AMBIENT.commands["configure"].arg("collection")
+    assert spec.value_problem(collection, "Album:2024_x.y-z") is None
+    assert spec.value_problem(collection, "a b")
+    assert spec.url_problem("https://h/" + "a" * 2038) is None
+    assert spec.url_problem("https://h/" + "a" * 2039)
+
+
+def test_boundary_values_are_valid():
+    show = spec.GLANCE.commands["show"]
+    assert spec.boundary_values(show.arg("priority")) == [0, 100]
+    assert spec.boundary_values(show.arg("key")) == ["a" * 64]
+    assert spec.boundary_values(show.arg("presentation")) == []
+    assert spec.boundary_values(show.arg("muted")) == []
+    url = spec.boundary_values(spec.CONTENT_TYPES["image"][1])
+    assert len(url[0]) == 2048 and spec.contains_url(url[0])
+    assert spec.boundary_values(spec.TITLE) == ["a", "a" * 200]
 
 
 def test_nullable_dates_accept_null():
@@ -218,6 +251,7 @@ def test_state_keys_per_component():
         "pipeline",
         "conversation",
         "partial_transcription",
+        "last_outcome",
     }
 
 
@@ -241,6 +275,7 @@ def test_state_key_predicates():
     assert not s["wake_word"]({"enabled": True, "mode": "zz", "phrases": []})
     assert s["microphone"]({"available": True, "muted": False})
     assert not s["microphone"]({"available": True})
+    assert s["last_outcome"](None) and s["last_outcome"]("done") and not s["last_outcome"]("ok")
 
 
 def test_unknown_kind_is_refused():

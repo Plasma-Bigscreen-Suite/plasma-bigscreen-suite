@@ -67,4 +67,14 @@ async def test_second_instance_exit_status(private_bus, connection):
     assert await process.start_second() == 3
     hanging = launcher(private_bus, "ignores_sigterm.py")
     assert await hanging.start_second(wait=0.3) == -1
+    watched = []
+
+    async def watch():
+        watched.append(1)
+        if len(watched) == 3:
+            raise RuntimeError("stop watching")
+
+    with pytest.raises(RuntimeError):
+        await hanging.start_second(wait=5, watch=watch)
+    assert len(watched) == 3
     await process.stop()

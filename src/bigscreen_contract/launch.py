@@ -8,7 +8,7 @@ import os
 import signal
 import tempfile
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
 
 from dbus_next import Message, MessageType
@@ -109,12 +109,23 @@ class Launcher:
             return 0
         return await self._stop(self.process)
 
-    async def start_second(self, wait: float = 5.0) -> int:
-        """Start a second instance: its exit status within `wait` seconds, else -1 (then killed)."""
+    async def start_second(
+        self, wait: float = 5.0, watch: Callable[[], Awaitable[None]] | None = None
+    ) -> int:
+        """Start a second instance: its exit status within `wait` seconds, else -1 (then killed).
+
+        `watch` is awaited while the second instance runs; an exception from it stops the wait
+        (the second instance is killed either way)."""
         process = await self._spawn(self.log.with_name("second.log"))
+        deadline = time.monotonic() + wait
         try:
-            return await asyncio.wait_for(process.wait(), wait)
-        except TimeoutError:
-            os.killpg(process.pid, signal.SIGKILL)
-            await process.wait()
+            while time.monotonic() < deadline:
+                with contextlib.suppress(TimeoutError):
+                    return await asyncio.wait_for(process.wait(), POLL)
+                if watch is not None:
+                    await watch()
             return -1
+        finally:
+            if process.returncode is None:
+                os.killpg(process.pid, signal.SIGKILL)
+                await process.wait()

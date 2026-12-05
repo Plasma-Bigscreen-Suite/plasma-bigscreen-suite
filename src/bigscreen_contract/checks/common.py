@@ -342,11 +342,16 @@ async def capabilities(target: Target) -> None:
 async def single_instance(target: Target) -> None:
     """A second instance leaves the name with the first, which keeps answering."""
     owner = target.owner
-    status = await target.launcher.start_second()
+
+    async def unchanged() -> None:
+        current = await name_owner(target.bus, target.bus_name)
+        expect(current == owner, "a second instance took the bus name from the first")
+
+    status = await target.launcher.start_second(watch=unchanged)
     target.note(
         "the second instance " + ("kept running (killed after 5 s)" if status == -1 else f"exited {status}")
     )
-    expect(await name_owner(target.bus, target.bus_name) == owner, "the second instance took the bus name")
+    await unchanged()
     await target.state()
 
 

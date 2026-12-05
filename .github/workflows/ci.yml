@@ -30,6 +30,7 @@ jobs:
       source: src/bigscreen_contract src/bigscreen_suite
       unit: tests/unit
       component: tests/component
+      integration: tests/integration
 
   report:
     needs: [ci]

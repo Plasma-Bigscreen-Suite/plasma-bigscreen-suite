@@ -18,6 +18,24 @@ the cross-repository tests. It holds no application source code.
   engineering standard, known limits.
 - [docs/inventory.md](docs/inventory.md): the audit of every existing repository.
 - [docs/contracts.md](docs/contracts.md): every shared interface, version 1.
+- [docs/testing.md](docs/testing.md): the contract-test kit and the fake components.
 
-Status: the contracts are defined; the three new components and the extensions to the bridge, the
-integration and the remote are being implemented against them. Nothing here is released yet.
+## Developing against the contracts
+
+The contract-test kit checks a component over D-Bus against [docs/contracts.md](docs/contracts.md),
+on a private bus it starts itself (no real session, no display). One command, from a component's
+repository:
+
+```sh
+pip install "plasma-bigscreen-suite[kit] @ git+https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite@main"
+bigscreen-contract check glance --launch "build/bin/plasma-glance-service" --junitxml contract.xml
+```
+
+(`ambient` and `assist` likewise.) `bigscreen-contract list` names every check and the section it
+enforces; `bigscreen-contract fake glance|ambient|assist|bridge|screensaver|player` serves a
+reference fake to develop against. Details, CI wiring and limits: [docs/testing.md](docs/testing.md).
+
+Status: the contracts are defined and the contract-test kit with its fake components is in this
+repository; the three new components and the extensions to the bridge, the integration and the
+remote are being implemented against them. The installer, the pinned compatible set and the
+cross-repository tests follow when the components have releases.

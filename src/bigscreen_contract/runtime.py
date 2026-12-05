@@ -143,12 +143,12 @@ class Runtime:
             reasons["bridge"] = "turned off with --no-bridge"
         bus_name = options.bus_name or component.bus_name
         if options.launch:
+            self.scratch = Path(tempfile.mkdtemp(prefix="bigscreen-contract-"))
             if self.private is not None:
                 env = self.private.environment(options.env)
             else:
-                self.scratch = Path(tempfile.mkdtemp(prefix="bigscreen-contract-"))
                 env = child_environment(address, self.scratch, options.env)
-            self.launcher = Launcher(options.launch, env)
+            self.launcher = Launcher(options.launch, env, self.scratch)
             try:
                 await self.launcher.start(kit, bus_name, options.launch_timeout)
             except Exception as error:

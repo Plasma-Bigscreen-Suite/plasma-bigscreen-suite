@@ -6,7 +6,6 @@ import asyncio
 import contextlib
 import os
 import signal
-import tempfile
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
@@ -43,7 +42,7 @@ class Launcher:
         self,
         argv: Sequence[str],
         env: Mapping[str, str],
-        log_dir: Path | None = None,
+        log_dir: Path,
         grace: float = 5.0,
     ) -> None:
         if not argv:
@@ -51,7 +50,7 @@ class Launcher:
         self.argv = list(argv)
         self.env = dict(env)
         self.grace = grace
-        self.log = Path(log_dir or tempfile.mkdtemp(prefix="bigscreen-contract-log-")) / "component.log"
+        self.log = Path(log_dir) / "component.log"  # the caller owns log_dir and removes it
         self.process: asyncio.subprocess.Process | None = None
 
     async def _spawn(self, log: Path) -> asyncio.subprocess.Process:

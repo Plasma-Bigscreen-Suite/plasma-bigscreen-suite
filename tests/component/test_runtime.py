@@ -65,3 +65,26 @@ async def test_peers_already_on_the_bus_are_reported(private_bus, connection):
     finally:
         await asyncio.to_thread(runtime.stop)
     assert not runtime.scratch.exists()
+
+
+def test_the_component_log_is_removed_with_the_session():
+    import sys
+
+    runtime = Runtime(
+        Options("assist", launch=[sys.executable, "-m", "bigscreen_contract", "fake", "assist", "--session"])
+    )
+    runtime.start()
+    try:
+        assert runtime.launcher.log.parent == runtime.scratch and runtime.launcher.log.exists()
+    finally:
+        runtime.stop()
+    assert not runtime.scratch.exists()
+
+
+def test_a_failed_launch_leaves_no_files():
+    import sys
+
+    runtime = Runtime(Options("assist", launch=[sys.executable, "-c", "raise SystemExit(4)"]))
+    with pytest.raises(SetupError, match="exited with status 4"):
+        runtime.start()
+    assert runtime.scratch is not None and not runtime.scratch.exists()

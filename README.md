@@ -16,6 +16,7 @@ the cross-repository tests. It holds no application source code.
 
 - [docs/architecture.md](docs/architecture.md): inventory, what is reused, decisions, the
   engineering standard, known limits.
+- [docs/inventory.md](docs/inventory.md): the audit of every existing repository.
 - [docs/contracts.md](docs/contracts.md): every shared interface, version 1.
 
 Status: the contracts are defined; the three new components and the extensions to the bridge, the

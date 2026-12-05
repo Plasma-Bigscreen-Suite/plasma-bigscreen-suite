@@ -18,6 +18,9 @@ KWin 6.8.2 on Wayland, Qt 6.11.1, LayerShellQt 6.8.2, PipeWire, AMD Radeon 680M,
 
 
 
+What each repository exposes, what is reusable, what is missing and what is wrong today is in
+[inventory.md](inventory.md).
+
 ## 2. Reuse matrix
 
 | Requirement of the original specification | Decision | Where |

@@ -267,11 +267,15 @@ carrying the events of section 6. The same events are fired on the Home Assistan
 
 Action type `dbus`: `{ dbus = { service, path, interface, method, args = [...] } }`. Strings,
 integers, floats and booleans only; fire and forget; fails open when the service is absent.
-Component actions use it to call `Execute` with a fixed request.
+Component actions use it to call `Execute` with a fixed request. The text `{id}` in a string
+argument is replaced by a new UUID on every press (the same one in every argument of that call),
+which gives each request its id; nothing else is substituted.
 
 State conditions: `[state.NAME]` with `service`, `path`, `interface`, `property`; and on a button
 an ordered `when = [ { state = "NAME", equals = "value" | in = [...], tap = ..., hold = ... } ]`
-list tried before the existing `apps` / `global` / `default` bindings. A condition whose service
+list tried before the existing `apps` / `global` / `default` bindings. Values are compared as exact text (booleans as
+`true`/`false`, integers in decimal; other types match nothing), and reading a state never starts
+its service. A condition whose service
 is absent or whose value does not match is false, so a button keeps its existing behaviour when a
 component is not installed or shows nothing.
 

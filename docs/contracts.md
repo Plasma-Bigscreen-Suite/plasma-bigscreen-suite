@@ -266,21 +266,26 @@ carrying the events of section 6. The same events are fired on the Home Assistan
 ## 8. Remote additions
 
 Action type `dbus`: `{ dbus = { service, path, interface, method, args = [...] } }`. Strings,
-integers, floats and booleans only; fire and forget; fails open when the service is absent.
+integers, floats and booleans only, sent as `s`, `i` (`x` beyond 32 bits), `d` and `b`; fire and
+forget; fails open when the service is absent. A `dbus` action may start a service that has a
+D-Bus activation file; evaluating a condition never starts one.
 Component actions use it to call `Execute` with a fixed request. The text `{id}` in a string
 argument is replaced by a new UUID on every press (the same one in every argument of that call),
 which gives each request its id; nothing else is substituted.
 
 State conditions: `[state.NAME]` with `service`, `path`, `interface`, `property`; and on a button
-an ordered `when = [ { state = "NAME", equals = "value" | in = [...], tap = ..., hold = ... } ]`
+an ordered `when = [ { state = "NAME", equals = "value" | in = [...], tap = ..., hold = ..., repeat = ... } ]`
 list tried before the existing `apps` / `global` / `default` bindings. Values are compared as exact text (booleans as
 `true`/`false`, integers in decimal; other types match nothing), and reading a state never starts
 its service. A condition whose service
 is absent or whose value does not match is false, so a button keeps its existing behaviour when a
 component is not installed or shows nothing.
 
+A state is unknown, and so matches nothing, until its first read has answered; the cache then
+follows `PropertiesChanged`, which section 1 requires every component to emit for `State`.
+
 Shipped presets (off until the user assigns them to a button): assistant activate / cancel; Glance
-expand, minimize, dismiss, open TV controls; Ambient start, stop.
+expand, minimize, dismiss, toggle, open TV controls; Ambient start, stop.
 
 ## 9. Stacking and coexistence
 

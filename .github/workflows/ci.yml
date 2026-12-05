@@ -29,6 +29,7 @@ jobs:
       apt-packages: dbus-daemon
       source: src/bigscreen_contract src/bigscreen_suite
       unit: tests/unit
+      component: tests/component
 
   report:
     needs: [ci]

@@ -72,7 +72,7 @@ Rules for every component:
   private (tokens, signed URLs, photo paths) is returned by `get_state`.
 
 String bounds, the same in the bridge and in every component (a component is never stricter):
-titles and messages 1..200 characters; URLs 1..2048 characters, `http` or `https`, with a host
+titles 1..200 characters; a notification `message` 1..500 characters when present; URLs 1..2048 characters, `http` or `https`, with a host
 and without user-info; ids (overlay, experience, collection, album, person, tag)
 `[A-Za-z0-9_.:-]{1,128}`; icon names `[A-Za-z0-9_.-]{1,128}`; sensor `label` 1..64, `value` a
 string of 1..64 or a finite number, `unit` 1..16; camera entity `camera\.[a-z0-9_]{1,255}`; dates
@@ -112,7 +112,7 @@ Commands:
 | `camera` | `entity` (`camera.<object_id>`), `title` optional, `sources`: ordered list of `{"kind": "hls" \| "mjpeg" \| "snapshot", "url"}` (at least one), `snapshot_interval` 1..60 s (default 5) |
 | `image` | `url`, `title` optional |
 | `video` | `url`, `title` optional |
-| `notification` | `title`, `message` optional (≤ 500 chars), `icon` optional (a freedesktop icon name) |
+| `notification` | `title`, `message` optional (1..500 chars), `icon` optional (a freedesktop icon name) |
 | `sensor` | `title`, `items`: 1..8 of `{"label", "value", "unit" optional}` |
 | `experience` | `experience`, `params` (same as `open`) |
 

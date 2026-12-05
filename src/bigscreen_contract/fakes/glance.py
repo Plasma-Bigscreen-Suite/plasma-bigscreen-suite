@@ -10,7 +10,6 @@ from typing import Any, Protocol
 from .. import spec
 from .model import ComponentModel, Refusal
 
-MAX_QUEUED = 8
 # Content refused while the session is locked (section 9).
 PRIVATE_TYPES = frozenset({"camera", "image", "video", "notification"})
 PRIVATE_EXPERIENCES = frozenset({"camera", "cameras", "image", "video", "dashboard", "tv-controls"})
@@ -59,6 +58,8 @@ class Overlay:
 
 
 class GlanceModel(ComponentModel):
+    MAX_QUEUED = 8
+
     def __init__(
         self,
         *,
@@ -256,14 +257,14 @@ class GlanceModel(ComponentModel):
         active = self.active
         preempts = active is not None and not active.direct and overlay.priority > active.priority
         if active is not None and not preempts:
-            if len(self.queue) >= MAX_QUEUED:
-                raise Refusal("busy", f"{MAX_QUEUED} overlays are already queued")
+            if len(self.queue) >= self.MAX_QUEUED:
+                raise Refusal("busy", f"{self.MAX_QUEUED} overlays are already queued")
             overlay.overlay_id = f"o-{next(self._ids)}"
             overlay.remaining = overlay.duration
             self.queue.append(overlay)
             return {"overlay_id": overlay.overlay_id}
-        if preempts and len(self.queue) >= MAX_QUEUED:
-            raise Refusal("busy", f"{MAX_QUEUED} overlays are already queued")
+        if preempts and len(self.queue) >= self.MAX_QUEUED:
+            raise Refusal("busy", f"{self.MAX_QUEUED} overlays are already queued")
         overlay.overlay_id = f"o-{next(self._ids)}"
         overlay.remaining = overlay.duration
         wanted = overlay.presentation

@@ -43,9 +43,9 @@ def _no_constants(name: str) -> None:
     raise ValueError(f"{name} is not JSON")
 
 
-def parse_request(text: str) -> tuple[str, dict[str, Any]]:
+def parse_request(text: str, limit: int = spec.MAX_REQUEST_BYTES) -> tuple[str, dict[str, Any]]:
     """The id and the request object, or a Refusal whose reply id is `""`."""
-    if len(text.encode("utf-8")) > spec.MAX_REQUEST_BYTES:
+    if len(text.encode("utf-8")) > limit:
         raise Refusal("invalid_request", "the request is larger than 16 KiB")
     try:
         request = json.loads(text, parse_constant=_no_constants)
@@ -61,6 +61,8 @@ def parse_request(text: str) -> tuple[str, dict[str, Any]]:
 
 class ComponentModel:
     """Section 1 for any component; subclasses implement `handle` and the extra state."""
+
+    MAX_REQUEST_BYTES = spec.MAX_REQUEST_BYTES
 
     # Subclasses set their own attributes before calling this __init__: it reads get_state().
 
@@ -134,7 +136,7 @@ class ComponentModel:
     async def execute(self, text: str) -> str:
         """Answer one request. Never raises: an unexpected exception is `internal`."""
         try:
-            request_id, request = parse_request(text)
+            request_id, request = parse_request(text, self.MAX_REQUEST_BYTES)
         except Refusal as refusal:
             return envelope("", error=refusal)
         remembered = self._replies.get(request_id)

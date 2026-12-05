@@ -1,0 +1,66 @@
+"""Assist: sections 4 and 9."""
+
+from __future__ import annotations
+
+from ..client import Target
+from ..registry import EXPIRY_WINDOW, check, expect
+from .common import expect_code, expect_ok
+
+
+@check("s4.mute", "4", components=["assist"])
+async def mute(target: Target) -> None:
+    """set_muted answers {muted} and microphone.muted follows."""
+    original = (await target.state())["microphone"]["muted"]
+    for value in (not original, original):
+        result = expect_ok(await target.call("set_muted", muted=value), "set_muted")
+        expect(result == {"muted": value}, f"set_muted must answer {{muted: {value}}}, got {result}")
+        expect(
+            (await target.state())["microphone"]["muted"] == value, "microphone.muted must follow set_muted"
+        )
+
+
+@check("s4.wake-word", "4", components=["assist"])
+async def wake_word(target: Target) -> None:
+    """set_wake_word answers the wake_word object; enabled with mode off and unknown modes are refused."""
+    original = (await target.state())["wake_word"]
+    result = expect_ok(await target.call("set_wake_word", enabled=False), "set_wake_word enabled: false")
+    expect({"enabled", "mode", "phrases"} <= set(result), "the result must be the wake_word object")
+    expect(result["enabled"] is False, "the result must have enabled: false")
+    expect(result["mode"] == original["mode"], "enabled: false keeps the stored mode")
+    expect((await target.state())["wake_word"]["enabled"] is False, "get_state.wake_word must follow")
+    reply = await target.call("set_wake_word", enabled=True, mode="off")
+    expect_code(reply, "invalid_request", "enabled: true with mode off")
+    expect_code(
+        await target.call("set_wake_word", enabled=True, mode="zz"), "invalid_request", "an unknown mode"
+    )
+    restore = {"enabled": original["enabled"], "mode": original["mode"]}
+    expect_ok(await target.call("set_wake_word", **restore), "set_wake_word back to the original")
+
+
+@check("s4.activate-cancel", "4", components=["assist"])
+async def activate_cancel(target: Target) -> None:
+    """activate is ok or unavailable; cancel is always ok and returns to idle."""
+    reply = await target.call("activate", source="cli")
+    expect(reply.ok or reply.code == "unavailable", f"activate answered {reply.code}: {reply.message}")
+    target.note("activate: " + ("ok" if reply.ok else "unavailable"))
+    expect_ok(await target.call("cancel"), "cancel")
+    await target.wait_state("idle", timeout=EXPIRY_WINDOW)
+    if reply.ok:
+        outcome = (await target.state())["last_outcome"]
+        expect(outcome == "cancelled", f"last_outcome after a cancel must be cancelled, got {outcome!r}")
+    expect_ok(await target.call("cancel"), "cancel while idle")
+
+
+@check("s9.lock", "9", components=["assist"], needs=["lock"])
+async def lock(target: Target) -> None:
+    """Locked: activate is refused."""
+    unlocked = await target.call("activate", source="remote")
+    await target.call("cancel")
+    await target.wait_state("idle", timeout=EXPIRY_WINDOW)
+    await target.lock(True)
+    reply = await target.call("activate", source="remote")
+    allowed = ("locked",) if unlocked.ok else ("locked", "unavailable")
+    expect(
+        not reply.ok and reply.code in allowed,
+        f"activate while locked must be refused with locked, got {reply.code}",
+    )

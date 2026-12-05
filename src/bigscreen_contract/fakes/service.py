@@ -153,6 +153,7 @@ class Served:
     bus: MessageBus
     model: ComponentModel
     name: str
+    interface: ContractInterface
     tasks: list[asyncio.Task] = field(default_factory=list)
     handler: Any = None
 
@@ -187,9 +188,15 @@ async def _tick(model: ComponentModel) -> None:
         await model.settle()
 
 
-async def serve(bus: MessageBus, model: ComponentModel, *, name: str | None = None) -> Served:
+async def serve(
+    bus: MessageBus,
+    model: ComponentModel,
+    *,
+    name: str | None = None,
+    interface_class: type[ContractInterface] = ContractInterface,
+) -> Served:
     """Export `model` on `bus`, own its name, follow the session lock and run its timers."""
-    interface = ContractInterface(model)
+    interface = interface_class(model)
     last_state = [model.state]
 
     def changed() -> None:
@@ -208,7 +215,7 @@ async def serve(bus: MessageBus, model: ComponentModel, *, name: str | None = No
         bus.unexport(model.spec.path)
         bus.unexport(TESTING_PATH)
         raise
-    served = Served(bus, model, bus_name)
+    served = Served(bus, model, bus_name, interface)
     loop = asyncio.get_running_loop()
 
     def on_message(message: Message) -> None:

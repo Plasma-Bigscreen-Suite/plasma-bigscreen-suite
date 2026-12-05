@@ -71,6 +71,13 @@ Rules for every component:
 - The session bus is trusted as the logged-in user, as in the bridge and the remote. Nothing
   private (tokens, signed URLs, photo paths) is returned by `get_state`.
 
+String bounds, the same in the bridge and in every component (a component is never stricter):
+titles and messages 1..200 characters; URLs 1..2048 characters, `http` or `https`, with a host
+and without user-info; ids (overlay, experience, collection, album, person, tag)
+`[A-Za-z0-9_.:-]{1,128}`; icon names `[A-Za-z0-9_.-]{1,128}`; sensor `label` 1..64, `value` a
+string of 1..64 or a finite number, `unit` 1..16; camera entity `camera\.[a-z0-9_]{1,255}`; dates
+`YYYY-MM-DD`. A boolean is never accepted where a number is expected.
+
 Each component also installs a command-line client with the same name as its repository
 (`plasma-glance`, `plasma-ambient`, `plasma-assist`) and a URL scheme of that name. Both are thin:
 they validate, build one `Execute` request and print the reply. A URL can only carry what the
@@ -172,7 +179,9 @@ not forward it.
 `get_state` adds: `wake_word` (`{"enabled", "mode": "local" | "home_assistant" | "off",
 "phrases": [...]}`), `microphone` (`{"available", "muted"}`), `home_assistant`
 (`{"configured", "connected"}`), `pipeline` (name or `null`), `conversation` (bool: a follow-up
-is possible), `partial_transcription` (bool: a local streaming engine is installed).
+is possible), `partial_transcription` (bool: a local streaming engine is installed),
+`last_outcome` (`"done"`, `"cancelled"`, `"error"` or `null` before the first activation: how the
+most recent activation ended; set before `State` returns to `idle`).
 
 | Command | Arguments | Result |
 | --- | --- | --- |
@@ -208,9 +217,15 @@ Owned by the bridge, which already pauses and resumes players with receipts
   players that are playing and pauses nothing. `End` resumes those that paused **themselves**
   meanwhile (an application that pauses when it loses focus), under the same conditions as above.
 - `List() -> s`: JSON list of `{"id", "owner", "reason", "players": [...]}`.
-- An interruption whose owner's bus connection disappears is ended as if `End` was called, so a
-  crashed component never leaves the television paused. An interruption older than 6 hours is
-  dropped without resuming.
+- `Begin` and `Guard` reply within 1 second, also while the bridge is busy with a slow command;
+  the pausing continues in the background and `End` waits for it. Callers time out no sooner
+  than 1.5 seconds.
+- The owner is identified by its well-known name (`org.bigscreen.Glance`, `.Ambient`, `.Assist`),
+  not by the calling connection. `Begin` or `Guard` for an owner whose name is not on the bus
+  fails with the D-Bus error `org.bigscreen.Bridge.Error.UnknownOwner`. When that name loses its
+  owner, its interruptions are ended as if `End` was called, so a crashed component never leaves
+  the television paused. An interruption older than 6 hours is dropped without resuming.
+- Interruptions are held in memory: a bridge restart forgets them and resumes nothing.
 
 Order matters for apps that pause themselves when they lose focus (Stremio TV does): a component
 calls `Begin` and waits for the reply **before** it maps a surface that takes keyboard focus, and
@@ -241,9 +256,12 @@ Commands (all validated by the bridge with the same rules as section 1, then for
 | `glance_show`, `glance_open`, `glance_expand`, `glance_minimize`, `glance_dismiss`, `glance_toggle` | Glance `show`, `open`, … |
 | `ambient_start`, `ambient_stop`, `ambient_next`, `ambient_configure` | Ambient |
 | `assist_activate`, `assist_cancel`, `assist_set_wake_word`, `assist_set_muted` | Assist |
-| `interrupt_begin` (`owner` is always `home_assistant`, `reason`), `interrupt_end` (`id`) | the interruption manager |
+| `interrupt_begin` (`owner` is always `home_assistant`, `reason`; result `{"interruption_id"}`), `interrupt_end` (`interruption_id`; `id` is the request id) | the interruption manager |
 
 A command for a component that is not on the bus fails with `unsupported`.
+
+A `home_assistant` interruption ends only by `interrupt_end` or the 6 hour expiry. A dropped
+WebSocket does not end it: a network fault must not resume a film.
 
 Events: `{"type": "event", "event": "<name>", "at": <UTC seconds>, "data": {...}}`, sent to every
 connected client. The bridge derives them from changes between component snapshots, so components
@@ -252,7 +270,9 @@ need no event channel of their own:
 `assist_activated`, `assist_completed` (`data.outcome`: `done`, `cancelled`, `error`),
 `ambient_started`, `ambient_stopped`, `overlay_shown`, `overlay_expanded`, `overlay_minimized`,
 `overlay_dismissed`, `experience_opened`, `experience_closed`, `component_available`,
-`component_unavailable`. `data` carries ids and types only, never URLs or text the user spoke.
+`component_unavailable`. `assist_completed.outcome` is Assist's `last_outcome` when the state has
+it; otherwise it is inferred from the state that was left (`error` → `error`; `responding` or
+`executing` → `done`; anything else → `cancelled`). `data` carries ids and types only, never URLs or text the user spoke.
 
 One event goes the other way round, for requests made on the television that only Home Assistant
 can resolve (for example the command line `plasma-glance show --camera camera.front_door`, which
@@ -262,7 +282,11 @@ sources}}}`. The integration resolves the entity to signed sources and answers w
 `glance_show` or `glance_open`. Glance sends such a request through
 `org.bigscreen.Bridge.Requests.Glance(s json) -> s` on the bridge's object: the argument is
 `{"request_id", "command", "arguments"}` and the reply is a section 1 envelope with
-`result: {"delivered": true}`, or the error `unavailable` when no client is connected.
+`result: {"delivered": true}`, or the error `unavailable` when no client is connected. Only
+camera content can be requested this way (`url` or `sources` present: `invalid_request`).
+`delivered` means sent, not granted: the integration answers only for cameras it is allowed to
+give that television (section 7) and stays silent otherwise, so Glance gives up after 10 seconds
+and shows that the camera is unavailable.
 
 Local commands for programs on the television (Glance's TV controls): interface
 `org.bigscreen.Bridge.Control` on the bridge's object, method `Execute(s) -> s` with the section 1
@@ -283,7 +307,13 @@ URL from the camera's stream when the camera supports it, then a signed
 prefixed with the Home Assistant URL the television can reach (the integration option
 `television_url`, default: the internal URL). Signed paths expire; their lifetime is the overlay
 duration plus a margin, at most 1 hour, and Glance asks again through `glance_request` when a
-persistent overlay outlives them.
+persistent overlay outlives them. The HLS URL carries its own token in the path and is not
+signed. Signed paths use Home Assistant's read-only content user.
+
+A `glance_request` from the television is answered only for a camera the integration has already
+sent to that television since it was loaded, or one listed in the integration option
+`television_cameras`. Without this rule any program on the television's session bus could obtain
+a signed URL for any camera in the house.
 
 Entities, created only for components present in the snapshot: `switch` Ambient enabled, Assist
 wake word; `select` Ambient source, collection, style; Assist wake word mode; `button` Ambient
@@ -330,6 +360,9 @@ active window unchanged; with exclusive interactivity it becomes the active wind
 `overlay` layer is drawn above fullscreen windows.
 
 - Assist and Glance appear above Ambient and above every application.
+- Glance sets `State` to `interactive` or `fullscreen` (and emits `StateChanged`) **before** it
+  maps the surface that takes the keyboard, so the bridge can keep reporting the application
+  underneath as the active one.
 - Assist stays available during a fullscreen Glance experience and never takes its focus.
 - Ambient does not start **by idle** while Glance is `interactive` or `fullscreen`, while Assist
   is not `idle`, or while a video player reports `playing`. An explicit `start` (remote, voice,

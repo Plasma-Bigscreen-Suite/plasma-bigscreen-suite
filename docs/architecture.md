@@ -114,6 +114,11 @@ docs/
 - Releases: every push to `main` that passes CI (`next-version` → build → `publish`). Assets:
   `<name>-<version>-x86_64.tar.gz` (built against KDE neon's Qt), the source tarball,
   `get.sh`, `SHA256SUMS`.
+- Binaries and Qt versions: a binary built against a newer Qt minor version does not load on an
+  older one, and KDE neon moves Qt forward continuously. Each release tarball records the Qt and
+  LayerShellQt versions it was built against (`BUILD-INFO`); the installer uses it only when the
+  installed versions are at least those, and otherwise builds the release's source on the device
+  (a tested path, not a fallback of last resort). The three repositories share one build image.
 - Install, without root: `get.sh` puts a release under `~/.local/share/<name>/releases/<version>`,
   points `current` at it, and installs a launcher in `~/.local/bin`, systemd user units, a D-Bus
   activation file and a desktop file with the URL scheme.

@@ -1,8 +1,8 @@
-import json
-
 import pytest
 
 from bigscreen_contract.fakes.glance import GlanceModel
+
+from .helpers import Asker
 
 ORIGIN = "http://127.0.0.1:8123"
 IMAGE = {"type": "image", "url": f"{ORIGIN}/a.jpg"}
@@ -58,19 +58,6 @@ def glance(clock, port):
     )
     port.model_ref[0] = model
     return model
-
-
-class Asker:
-    def __init__(self, model):
-        self.model = model
-        self.n = 0
-
-    async def __call__(self, command, **arguments):
-        self.n += 1
-        reply = json.loads(
-            await self.model.execute(json.dumps({"id": f"r{self.n}", "command": command, **arguments}))
-        )
-        return reply["result"] if reply["ok"] else reply["error"]["code"]
 
 
 @pytest.fixture

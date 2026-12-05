@@ -98,6 +98,9 @@ class ComponentModel:
     async def handle(self, command: str, arguments: dict[str, Any]) -> dict[str, Any]:
         raise Refusal("unsupported", f"{command} is not implemented")
 
+    async def settle(self) -> None:
+        """Finish what timers left to do on the bus (the adapter calls it after `advance`)."""
+
     def on_lock(self) -> None:
         """Called when the session becomes locked."""
 

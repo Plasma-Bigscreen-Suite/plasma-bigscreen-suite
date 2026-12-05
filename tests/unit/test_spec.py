@@ -132,7 +132,8 @@ def test_invalid_values_of_text():
     values = spec.invalid_values(key)
     assert "a" * 65 in values and "" in values and "a\x07b" in values
     message = spec.CONTENT_TYPES["notification"][2]
-    assert "a" * 201 in spec.invalid_values(message) and "" in spec.invalid_values(message)
+    assert "a" * 501 in spec.invalid_values(message) and "" in spec.invalid_values(message)
+    assert spec.boundary_values(message) == ["a", "a" * 500]
     assert spec.value_problem(message, "two\nlines") is None
 
 

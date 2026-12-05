@@ -53,9 +53,10 @@ async def content_rules(target: Target) -> None:
     """Content rules of section 2: types, message length, item and camera counts."""
     cases = [
         ("an unknown content type", {"content": {"type": "zz_unknown", "title": "x"}}),
+        ("an empty message", {"content": {"type": "notification", "title": "x", "message": ""}}),
         (
-            "a message of 201 characters",
-            {"content": {"type": "notification", "title": "x", "message": "m" * 201}},
+            "a message of 501 characters",
+            {"content": {"type": "notification", "title": "x", "message": "m" * 501}},
         ),
         ("a sensor without items", {"content": {"type": "sensor", "title": "x", "items": []}}),
         (
@@ -74,6 +75,10 @@ async def content_rules(target: Target) -> None:
         cameras = [{"entity": f"camera.c{i}"} for i in range(count)]
         reply = await target.call("open", experience="cameras", params={"cameras": cameras})
         expect_code(reply, "invalid_request", f"open cameras with {count} cameras")
+    for length in (201, 500):  # a message may be longer than a title
+        content = {"type": "notification", "title": "x", "message": "m" * length}
+        reply = await target.call("show", content=content)
+        expect_ok(reply, f"show with a message of {length} characters")
 
 
 @check("g2.url-rules", "2", components=["glance"])

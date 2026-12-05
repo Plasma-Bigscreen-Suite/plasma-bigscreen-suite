@@ -131,6 +131,25 @@ class StricterBounds(GlanceModel):
         return await super().handle(command, arguments)
 
 
+class MessageCappedAt200(GlanceModel):
+    async def handle(self, command, arguments):
+        if len(arguments.get("content", {}).get("message", "")) > 200:
+            raise Refusal("invalid_request", "content.message is longer than 200 characters")
+        return await super().handle(command, arguments)
+
+
+def _short_message(text):
+    request = json.loads(text)
+    content = request.get("content") if isinstance(request, dict) else None
+    if isinstance(content, dict) and "message" in content:
+        content["message"] = "m"
+        return json.dumps(request)
+    return text
+
+
+AcceptsAnyMessage = rewriting(GlanceModel, _short_message)
+
+
 # --- interface-level faults ---------------------------------------------------------------------
 
 
@@ -352,6 +371,8 @@ MUTANTS = {
     "NewErrorCode": (NewErrorCode, None, "c1.command-rules", "closed list"),
     "SlowGetState": (SlowGetState, None, "c1.get-state", "must answer at once"),
     "StricterBounds": (StricterBounds, None, "c1.arguments.show", "valid by section 1"),
+    "MessageCappedAt200": (MessageCappedAt200, None, "g2.content-rules", "201 characters"),
+    "AcceptsAnyMessage": (AcceptsAnyMessage, None, "g2.content-rules", "an empty message"),
     "NinthOverlayAccepted": (NinthOverlayAccepted, None, "g2.queue", "a ninth queued overlay"),
     "KeyDoesNotReplace": (KeyDoesNotReplace, None, "g2.key-replace", "must not queue another"),
     "LowPriorityPreempts": (LowPriorityPreempts, None, "g2.queue", "the next shown must be q1"),

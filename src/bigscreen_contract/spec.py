@@ -42,7 +42,8 @@ EXAMPLE_ORIGIN = "https://trusted.invalid"
 
 # Section 1, "String bounds": the same in the bridge and in every component.
 MAX_URL_LENGTH = 2048
-TEXT = {"min_length": 1, "max_length": 200}  # titles and messages
+TEXT = {"min_length": 1, "max_length": 200}  # titles
+MESSAGE = {"min_length": 1, "max_length": 500}  # a notification message, when present
 ID_RULE = {"pattern": r"[A-Za-z0-9_.:-]+", "min_length": 1, "max_length": 128}
 ICON_RULE = {"pattern": r"[A-Za-z0-9_.-]+", "min_length": 1, "max_length": 128}
 
@@ -370,8 +371,7 @@ CONTENT_TYPES: Mapping[str, tuple[Arg, ...]] = MappingProxyType(
         "notification": (
             TYPE,
             Arg("title", "str", required=True, example="Washing machine", **TEXT),
-            # Section 2's table still says "<= 500"; section 1's bounds (normative) say 1..200.
-            Arg("message", "str", example="The cycle has finished.", **TEXT),
+            Arg("message", "str", example="The cycle has finished.", **MESSAGE),
             Arg("icon", "str", example="dialog-information", **ICON_RULE),
         ),
         "sensor": (

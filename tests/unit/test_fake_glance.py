@@ -1,0 +1,289 @@
+import json
+
+import pytest
+
+from bigscreen_contract.fakes.glance import GlanceModel
+
+ORIGIN = "http://127.0.0.1:8123"
+IMAGE = {"type": "image", "url": f"{ORIGIN}/a.jpg"}
+CAMERA = {"type": "camera", "entity": "camera.door", "sources": [{"kind": "snapshot", "url": f"{ORIGIN}/s"}]}
+
+
+class Clock:
+    def __init__(self, now=1000.0):
+        self.now = now
+
+    def __call__(self):
+        return self.now
+
+
+class Port:
+    """A recording bridge: Begin, Guard, End and Requests.Glance."""
+
+    def __init__(self, model_ref):
+        self.calls = []
+        self.model_ref = model_ref
+        self.reply = {"ok": True, "result": {"delivered": True}}
+
+    async def begin(self, owner, reason):
+        self.calls.append(("begin", owner, self.model_ref[0].state))
+        return f"i{len(self.calls)}"
+
+    async def guard(self, owner, reason):
+        self.calls.append(("guard", owner, self.model_ref[0].state))
+        return f"i{len(self.calls)}"
+
+    async def end(self, interruption):
+        self.calls.append(("end", interruption, self.model_ref[0].state))
+
+    async def glance(self, request):
+        self.calls.append(("request", request["command"], request["arguments"]))
+        return self.reply
+
+
+@pytest.fixture
+def clock():
+    return Clock()
+
+
+@pytest.fixture
+def port():
+    return Port([None])
+
+
+@pytest.fixture
+def glance(clock, port):
+    model = GlanceModel(
+        trusted_origins=[ORIGIN + "/"], interruptions=port, requests=port, clock=clock, wall=clock
+    )
+    port.model_ref[0] = model
+    return model
+
+
+class Asker:
+    def __init__(self, model):
+        self.model = model
+        self.n = 0
+
+    async def __call__(self, command, **arguments):
+        self.n += 1
+        reply = json.loads(
+            await self.model.execute(json.dumps({"id": f"r{self.n}", "command": command, **arguments}))
+        )
+        return reply["result"] if reply["ok"] else reply["error"]["code"]
+
+
+@pytest.fixture
+def ask(glance):
+    return Asker(glance)
+
+
+def note(title="Hello", **kw):
+    return {"content": {"type": "notification", "title": title}, **kw}
+
+
+async def test_show_notification(glance, ask):
+    result = await ask("show", **note(duration=10))
+    state = glance.get_state()
+    assert state["state"] == "passive" and result == {"overlay_id": state["active"]["overlay_id"]}
+    assert state["active"]["content_type"] == "notification" and state["active"]["expires_at"] == 1010
+    assert state["queued"] == 0 and state["experience"] is None and state["interruption"] is False
+
+
+async def test_duration_expires_and_the_next_one_shows(glance, ask, clock):
+    await ask("show", **note("a", duration=1))
+    await ask("show", **note("b", duration=0))
+    clock.now += 1
+    glance.advance()
+    assert glance.get_state()["active"]["title"] == "b" and glance.get_state()["active"]["expires_at"] is None
+    glance.advance()
+    assert glance.state == "passive"
+
+
+async def test_queue_fifo_and_limit(glance, ask):
+    for i in range(9):
+        await ask("show", **note(f"n{i}"))
+    assert glance.get_state()["queued"] == 8
+    assert await ask("show", **note("tenth")) == "busy"
+    await ask("dismiss")
+    assert glance.get_state()["active"]["title"] == "n1"
+
+
+async def test_key_replaces_in_place(glance, ask):
+    first = await ask("show", **note("old", key="door"))
+    await ask("show", **note("queued", key="other"))
+    again = await ask("show", **note("new", key="door"))
+    assert again == first and glance.get_state()["active"]["title"] == "new"
+    queued = await ask("show", **note("other new", key="other"))
+    assert glance.get_state()["queued"] == 1 and queued["overlay_id"] == glance.queue[0].overlay_id
+
+
+async def test_preemption_keeps_the_remaining_time(glance, ask, clock):
+    low = await ask("show", **note("low", duration=10))
+    clock.now += 4
+    await ask("show", **note("high", priority=90))
+    assert glance.get_state()["active"]["title"] == "high" and glance.queue[0].remaining == 6
+    await ask("dismiss")
+    assert glance.get_state()["active"]["overlay_id"] == low["overlay_id"]
+    assert glance.get_state()["active"]["expires_at"] == clock.now + 6
+
+
+async def test_preemption_refused_when_the_queue_is_full(glance, ask):
+    for i in range(9):
+        await ask("show", **note(f"n{i}"))
+    assert await ask("show", **note("high", priority=99)) == "busy"
+
+
+async def test_fullscreen_with_pause_media_begins_before_focus(glance, ask, port):
+    await ask("show", content=IMAGE, presentation="fullscreen", pause_media=True)
+    assert port.calls == [("begin", "glance", "idle")]
+    assert glance.get_state()["interruption"] is True and glance.state == "fullscreen"
+    await ask("dismiss")
+    assert port.calls[-1] == ("end", "i1", "idle")
+
+
+async def test_focus_without_pause_media_is_a_guard(glance, ask, port):
+    await ask("show", content=CAMERA)
+    assert port.calls == []
+    await ask("expand")
+    assert port.calls == [("guard", "glance", "passive")] and glance.state == "fullscreen"
+    await ask("expand")
+    assert len(port.calls) == 1
+    await ask("minimize")
+    assert port.calls[-1] == ("end", "i1", "passive") and glance.state == "passive"
+
+
+async def test_pause_media_is_ignored_without_a_bridge(clock):
+    model = GlanceModel(trusted_origins=[ORIGIN], clock=clock, wall=clock)
+    ask = Asker(model)
+    await ask("show", content=IMAGE, presentation="fullscreen", pause_media=True)
+    assert model.state == "fullscreen" and model.get_state()["interruption"] is False
+    await ask("dismiss")
+    assert model.state == "idle"
+    assert await ask("show", content={"type": "camera", "entity": "camera.door"}) == "unavailable"
+
+
+async def test_expand_minimize_and_errors(glance, ask):
+    assert await ask("expand") == "not_found"
+    shown = await ask("show", **note(expandable=False))
+    assert await ask("expand") == "invalid_request"
+    assert await ask("toggle") == "invalid_request"
+    assert await ask("expand", overlay_id="zz") == "not_found"
+    await ask("dismiss", overlay_id=shown["overlay_id"])
+    assert glance.state == "idle"
+
+
+async def test_open_and_minimize_dismisses_a_direct_experience(glance, ask):
+    result = await ask("open", experience="tv-controls")
+    state = glance.get_state()
+    assert state["state"] == "fullscreen" and state["experience"] == "tv-controls" and result["overlay_id"]
+    await ask("show", **note(priority=100))
+    assert glance.get_state()["queued"] == 1  # a person's experience is never preempted
+    await ask("minimize")
+    assert glance.get_state()["active"]["title"] == "Hello"
+
+
+async def test_open_errors(glance, ask):
+    assert await ask("open", experience="nope") == "not_found"
+    assert await ask("open", experience="dashboard", params={"url": f"{ORIGIN}/d"}) == "unsupported"
+    assert await ask("open", experience="image", params={}) == "invalid_request"
+    assert await ask("open", experience="image", params={"url": "https://evil.example/x"}) == "untrusted"
+    assert "dashboard" not in [e["id"] for e in glance.get_state()["experiences"]]
+
+
+async def test_dashboard_in_a_build_with_a_web_engine(clock):
+    model = GlanceModel(trusted_origins=[ORIGIN], dashboard=True, clock=clock, wall=clock)
+    assert "dashboard" in [e["id"] for e in model.get_state()["experiences"]]
+    reply = await Asker(model)("open", experience="dashboard", params={"url": f"{ORIGIN}/d"})
+    assert reply["overlay_id"] and model.get_state()["active"]["content_type"] == "experience"
+
+
+async def test_toggle(glance, ask):
+    assert await ask("toggle") == "not_found"
+    await ask("show", **note())
+    await ask("toggle")
+    assert glance.state == "fullscreen"
+    await ask("toggle")
+    assert glance.state == "passive"
+    await ask("dismiss")
+    await ask("open", experience="camera", params={"entity": "camera.door", "sources": CAMERA["sources"]})
+    await ask("toggle")
+    assert glance.state == "idle"
+
+
+async def test_dismiss_variants(glance, ask):
+    assert await ask("dismiss") == {}
+    await ask("show", **note("a"))
+    queued = await ask("show", **note("b"))
+    await ask("show", **note("c"))
+    await ask("dismiss", overlay_id=queued["overlay_id"])
+    assert glance.get_state()["queued"] == 1
+    assert await ask("dismiss", overlay_id="zz") == "not_found"
+    await ask("dismiss", all=True)
+    assert glance.state == "idle" and glance.get_state()["queued"] == 0
+    assert await ask("dismiss", all=True) == {}
+
+
+async def test_untrusted_urls(glance, ask):
+    assert await ask("show", content={"type": "image", "url": "https://evil.example/x"}) == "untrusted"
+    camera = {**CAMERA, "sources": [{"kind": "hls", "url": "https://evil.example/x"}]}
+    assert await ask("show", content=camera) == "untrusted"
+
+
+async def test_camera_without_sources_is_forwarded(glance, ask, port):
+    result = await ask("show", content={"type": "camera", "entity": "camera.door"})
+    assert result == {"overlay_id": None, "forwarded": True}
+    assert port.calls[0][:2] == ("request", "show") and glance.state == "idle"
+    port.reply = {"ok": False, "error": {"code": "unavailable", "message": "x"}}
+    assert await ask("open", experience="camera", params={"entity": "camera.door"}) == "unavailable"
+    cameras = {"cameras": [{"entity": "camera.a"}, CAMERA | {"entity": "camera.b"}]}
+    cameras["cameras"][1].pop("type")
+    assert await ask("open", experience="cameras", params=cameras) == "unavailable"
+
+
+async def test_experience_content_through_show(glance, ask):
+    await ask("show", content={"type": "experience", "experience": "tv-controls"}, presentation="fullscreen")
+    assert glance.get_state()["experience"] == "tv-controls"
+    assert await ask("show", content={"type": "experience", "experience": "zz"}) == "not_found"
+
+
+async def test_lock_refuses_private_content_and_dismisses(glance, ask, port):
+    await ask("show", content=IMAGE, presentation="fullscreen", pause_media=True)
+    await ask("show", **note("queued"))
+    glance.set_locked(True)
+    assert glance.state == "idle" and glance.get_state()["queued"] == 0
+    await glance.settle()
+    assert port.calls[-1][0] == "end"
+    for content in (IMAGE, CAMERA, {"type": "notification", "title": "x", "message": "y"}):
+        assert await ask("show", content=content) == "locked"
+    assert await ask("open", experience="tv-controls") == "locked"
+    assert await ask("show", content={"type": "experience", "experience": "tv-controls"}) == "locked"
+    sensor = {"type": "sensor", "title": "t", "items": [{"label": "a", "value": 1}]}
+    assert "overlay_id" in await ask("show", content=sensor)
+
+
+async def test_expiry_of_a_focused_overlay_ends_its_interruption(glance, ask, port, clock):
+    await ask("show", content=IMAGE, presentation="fullscreen", pause_media=True, duration=2)
+    clock.now += 2
+    glance.advance()
+    assert glance.state == "idle" and glance.pending_ends == ["i1"]
+    await glance.settle()
+    assert port.calls[-1] == ("end", "i1", "idle")
+
+
+async def test_expires_at_does_not_count_as_a_change(glance, ask, clock):
+    await ask("show", **note(duration=100))
+    changes = []
+    glance.on_change = lambda: changes.append(1)
+    clock.now += 1
+    glance.advance()
+    assert changes == []
+
+
+async def test_reset(glance, ask):
+    await ask("show", **note("a"))
+    await ask("show", **note("b"))
+    glance.reset()
+    assert glance.state == "idle" and glance.get_state()["queued"] == 0
+    glance.reset()
+    glance.set_locked(True)

@@ -1,0 +1,305 @@
+# Shared interface contracts (version 1)
+
+These contracts are owned by this repository. A component may not change one on its own: change
+it here first, then in the components. Everything is additive within version 1; a breaking change
+needs a new version and a compatibility note in [architecture.md](architecture.md).
+
+Words used: the **bridge** is `bigscreen-bridge`, the **integration** is `ha-bigscreen-bridge`,
+the **remote** is `bigscreen-remote`. A **component** is one of Glance, Ambient or Assist.
+
+## 1. Component control (local D-Bus)
+
+This is the bridge's existing adapter contract (`docs/protocol.md` in bigscreen-bridge, "Adapter
+contract"), unchanged, plus three read-only properties. Stremio TV, Couchside and Flimmer already
+speak it.
+
+| Component | Bus name = interface | Object path |
+| --- | --- | --- |
+| Glance | `org.bigscreen.Glance` | `/org/bigscreen/Glance` |
+| Ambient | `org.bigscreen.Ambient` | `/org/bigscreen/Ambient` |
+| Assist | `org.bigscreen.Assist` | `/org/bigscreen/Assist` |
+
+Session bus only. The name is owned for as long as the component's service runs, also while it
+shows nothing. Owning the name is the single-instance lock.
+
+Interface members:
+
+- Method `Execute(s request) -> s reply`. Both are JSON objects encoded as UTF-8 text.
+- Signal `StateChanged()`, with no arguments, emitted when the result of `get_state` really
+  changes. Not for clocks, audio levels or playback progress.
+- Properties (read-only, with `org.freedesktop.DBus.Properties.PropertiesChanged`):
+  `Protocol` (`u`, always 1), `Version` (`s`, the release version), `State` (`s`, see each
+  component). `State` exists so the remote can evaluate button conditions without parsing JSON.
+
+Request: `{"id": "<1..128 chars>", "command": "<name>", ...arguments}`. At most 16 KiB. A request
+that is not a JSON object, has an unknown command, an unknown argument, a missing argument or an
+argument of the wrong type or range is rejected; nothing is guessed or coerced.
+
+Reply: `{"id": "<same>", "ok": true, "result": {...}}` or
+`{"id": "<same>", "ok": false, "error": {"code": "<code>", "message": "<text>"}}`.
+When the request has no usable id, the reply's id is `""`.
+
+Error codes (closed list):
+
+| Code | Meaning |
+| --- | --- |
+| `invalid_request` | Malformed request, unknown or invalid argument. |
+| `unsupported` | Unknown command, or a feature this build or this machine does not have. |
+| `not_ready` | The component is starting or its backend is not connected yet. |
+| `not_found` | A named overlay, experience, collection, album, person or pipeline does not exist. |
+| `busy` | Another mutating command is still running. |
+| `unavailable` | A dependency outside the component failed (network, Home Assistant, Immich). |
+| `locked` | The session is locked; private content and controls are refused. |
+| `untrusted` | A URL or source is not on the trusted list. |
+| `timeout` | The command did not finish in time. |
+| `internal` | A bug. The message says what, never a secret. |
+
+Rules for every component:
+
+- The last 128 request ids and their replies are remembered: a repeated id returns the first
+  reply and does nothing again.
+- `get_state` never fails and never blocks. Its result always has `protocol: 1`,
+  `component` (`"glance"`, `"ambient"`, `"assist"`), `version`, `ready` (bool), `state` (same value
+  as the `State` property) and `capabilities` (list of the command names this build accepts right
+  now). A client must use `capabilities`, not the version, to decide what it may call.
+- No command takes a shell command, a file path outside the component's own data, or code.
+- URLs, tokens and entity names are never written to logs at info level; tokens never at any
+  level.
+- The session bus is trusted as the logged-in user, as in the bridge and the remote. Nothing
+  private (tokens, signed URLs, photo paths) is returned by `get_state`.
+
+Each component also installs a command-line client with the same name as its repository
+(`plasma-glance`, `plasma-ambient`, `plasma-assist`) and a URL scheme of that name. Both are thin:
+they validate, build one `Execute` request and print the reply. A URL can only carry what the
+`Execute` command accepts, so a link is never more powerful than the D-Bus call.
+
+## 2. Glance
+
+`State`: `idle` (nothing mapped), `passive`, `interactive`, `fullscreen`.
+
+`get_state` adds: `active` (`null` or `{"overlay_id", "key", "content_type", "presentation",
+"title", "priority", "expandable", "expires_at"}`, `expires_at` in UTC seconds or `null`),
+`queued` (count), `experience` (`null` or the experience id shown fullscreen),
+`experiences` (list of `{"id", "presentations": [...], "params": [...]}` from the registry),
+`interruption` (bool: Glance currently holds a media interruption).
+
+Commands:
+
+| Command | Arguments | Result |
+| --- | --- | --- |
+| `show` | `content` (object, below); `presentation` `passive` (default), `interactive`, `fullscreen`; `position` `top_right` (default), `top_left`, `bottom_right`, `bottom_left`, `center`; `width` 0.10..1.0 fraction of the screen width (default 0.28); `aspect` `"16:9"` (default), `"4:3"`, `"1:1"`, `"auto"`; `margin` 0..400 px at 1080p scale (default: the overscan-safe margin); `radius` 0..64; `opacity` 0.2..1.0; `duration` 0..3600 s, 0 = until dismissed (default 30); `priority` 0..100 (default 50); `muted` bool (default true); `pause_media` bool (default false, used only while fullscreen); `expandable` bool (default true); `animation` `fade` (default), `slide`, `none`; `key` 1..64 chars `[a-z0-9_.-]` | `{"overlay_id"}` |
+| `open` | `experience` (id); `params` (object, per experience); `presentation` (default `fullscreen`); `pause_media` bool (default: the experience's policy) | `{"overlay_id"}` |
+| `expand` | `overlay_id` optional (default: the active overlay) | `{}` |
+| `minimize` | `overlay_id` optional | `{}`; a fullscreen experience opened directly is dismissed instead |
+| `dismiss` | `overlay_id` optional; `all` bool | `{}` |
+| `toggle` | none | passive → fullscreen, fullscreen → passive or dismissed; `not_found` when idle |
+| `get_state` | none | above |
+
+`content` objects (closed list of `type`):
+
+| `type` | Fields |
+| --- | --- |
+| `camera` | `entity` (`camera.<object_id>`), `title` optional, `sources`: ordered list of `{"kind": "hls" \| "mjpeg" \| "snapshot", "url"}` (at least one), `snapshot_interval` 1..60 s (default 5) |
+| `image` | `url`, `title` optional |
+| `video` | `url`, `title` optional |
+| `notification` | `title`, `message` optional (≤ 500 chars), `icon` optional (a freedesktop icon name) |
+| `sensor` | `title`, `items`: 1..8 of `{"label", "value", "unit" optional}` |
+| `experience` | `experience`, `params` (same as `open`) |
+
+URL rules: `http` or `https` only; no user-info part; the origin (scheme, host, port) must be in
+Glance's `trusted_origins` setting, else `untrusted`. Camera URLs are short-lived signed URLs made
+by Home Assistant (section 6), so Glance holds no Home Assistant token. Glance tries the sources in
+order and falls back to the next on failure, ending with the snapshot.
+
+Queueing: one overlay is visible at a time. A `show` with the `key` of the active or a queued
+overlay replaces it in place. A higher `priority` preempts the active overlay, which goes back to
+the head of the queue with its remaining time. Equal or lower priority queues first-in first-out,
+at most 8; a ninth is refused with `busy`. A fullscreen experience opened by a person (remote,
+voice, command line) is never preempted; overlays that arrive meanwhile queue.
+
+Experience registry (built-in ids): `camera` (`params`: a `camera` content object without `type`),
+`cameras` (`params.cameras`: 2..6 camera objects, grid), `tv-controls` (no params), `image`,
+`video`, `dashboard` (`params.url`, trusted origin; listed in `experiences` only in a build with
+a web engine, otherwise `unsupported`: see architecture.md "Dashboards"). Each registry entry declares: id, content type,
+required params, supported presentations, whether it needs keyboard input, its media interruption
+policy (`never`, `optional` default-off, `optional` default-on), its audio policy, its dismissal
+behaviour, and whether it is refused while the session is locked.
+
+Input: passive overlays take no keyboard focus and have an empty input region. Interactive and
+fullscreen take exclusive keyboard focus; Back (Escape, `Back`, `BrowserBack`) minimizes an
+expanded overlay or dismisses a directly opened experience.
+
+## 3. Ambient
+
+`State`: `idle`, `active`.
+
+`get_state` adds: `enabled` (bool: idle activation allowed), `source` (`scenic` or `immich`),
+`collection` (id), `collections` (list of `{"id", "name"}`), `style` (`kenburns`, `pan`,
+`crossfade`, `still`), `interval` (seconds), `show_clock`, `show_date`, `show_music` (bools),
+`idle_timeout` (seconds), `immich` (`{"configured", "connected", "albums": [ids], "people": [ids],
+"people_match": "any" | "all", "favorites"}`; never names, URLs or keys), `current`
+(`null` or `{"title", "region", "attribution", "kind": "image" | "video"}`; for Immich photos
+`title` and `region` are `null` unless `expose_photo_details` is on).
+
+| Command | Arguments | Result |
+| --- | --- | --- |
+| `start` | `reason` optional `[a-z_]{1,32}` | `{}`; `locked` when the session is locked |
+| `stop` | none | `{}` |
+| `next` | none | `{}`; `not_ready` when idle |
+| `configure` | any of: `enabled`, `source`, `collection`, `style`, `interval` 5..3600, `show_clock`, `show_date`, `show_music`, `idle_timeout` 30..86400, `albums` (list of ≤ 50 ids), `people` (≤ 20 ids), `people_match`, `favorites`, `tags` (≤ 20 ids), `taken_after`, `taken_before` (ISO dates), `media` `photos` \| `videos` \| `both` | the new settings, same keys |
+| `get_state` | none | above |
+
+`configure` cannot set the Immich URL or API key: those are entered on the television.
+
+## 4. Assist
+
+`State`: `idle`, `wake`, `listening`, `processing`, `responding`, `executing`, `error`.
+(`cancelled` is shown as a transition and returns to `idle`.)
+
+`get_state` adds: `wake_word` (`{"enabled", "mode": "local" | "home_assistant" | "off",
+"phrases": [...]}`), `microphone` (`{"available", "muted"}`), `home_assistant`
+(`{"configured", "connected"}`), `pipeline` (name or `null`), `conversation` (bool: a follow-up
+is possible), `partial_transcription` (bool: a local streaming engine is installed).
+
+| Command | Arguments | Result |
+| --- | --- | --- |
+| `activate` | `source` optional `remote` \| `wake_word` \| `home_assistant` \| `cli` | `{}`; `unavailable` without microphone or Home Assistant |
+| `cancel` | none | `{}` |
+| `set_wake_word` | `enabled` bool, `mode` optional | new `wake_word` object |
+| `set_muted` | `muted` bool | `{"muted"}` |
+| `get_state` | none | above |
+
+Signals for the overlay only (not part of the bridge contract): `Level(d)` 0..1 at most 25 times a
+second while listening; `Transcript(s text, b final)`; `Response(s text)`.
+
+## 5. Media interruptions
+
+Owned by the bridge, which already pauses and resumes players with receipts
+(`sessions.py`). Added local interface on the bridge's existing object:
+
+`org.bigscreen.Bridge.Interruptions` at `/org/bigscreen/Bridge`
+
+- `Begin(s owner, s reason) -> s id`: `owner` is `glance`, `ambient` or `assist`. The bridge reads
+  every player, pauses those that are playing, and records a receipt per paused player under this
+  interruption. Returns at once with an id even when nothing was playing.
+- `End(s id)`: removes the interruption. A player is resumed only if a receipt of this bridge
+  still exists for it, its content identity is unchanged, it is still paused, and **no other**
+  interruption holds a receipt for it. A player the user paused, stopped, changed or resumed
+  meanwhile is left alone and its receipts are dropped. Unknown id: no error, nothing happens.
+- `List() -> s`: JSON list of `{"id", "owner", "reason", "players": [...]}`.
+- An interruption whose owner's bus connection disappears is ended as if `End` was called, so a
+  crashed component never leaves the television paused. An interruption older than 6 hours is
+  dropped without resuming.
+
+Order matters for apps that pause themselves when they lose focus (Stremio TV does): a component
+calls `Begin` and waits for the reply **before** it maps a surface that takes keyboard focus, and
+calls `End` **after** it has given focus back. The bridge counts a pause the app made itself
+between `Begin` and `End` as the bridge's own, because the player was playing at `Begin`.
+
+Passive overlays never call `Begin`. Without the bridge on the bus, `pause_media` does nothing
+and the component carries on.
+
+## 6. Bridge WebSocket additions (protocol stays 1)
+
+The integration's client ignores unknown message types and unknown snapshot keys, and rejects any
+`protocol` other than 1, so everything here is additive.
+
+Snapshot key `components`: `{"glance": {...}, "ambient": {...}, "assist": {...}}`. A key is
+present only when that component's bus name has an owner. Each value is that component's
+`get_state` result. Absent key = not installed or not running; clients create entities only for
+present keys.
+
+Snapshot key `features`: sorted list of strings a client may test, starting with `components`,
+`events`, `interruptions`.
+
+Commands (all validated by the bridge with the same rules as section 1, then forwarded as one
+`Execute`; component errors pass through with their code):
+
+| Bridge command | Forwards to |
+| --- | --- |
+| `glance_show`, `glance_open`, `glance_expand`, `glance_minimize`, `glance_dismiss`, `glance_toggle` | Glance `show`, `open`, … |
+| `ambient_start`, `ambient_stop`, `ambient_next`, `ambient_configure` | Ambient |
+| `assist_activate`, `assist_cancel`, `assist_set_wake_word`, `assist_set_muted` | Assist |
+| `interrupt_begin` (`owner` is always `home_assistant`, `reason`), `interrupt_end` (`id`) | the interruption manager |
+
+A command for a component that is not on the bus fails with `unsupported`.
+
+Events: `{"type": "event", "event": "<name>", "at": <UTC seconds>, "data": {...}}`, sent to every
+connected client. The bridge derives them from changes between component snapshots, so components
+need no event channel of their own:
+
+`assist_activated`, `assist_completed` (`data.outcome`: `done`, `cancelled`, `error`),
+`ambient_started`, `ambient_stopped`, `overlay_shown`, `overlay_expanded`, `overlay_minimized`,
+`overlay_dismissed`, `experience_opened`, `experience_closed`, `component_available`,
+`component_unavailable`. `data` carries ids and types only, never URLs or text the user spoke.
+
+One event goes the other way round, for requests made on the television that only Home Assistant
+can resolve (for example the command line `plasma-glance show --camera camera.front_door`, which
+has an entity id but no stream URL): `{"type": "event", "event": "glance_request",
+"data": {"request_id", "command": "show" | "open", "arguments": {...with content.entity, no
+sources}}}`. The integration resolves the entity to signed sources and answers with an ordinary
+`glance_show` or `glance_open`. Glance sends such a request through
+`org.bigscreen.Bridge.Requests.Glance(s json) -> s` on the bridge's object.
+
+## 7. Home Assistant integration additions
+
+Actions (domain `bigscreen_bridge`, each targets one or more Bigscreen devices):
+`show_overlay`, `open_experience`, `expand_overlay`, `minimize_overlay`, `dismiss_overlay`,
+`start_ambient`, `stop_ambient`, `configure_ambient`, `activate_assistant`, `launch_application`
+(the bridge's fixed application list only; this is the existing `focus`).
+
+For camera content the integration turns `camera_entity` into `sources`, in this order: the HLS
+URL from the camera's stream when the camera supports it, then a signed
+`/api/camera_proxy_stream/<entity>` path, then a signed `/api/camera_proxy/<entity>` path, each
+prefixed with the Home Assistant URL the television can reach (the integration option
+`television_url`, default: the internal URL). Signed paths expire; their lifetime is the overlay
+duration plus a margin, at most 1 hour, and Glance asks again through `glance_request` when a
+persistent overlay outlives them.
+
+Entities, created only for components present in the snapshot: `switch` Ambient enabled, Assist
+wake word; `select` Ambient source, collection, style; Assist wake word mode; `button` Ambient
+start, stop, next; Glance expand, minimize, dismiss; Assist activate; `binary_sensor` Glance
+active, Ambient active; `sensor` Assist state, active experience; `event` entity per component
+carrying the events of section 6. The same events are fired on the Home Assistant bus as
+`bigscreen_bridge_event`.
+
+## 8. Remote additions
+
+Action type `dbus`: `{ dbus = { service, path, interface, method, args = [...] } }`. Strings,
+integers, floats and booleans only; fire and forget; fails open when the service is absent.
+Component actions use it to call `Execute` with a fixed request.
+
+State conditions: `[state.NAME]` with `service`, `path`, `interface`, `property`; and on a button
+an ordered `when = [ { state = "NAME", equals = "value" | in = [...], tap = ..., hold = ... } ]`
+list tried before the existing `apps` / `global` / `default` bindings. A condition whose service
+is absent or whose value does not match is false, so a button keeps its existing behaviour when a
+component is not installed or shows nothing.
+
+Shipped presets (off until the user assigns them to a button): assistant activate / cancel; Glance
+expand, minimize, dismiss, open TV controls; Ambient start, stop.
+
+## 9. Stacking and coexistence
+
+| Surface | Wayland role | Keyboard |
+| --- | --- | --- |
+| Ambient | ordinary fullscreen window | takes focus; any key dismisses |
+| Glance passive | layer-shell `overlay`, empty input region | none |
+| Glance interactive / fullscreen | layer-shell `overlay` | exclusive |
+| Assist | layer-shell `overlay`, empty input region | none |
+
+Measured on KWin 6.8.2: an `overlay` layer surface without keyboard interactivity leaves the
+active window unchanged; with exclusive interactivity it becomes the active window. Only the
+`overlay` layer is drawn above fullscreen windows.
+
+- Assist and Glance appear above Ambient and above every application.
+- Assist stays available during a fullscreen Glance experience and never takes its focus.
+- Ambient does not start while Glance is `interactive` or `fullscreen`, while Assist is not
+  `idle`, or while a video player reports `playing`. Glance and Assist read nothing from Ambient;
+  Ambient reads their `State` property and treats an absent service as `idle`.
+- When Ambient is active and a passive overlay arrives, Ambient keeps running underneath.
+  Expanding the overlay keeps Ambient mapped; closing returns to it.
+- While the session is locked: Glance refuses camera, image, video and dashboard content and
+  `tv-controls` (`locked`), and dismisses what it shows; Ambient stops; Assist refuses to listen.
+  A notification overlay that carries text is also refused. Lock state is read from
+  `org.freedesktop.ScreenSaver` `GetActive` and its `ActiveChanged` signal.
+- Every component runs alone. A missing peer disables only the actions that need it.

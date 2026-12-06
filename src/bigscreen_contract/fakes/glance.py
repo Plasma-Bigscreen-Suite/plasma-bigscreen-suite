@@ -1,0 +1,393 @@
+"""The reference Glance (contracts.md sections 2, 5 and 9), without any window."""
+
+from __future__ import annotations
+
+import itertools
+from collections.abc import Awaitable, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+from .. import spec
+from .model import ComponentModel, Refusal
+
+# Content refused while the session is locked (section 9).
+PRIVATE_TYPES = frozenset({"camera", "image", "video", "notification"})
+PRIVATE_EXPERIENCES = frozenset({"camera", "cameras", "image", "video", "dashboard", "tv-controls"})
+EXPERIENCE_TYPES = {
+    "camera": "camera",
+    "cameras": "camera",
+    "tv-controls": "experience",
+    "image": "image",
+    "video": "video",
+    "dashboard": "experience",
+}
+
+
+class InterruptionPort(Protocol):
+    """The bridge's `Interruptions` interface (section 5); None from a call means no bridge."""
+
+    def begin(self, owner: str, reason: str) -> Awaitable[str | None]: ...
+    def guard(self, owner: str, reason: str) -> Awaitable[str | None]: ...
+    def end(self, interruption: str) -> Awaitable[None]: ...
+
+
+class RequestPort(Protocol):
+    """The bridge's `Requests.Glance` (section 6): the reply object, or None without a bridge."""
+
+    def glance(self, request: dict[str, Any]) -> Awaitable[dict[str, Any] | None]: ...
+
+
+@dataclass
+class Overlay:
+    overlay_id: str
+    key: str | None
+    content_type: str
+    presentation: str
+    title: str | None
+    priority: int
+    expandable: bool
+    duration: float
+    pause_media: bool
+    experience: str | None = None
+    direct: bool = False  # opened as an experience: never preempted, minimize dismisses it
+    remaining: float = 0.0
+    started: float = 0.0
+    timer: int | None = None
+    expires_at: float = 0.0
+    interruption: str | None = field(default=None, repr=False)
+
+
+class GlanceModel(ComponentModel):
+    MAX_QUEUED = 8
+
+    def __init__(
+        self,
+        *,
+        trusted_origins: Sequence[str] = (),
+        interruptions: InterruptionPort | None = None,
+        requests: RequestPort | None = None,
+        dashboard: bool = False,
+        **kw: Any,
+    ) -> None:
+        self.trusted_origins = tuple(o.rstrip("/") for o in trusted_origins)
+        self.interruptions = interruptions
+        self.requests = requests
+        self.dashboard = dashboard
+        self.active: Overlay | None = None
+        self.queue: list[Overlay] = []
+        self.pending_ends: list[str] = []
+        self._ids = itertools.count(1)
+        self._request_ids = itertools.count(1)
+        super().__init__(spec.GLANCE, **kw)
+
+    # --- state ---------------------------------------------------------------------------------
+
+    def natural_state(self) -> str:
+        return self.active.presentation if self.active else "idle"
+
+    def experiences(self) -> list[dict[str, Any]]:
+        ids = [e for e in spec.EXPERIENCE_PARAMS if e != "dashboard" or self.dashboard]
+        return [
+            {
+                "id": e,
+                "presentations": ["fullscreen"] if e == "tv-controls" else list(spec.PRESENTATIONS),
+                "params": [a.name for a in spec.EXPERIENCE_PARAMS[e] if a.required],
+            }
+            for e in ids
+        ]
+
+    def extra_state(self) -> dict[str, Any]:
+        active = self.active
+        description = None
+        if active is not None:
+            expires = active.expires_at if active.duration else None
+            description = {
+                "overlay_id": active.overlay_id,
+                "key": active.key,
+                "content_type": active.content_type,
+                "presentation": active.presentation,
+                "title": active.title,
+                "priority": active.priority,
+                "expandable": active.expandable,
+                "expires_at": expires,
+            }
+        return {
+            "active": description,
+            "queued": len(self.queue),
+            "experience": active.experience if active and active.presentation == "fullscreen" else None,
+            "experiences": self.experiences(),
+            "interruption": bool(active and active.interruption),
+        }
+
+    # --- commands ------------------------------------------------------------------------------
+
+    async def handle(self, command: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        if command == "show":
+            return await self._show(arguments)
+        if command == "open":
+            return await self._open(arguments)
+        if command == "expand":
+            overlay = self._target(arguments)
+            if not overlay.expandable:
+                raise Refusal("invalid_request", "the overlay was shown with expandable: false")
+            await self._present(overlay, "fullscreen")
+            return {}
+        if command == "minimize":
+            overlay = self._target(arguments)
+            if overlay.direct:
+                await self._dismiss(overlay)
+            else:
+                await self._present(overlay, "passive")
+            return {}
+        if command == "dismiss":
+            return await self._dismiss_command(arguments)
+        # toggle
+        if self.active is None:
+            raise Refusal("not_found", "nothing is shown")
+        if self.active.presentation == "passive":
+            if not self.active.expandable:
+                raise Refusal("invalid_request", "the overlay was shown with expandable: false")
+            await self._present(self.active, "fullscreen")
+        elif self.active.direct:
+            await self._dismiss(self.active)
+        else:
+            await self._present(self.active, "passive")
+        return {}
+
+    def _check_url(self, url: str) -> None:
+        if spec.origin(url) not in self.trusted_origins:
+            raise Refusal("untrusted", "the URL is not from a trusted origin")
+
+    def _check_urls(self, value: object) -> None:
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if key == "url":
+                    self._check_url(item)
+                else:
+                    self._check_urls(item)
+        elif isinstance(value, list):
+            for item in value:
+                self._check_urls(item)
+
+    def _check_experience(self, experience: str, params: dict[str, Any]) -> None:
+        if experience == "dashboard" and not self.dashboard:
+            raise Refusal("unsupported", "this build has no web engine")
+        fields = spec.EXPERIENCE_PARAMS.get(experience)
+        if fields is None:
+            raise Refusal("not_found", "no such experience")
+        problem = spec.object_problem(fields, params, "params.")
+        if problem:
+            raise Refusal("invalid_request", problem)
+
+    def _needs_resolving(self, experience: str | None, content: dict[str, Any]) -> bool:
+        if experience == "cameras":
+            return any("sources" not in camera for camera in content["cameras"])
+        return (experience == "camera" or content.get("type") == "camera") and "sources" not in content
+
+    async def _forward(self, command: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        reply = None
+        if self.requests is not None:
+            request_id = f"r-{next(self._request_ids)}"
+            reply = await self.requests.glance(
+                {"request_id": request_id, "command": command, "arguments": arguments}
+            )
+        if not reply or not reply.get("ok"):
+            raise Refusal("unavailable", "no Home Assistant client is connected to the bridge")
+        return {"overlay_id": None, "forwarded": True}
+
+    async def _show(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        content = arguments["content"]
+        kind = content["type"]
+        experience = content.get("experience") if kind == "experience" else None
+        if experience is not None:
+            self._check_experience(experience, content.get("params", {}))
+        private = kind in PRIVATE_TYPES or experience in PRIVATE_EXPERIENCES
+        if self.locked and private:
+            raise Refusal("locked", "the session is locked")
+        self._check_urls(content)
+        if self._needs_resolving(experience, content.get("params", content)):
+            return await self._forward("show", arguments)
+        overlay = Overlay(
+            overlay_id="",
+            key=arguments.get("key"),
+            content_type=EXPERIENCE_TYPES[experience] if experience else kind,
+            presentation=arguments.get("presentation", "passive"),
+            title=content.get("title"),
+            priority=arguments.get("priority", 50),
+            expandable=arguments.get("expandable", True),
+            duration=arguments.get("duration", 30),
+            pause_media=arguments.get("pause_media", False),
+            experience=experience,
+        )
+        return await self._arrive(overlay)
+
+    async def _open(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        experience = arguments["experience"]
+        params = arguments.get("params", {})
+        self._check_experience(experience, params)
+        if self.locked and experience in PRIVATE_EXPERIENCES:
+            raise Refusal("locked", "the session is locked")
+        self._check_urls(params)
+        if self._needs_resolving(experience, params):
+            return await self._forward("open", arguments)
+        overlay = Overlay(
+            overlay_id="",
+            key=None,
+            content_type=EXPERIENCE_TYPES[experience],
+            presentation=arguments.get("presentation", "fullscreen"),
+            title=params.get("title"),
+            priority=100,
+            expandable=True,
+            duration=0,
+            pause_media=arguments.get("pause_media", experience in ("camera", "cameras", "video")),
+            experience=experience,
+            direct=True,
+        )
+        return await self._arrive(overlay)
+
+    async def _arrive(self, overlay: Overlay) -> dict[str, Any]:
+        if overlay.key is not None:
+            for existing in ([self.active] if self.active else []) + self.queue:
+                if existing.key == overlay.key:
+                    existing.title = overlay.title
+                    existing.content_type = overlay.content_type
+                    existing.priority = overlay.priority
+                    existing.expandable = overlay.expandable
+                    return {"overlay_id": existing.overlay_id}
+        active = self.active
+        preempts = active is not None and not active.direct and overlay.priority > active.priority
+        if active is not None and not preempts:
+            if len(self.queue) >= self.MAX_QUEUED:
+                raise Refusal("busy", f"{self.MAX_QUEUED} overlays are already queued")
+            overlay.overlay_id = f"o-{next(self._ids)}"
+            overlay.remaining = overlay.duration
+            self.queue.append(overlay)
+            return {"overlay_id": overlay.overlay_id}
+        if preempts and len(self.queue) >= self.MAX_QUEUED:
+            raise Refusal("busy", f"{self.MAX_QUEUED} overlays are already queued")
+        overlay.overlay_id = f"o-{next(self._ids)}"
+        overlay.remaining = overlay.duration
+        wanted = overlay.presentation
+        overlay.presentation = "passive"
+        if preempts:
+            await self._shelve(active)  # type: ignore[arg-type]
+        await self._activate(overlay, wanted)
+        return {"overlay_id": overlay.overlay_id}
+
+    def _target(self, arguments: dict[str, Any]) -> Overlay:
+        wanted = arguments.get("overlay_id")
+        if self.active is None or (wanted is not None and wanted != self.active.overlay_id):
+            raise Refusal("not_found", "no such overlay is shown")
+        return self.active
+
+    async def _dismiss_command(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        if arguments.get("all"):
+            self.queue.clear()
+            if self.active:
+                await self._dismiss(self.active)
+            return {}
+        wanted = arguments.get("overlay_id")
+        if wanted is None or (self.active and self.active.overlay_id == wanted):
+            if self.active:
+                await self._dismiss(self.active)
+            return {}
+        for queued in self.queue:
+            if queued.overlay_id == wanted:
+                self.queue.remove(queued)
+                return {}
+        raise Refusal("not_found", "no such overlay")
+
+    # --- presentation, focus and media (section 5) --------------------------------------------
+
+    def _left(self, overlay: Overlay) -> float:
+        return max(0.0, overlay.remaining - (self.clock() - overlay.started))
+
+    def _start_timer(self, overlay: Overlay) -> None:
+        overlay.started = self.clock()
+        overlay.expires_at = round(self.wall() + overlay.remaining, 3)
+        if overlay.duration:
+            overlay.timer = self.schedule(overlay.remaining, lambda: self._expire(overlay))
+
+    def _expire(self, overlay: Overlay) -> None:
+        if self.active is overlay:
+            self._leave(overlay)
+            self.active = None
+            self._next()
+
+    async def _activate(self, overlay: Overlay, presentation: str) -> None:
+        await self._interrupt(overlay, presentation)
+        overlay.presentation = presentation
+        self.active = overlay
+        self._start_timer(overlay)
+
+    async def _interrupt(self, overlay: Overlay, presentation: str) -> None:
+        """Begin (or Guard) and wait for the reply before taking the keyboard (section 5)."""
+        if presentation == "passive" or overlay.presentation != "passive" or self.interruptions is None:
+            return
+        reason = f"glance:{overlay.experience or overlay.content_type}"
+        if overlay.pause_media and presentation == "fullscreen":
+            overlay.interruption = await self.interruptions.begin("glance", reason)
+        else:
+            overlay.interruption = await self.interruptions.guard("glance", reason)
+
+    async def _present(self, overlay: Overlay, presentation: str) -> None:
+        focused = overlay.presentation != "passive"
+        await self._interrupt(overlay, presentation)
+        # State changes before the focus surface would be mapped (section 9).
+        overlay.presentation = presentation
+        if presentation == "passive" and focused:
+            self._release(overlay)
+            await self.settle()
+
+    def _release(self, overlay: Overlay) -> None:
+        if overlay.interruption:
+            self.pending_ends.append(overlay.interruption)
+            overlay.interruption = None
+
+    def _leave(self, overlay: Overlay) -> None:
+        if overlay.timer is not None:
+            self.cancel(overlay.timer)
+            overlay.timer = None
+        overlay.presentation = "passive"
+        self._release(overlay)
+
+    async def _shelve(self, overlay: Overlay) -> None:
+        overlay.remaining = self._left(overlay)
+        self._leave(overlay)
+        self.active = None
+        await self.settle()
+        self.queue.insert(0, overlay)
+
+    def _next(self) -> None:
+        if self.queue:
+            overlay = self.queue.pop(0)
+            self.active = overlay
+            self._start_timer(overlay)
+
+    async def _dismiss(self, overlay: Overlay) -> None:
+        self._leave(overlay)
+        self.active = None
+        self._next()
+        await self.settle()
+
+    async def settle(self) -> None:
+        """Send the `End` calls owed; called after the focus has been given back."""
+        while self.pending_ends:
+            interruption = self.pending_ends.pop(0)
+            if self.interruptions is not None:
+                await self.interruptions.end(interruption)
+
+    # --- lock and test hooks -------------------------------------------------------------------
+
+    def on_lock(self) -> None:
+        self.queue.clear()
+        if self.active is not None:
+            self._leave(self.active)
+            self.active = None
+
+    def reset(self) -> None:
+        self.queue.clear()
+        if self.active is not None:
+            self._leave(self.active)
+            self.active = None
+        super().reset()

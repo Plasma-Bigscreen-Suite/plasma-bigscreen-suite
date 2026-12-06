@@ -1,0 +1,339 @@
+"""Glance: sections 2, 5 (the client side), 6 (requests to Home Assistant) and 9 (the lock)."""
+
+from __future__ import annotations
+
+import json
+import time
+from typing import Any
+
+from .. import spec
+from ..client import Target
+from ..registry import EXPIRY_WINDOW, QUIET_WINDOW, SIGNAL_WINDOW, check, expect
+from .common import expect_code, expect_ok, with_trusted
+
+FOCUSED = ("interactive", "fullscreen")
+
+
+def note_content(title: str, **extra: Any) -> dict[str, Any]:
+    return {"content": {"type": "notification", "title": title}, "duration": 0, **extra}
+
+
+async def show(target: Target, title: str, **extra: Any) -> str:
+    result = expect_ok(await target.call("show", **note_content(title, **extra)), f"show {title!r}")
+    expect(isinstance(result.get("overlay_id"), str), "show must return an overlay_id string")
+    return result["overlay_id"]
+
+
+async def active(target: Target) -> dict[str, Any]:
+    state = await target.state()
+    expect(state["active"] is not None, "an overlay should be shown, but active is null")
+    return state["active"]
+
+
+@check("g2.show-notification", "2", components=["glance"])
+async def show_notification(target: Target) -> None:
+    """show of a notification: an overlay_id, State passive, active describes it."""
+    overlay_id = await show(target, "Contract notification")
+    await target.wait_state("passive")
+    state = await target.state()
+    described = state["active"]
+    expect(
+        described is not None and set(spec.ACTIVE_KEYS) <= set(described), "active must have the eight keys"
+    )
+    expect(described["overlay_id"] == overlay_id, "active.overlay_id is not the id show returned")
+    expect(described["content_type"] == "notification", "active.content_type must be notification")
+    expect(described["presentation"] == "passive", "a show without presentation is passive")
+    expect(
+        state["queued"] == 0 and state["experience"] is None, "nothing is queued and no experience is open"
+    )
+
+
+@check("g2.content-rules", "2", components=["glance"])
+async def content_rules(target: Target) -> None:
+    """Content rules of section 2: types, message length, item and camera counts."""
+    cases = [
+        ("an unknown content type", {"content": {"type": "zz_unknown", "title": "x"}}),
+        ("an empty message", {"content": {"type": "notification", "title": "x", "message": ""}}),
+        (
+            "a message of 501 characters",
+            {"content": {"type": "notification", "title": "x", "message": "m" * 501}},
+        ),
+        ("a sensor without items", {"content": {"type": "sensor", "title": "x", "items": []}}),
+        (
+            "a sensor with 9 items",
+            {"content": {"type": "sensor", "title": "x", "items": [{"label": "a", "value": "1"}] * 9}},
+        ),
+        (
+            "a camera with an empty sources list",
+            {"content": {"type": "camera", "entity": "camera.door", "sources": []}},
+        ),
+        ("an entity that is not a camera", {"content": {"type": "camera", "entity": "light.door"}}),
+    ]
+    for label, arguments in cases:
+        expect_code(await target.call("show", **arguments), "invalid_request", f"show with {label}")
+    for count in (1, 7):
+        cameras = [{"entity": f"camera.c{i}"} for i in range(count)]
+        reply = await target.call("open", experience="cameras", params={"cameras": cameras})
+        expect_code(reply, "invalid_request", f"open cameras with {count} cameras")
+    for length in (201, 500):  # a message may be longer than a title
+        content = {"type": "notification", "title": "x", "message": "m" * length}
+        reply = await target.call("show", content=content)
+        expect_ok(reply, f"show with a message of {length} characters")
+
+
+@check("g2.url-rules", "2", components=["glance"])
+async def url_rules(target: Target) -> None:
+    """URLs: http or https, no user-info, a trusted origin, else refused."""
+    reply = await target.call("show", content={"type": "image", "url": "https://untrusted.invalid/x.jpg"})
+    expect_code(reply, "untrusted", "an image from an origin that is not trusted")
+    seen = []
+    for url in (
+        "ftp://untrusted.invalid/x.jpg",
+        "file:///etc/hostname",
+        "https://user:secret@untrusted.invalid/x",
+    ):
+        reply = await target.call("show", content={"type": "image", "url": url})
+        expect(
+            not reply.ok and reply.code in ("invalid_request", "untrusted"),
+            f"the URL {url} must be refused, got " + ("ok" if reply.ok else str(reply.code)),
+        )
+        seen.append(f"{url.split(':')[0]}: {reply.code}")
+    target.note("; ".join(seen))
+
+
+@check("g2.trusted-url", "2", components=["glance"], needs=["trusted_origin"])
+async def trusted_url(target: Target) -> None:
+    """A URL on a trusted origin is accepted, and get_state never shows it."""
+    marker = "authSig=contractmarker7351"
+    url = f"{target.trusted_origin}/api/camera_proxy/camera.door?{marker}"
+    expect_ok(
+        await target.call("show", content={"type": "image", "url": url}, duration=0),
+        "an image URL on the trusted origin",
+    )
+    text = json.dumps(await target.state())
+    expect(url not in text and "contractmarker7351" not in text, "get_state carries the signed URL")
+
+
+@check("g2.key-replace", "2", components=["glance"])
+async def key_replace(target: Target) -> None:
+    """A show with the key of a shown overlay replaces it in place."""
+    await show(target, "first", key="contract-door")
+    await show(target, "queued", key="contract-other")
+    before = await target.state()
+    await show(target, "replaced", key="contract-door")
+    after = await target.state()
+    expect(after["queued"] == before["queued"] == 1, "replacing by key must not queue another overlay")
+    expect(after["active"]["title"] == "replaced", "the active overlay must show the new title")
+
+
+@check("g2.queue", "2", components=["glance"])
+async def queue(target: Target) -> None:
+    """Equal priority queues first in, first out, at most 8; a ninth is busy."""
+    await show(target, "q0")
+    for i in range(1, 9):
+        await show(target, f"q{i}")
+    expect((await target.state())["queued"] == 8, "eight overlays should be queued")
+    expect_code(await target.call("show", **note_content("q9")), "busy", "a ninth queued overlay")
+    for i in (1, 2):
+        expect_ok(await target.call("dismiss"), "dismiss the active overlay")
+        expect((await active(target))["title"] == f"q{i}", f"after a dismiss the next shown must be q{i}")
+
+
+@check("g2.preempt", "2", components=["glance"])
+async def preempt(target: Target) -> None:
+    """A higher priority preempts; the preempted overlay returns afterwards."""
+    low = await show(target, "low", priority=10)
+    await show(target, "high", priority=90)
+    expect((await active(target))["title"] == "high", "the higher priority must become active")
+    expect((await target.state())["queued"] == 1, "the preempted overlay waits at the head of the queue")
+    expect_ok(await target.call("dismiss"), "dismiss")
+    expect((await active(target))["overlay_id"] == low, "the preempted overlay must come back")
+
+
+@check("g2.duration", "2", components=["glance"])
+async def duration(target: Target) -> None:
+    """duration: 1 ends the overlay; expires_at is in UTC seconds."""
+    shown_at = time.time()
+    expect_ok(
+        await target.call("show", content={"type": "notification", "title": "short"}, duration=1), "show"
+    )
+    expires = (await active(target))["expires_at"]
+    expect(
+        isinstance(expires, int | float) and abs(expires - (shown_at + 1)) < 2,
+        f"expires_at must be about now + 1 in UTC seconds, got {expires!r}",
+    )
+    await target.wait_state("idle", timeout=EXPIRY_WINDOW)
+
+
+@check("g2.expand-minimize", "2", components=["glance"])
+async def expand_minimize(target: Target) -> None:
+    """expand takes focus, minimize gives it back; unknown ids and expandable: false are refused."""
+    await show(target, "expand me")
+    expect_ok(await target.call("expand"), "expand")
+    await target.wait_state(*FOCUSED)
+    expect_ok(await target.call("minimize"), "minimize")
+    await target.wait_state("passive")
+    expect_code(
+        await target.call("expand", overlay_id="zz-unknown"), "not_found", "expand of an unknown overlay"
+    )
+    expect_ok(await target.call("dismiss", all=True), "dismiss")
+    await show(target, "fixed", expandable=False)
+    expect_code(
+        await target.call("expand"), "invalid_request", "expand of an overlay shown with expandable: false"
+    )
+
+
+@check("g2.open", "2", components=["glance"])
+async def open_experience(target: Target) -> None:
+    """open tv-controls is fullscreen; minimize closes it; unknown and absent experiences are refused."""
+    expect_ok(await target.call("open", experience="tv-controls"), "open tv-controls")
+    await target.wait_state("fullscreen")
+    expect((await target.state())["experience"] == "tv-controls", "experience must be tv-controls")
+    expect_ok(await target.call("minimize"), "minimize")
+    await target.wait_state("idle")
+    expect_code(
+        await target.call("open", experience="zz-unknown"), "not_found", "open of an unknown experience"
+    )
+    if "dashboard" not in [e["id"] for e in (await target.state())["experiences"]]:
+        params = (
+            with_trusted(target, {"url": f"{spec.EXAMPLE_ORIGIN}/dashboard"})
+            if target.trusted_origin
+            else {"url": "https://untrusted.invalid/dashboard"}
+        )
+        reply = await target.call("open", experience="dashboard", params=params)
+        expect_code(reply, "unsupported", "open dashboard in a build without it")
+    else:
+        target.note("this build offers dashboard")
+
+
+@check("g2.toggle", "2", components=["glance"])
+async def toggle(target: Target) -> None:
+    """toggle: not_found when idle, passive to fullscreen and back."""
+    expect_code(await target.call("toggle"), "not_found", "toggle with nothing shown")
+    await show(target, "toggle me")
+    expect_ok(await target.call("toggle"), "toggle")
+    await target.wait_state("fullscreen")
+    expect_ok(await target.call("toggle"), "toggle back")
+    await target.wait_state("passive", "idle")
+
+
+@check("g2.dismiss", "2", components=["glance"])
+async def dismiss(target: Target) -> None:
+    """dismiss of the active overlay, of a queued one by id, and of all."""
+    await show(target, "d1")
+    second = await show(target, "d2")
+    await show(target, "d3")
+    expect_ok(await target.call("dismiss", overlay_id=second), "dismiss of a queued overlay")
+    expect((await target.state())["queued"] == 1, "the queued overlay must be gone")
+    expect_ok(await target.call("dismiss"), "dismiss of the active overlay")
+    expect((await active(target))["title"] == "d3", "the next overlay must be shown")
+    await show(target, "d4")
+    expect_ok(await target.call("dismiss", all=True), "dismiss all")
+    await target.wait_state("idle")
+    expect((await target.state())["queued"] == 0, "dismiss all must empty the queue")
+
+
+def _calls(bridge: Any) -> str:
+    return ", ".join(f"{c.member}{tuple(c.arguments)}" for c in bridge.calls) or "none"
+
+
+async def _interruption_held(target: Target) -> bool:
+    return (await target.state())["interruption"] is True
+
+
+@check("g5.interruption", "5", components=["glance"], needs=["bridge"])
+async def interruption(target: Target) -> None:
+    """Fullscreen with pause_media calls Begin, End after focus is back; passive calls neither."""
+    bridge = target.bridge
+
+    async def observe(_call: Any) -> str:
+        return await target.prop("State")
+
+    bridge.on_begin = bridge.on_end = observe
+    before = set(bridge.interruptions)
+    request = note_content("media", presentation="fullscreen", pause_media=True)
+    expect_ok(await target.call("show", **request), "show fullscreen with pause_media")
+    await target.wait_state("fullscreen")
+    begins = [c for c in bridge.calls if c.member == "Begin"]
+    expect(len(begins) == 1, f"exactly one Begin before the fullscreen overlay, got {len(begins)}")
+    expect(begins[0].arguments[0] == "glance", "the owner of Begin must be glance")
+    # State and the Begin reply are not ordered by the contract: wait for interruption to follow.
+    await target.wait_for(
+        lambda: _interruption_held(target), SIGNAL_WINDOW, "get_state.interruption must be true while held"
+    )
+    target.note(f"State seen during Begin: {begins[0].observed}")
+    began = [i.id for i in bridge.interruptions.values() if i.id not in before and i.kind == "begin"]
+    expect(len(began) == 1, "Begin's interruption must be held while the overlay is shown")
+    expect_ok(await target.call("dismiss"), "dismiss")
+    # An End of an older interruption may come first; wait for the one Begin returned.
+    ends = await target.wait_for(
+        lambda: [c for c in bridge.calls if c.member == "End" and c.arguments[0] == began[0]],
+        SIGNAL_WINDOW,
+        f"no End after the dismiss for {began[0]}, the id Begin returned (calls: {_calls(bridge)})",
+    )
+    expect(
+        ends[0].observed not in FOCUSED,
+        f"End must come after focus is given back (State was {ends[0].observed})",
+    )
+    bridge.calls.clear()
+    await show(target, "passive")
+    await target.wait_state("passive")
+    started = time.monotonic()
+    while time.monotonic() - started < QUIET_WINDOW / 3:
+        await target.state()
+    interrupting = [c for c in bridge.calls if c.member in ("Begin", "Guard")]
+    expect(not interrupting, f"a passive overlay must not call Begin or Guard (calls: {_calls(bridge)})")
+
+
+@check("g5.no-bridge", "5", components=["glance"], needs=["bridge"])
+async def no_bridge(target: Target) -> None:
+    """Without the bridge on the bus, pause_media does nothing and Glance carries on."""
+    await target.bridge.stop()
+    reply = await target.call("show", **note_content("alone", presentation="fullscreen", pause_media=True))
+    expect_ok(reply, "show fullscreen with pause_media and no bridge")
+    expect(reply.seconds < EXPIRY_WINDOW, f"the show took {reply.seconds:.1f} s without a bridge")
+    await target.wait_state("fullscreen")
+
+
+@check("g6.forward", "6", components=["glance"], needs=["bridge"])
+async def forward(target: Target) -> None:
+    """A camera with an entity and no sources goes to Home Assistant through the bridge."""
+    content = {"type": "camera", "entity": "camera.contract_door"}
+    reply = await target.call("show", content=content)
+    expect(
+        expect_ok(reply, "show of a camera without sources") == {"overlay_id": None, "forwarded": True},
+        f"the result must be {{overlay_id: null, forwarded: true}}, got {reply.result}",
+    )
+    requests = target.bridge.requests
+    expect(len(requests) == 1, "Glance must send one Requests.Glance")
+    sent = requests[0]
+    expect(sent.get("command") == "show", "the request must name the command show")
+    expect(
+        sent["arguments"]["content"]["entity"] == "camera.contract_door", "the request must carry the entity"
+    )
+    expect((await target.state())["state"] == "idle", "nothing is shown before Home Assistant answers")
+    target.bridge.connected = False
+    reply = await target.call("show", content=content)
+    expect_code(reply, "unavailable", "a forwarded camera when no Home Assistant client is connected")
+
+
+@check("g9.lock", "9", components=["glance"], needs=["lock"])
+async def lock(target: Target) -> None:
+    """Locked: what shows is dismissed; private content and tv-controls are refused."""
+    await show(target, "before the lock")
+    await target.lock(True)
+    await target.wait_state("idle", timeout=SIGNAL_WINDOW)
+    expect_code(
+        await target.call("show", content={"type": "camera", "entity": "camera.door"}), "locked", "a camera"
+    )
+    expect_code(await target.call("open", experience="tv-controls"), "locked", "tv-controls")
+    expect_code(
+        await target.call("show", content={"type": "notification", "title": "t", "message": "private"}),
+        "locked",
+        "a notification with text",
+    )
+    for kind in ("image", "video"):
+        url = f"{target.trusted_origin or 'https://untrusted.invalid'}/x"
+        reply = await target.call("show", content={"type": kind, "url": url})
+        allowed = ("locked",) if target.trusted_origin else ("locked", "untrusted")
+        expect(not reply.ok and reply.code in allowed, f"{kind} while locked must be refused with locked")

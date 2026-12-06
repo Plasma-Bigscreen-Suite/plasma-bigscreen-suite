@@ -1,0 +1,227 @@
+# Testing a component against the contracts
+
+`src/bigscreen_contract` is an executable description of [contracts.md](contracts.md): a
+contract-test kit that checks a running component over D-Bus, and reference fake components that
+pass it. Every repository can develop against the fakes and run the kit against its own binary.
+
+## Run the kit against a component
+
+```sh
+pip install "plasma-bigscreen-suite[kit] @ git+https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite@main"
+bigscreen-contract check glance --launch "build/bin/plasma-glance-service" --junitxml contract.xml
+```
+
+Pin a release tag (`@vX.Y.Z`) instead of `@main` once this repository has released one. The kit
+needs Python 3.12 or newer, `dbus-daemon` (Debian and Ubuntu package `dbus-daemon`) and Linux.
+
+What `check` does, in this order:
+
+1. Starts a private `dbus-daemon` with its own configuration. That configuration lists no
+   service directories, so D-Bus activation can never start a service installed on the machine.
+   `dbus-run-session` alone does not give this: it uses the standard session configuration,
+   which activates installed services (on a television: the real component, on the real display).
+2. Puts a fake `org.freedesktop.ScreenSaver` (the lock, section 9) and a fake
+   `org.bigscreen.Bridge` (sections 5 and 6) on that bus.
+3. Starts the `--launch` command (split like a shell line, run without a shell) with a scrubbed
+   environment: `DBUS_SESSION_BUS_ADDRESS` is the private bus, `WAYLAND_DISPLAY` and `DISPLAY`
+   are removed, `QT_QPA_PLATFORM=offscreen`, and `HOME`, `XDG_RUNTIME_DIR`, `XDG_CONFIG_HOME`,
+   `XDG_DATA_HOME`, `XDG_CACHE_HOME` and `XDG_STATE_HOME` are fresh folders. `--env KEY=VALUE`
+   adds or overrides variables (for example a settings file the component reads).
+4. Waits up to `--launch-timeout` seconds (default 15) for the component's bus name, then runs
+   every check as one pytest case named `test_contract[<check id>]`, and stops the component
+   with SIGTERM (SIGKILL after 5 s), so an instrumented binary writes its coverage data.
+
+The exit status is pytest's: 0 all passed (skips allowed), 1 a check failed, 3 the component did
+not start (its last 40 output lines are printed), 2 a usage error.
+
+| Option | Meaning |
+| --- | --- |
+| `--launch CMD` | Start the component; without it the kit tests a component that already runs. |
+| `--bus-address ADDR` | Use this bus instead of a private one (the component already on it, or launched onto it). |
+| `--session` | Use the bus in `DBUS_SESSION_BUS_ADDRESS`. Only inside a session you made for the test. |
+| `--bus-name NAME` | The component's bus name when it is not the contract's (the interface stays the contract's). |
+| `--trusted-origin ORIGIN` | An origin (`http://127.0.0.1:8123`) the component trusts. Glance checks with URLs need it. |
+| `--env KEY=VALUE` | Environment of the launched component; repeatable. |
+| `--no-bridge`, `--no-lock` | Put no fake bridge or screensaver on the bus; the checks that need them are skipped. |
+| `--junitxml PATH` | JUnit report, one case per check, the detail of each as a property. |
+| `-k EXPR` | Only the checks whose id matches (pytest `-k`). `-v` lists every check. |
+
+A check that cannot run is skipped with the reason: `c1.single-instance` needs `--launch`;
+`g2.trusted-url` needs `--trusted-origin`; the lock and bridge checks need the kit's fakes to own
+those names (they cannot on a bus where the real ones run). Probes that need a trusted URL are
+counted in the check's detail when `--trusted-origin` is missing.
+
+For a Glance build, tell Glance to trust the origin you pass, the way its settings document, for
+example `--env XDG_CONFIG_HOME=...` pointing at a prepared settings folder.
+
+### In a component's CI
+
+As a hand-written job of the shared CI (see `shreyasajj/ci`, "The test-level contract"), with
+the level `component` and its own id so the artifacts stay apart:
+
+```yaml
+  contract:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      test-levels: component
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # ... build the service as the other jobs do ...
+      - uses: shreyasajj/ci/actions/python-setup@latest
+        with:
+          python-version: "3.12"
+          apt-packages: dbus-daemon
+          install: pip install "plasma-bigscreen-suite[kit] @ git+https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite@main"
+      - uses: shreyasajj/ci/actions/test-level@latest
+        with:
+          level: component
+          id: contract
+          command: >-
+            bigscreen-contract check glance --launch "build/bin/plasma-glance-service"
+            --junitxml "$CI_RESULTS_DIR/contract.xml"
+```
+
+and add the job to `report`'s `needs`. The kit writes no coverage. A C++ service built with
+coverage writes its `.gcda` files when the kit stops it; collect them with gcovr into
+`$CI_COVERAGE_DIR` in the same command. A Python service is launched under coverage:
+for example `--launch "python -m coverage run -m <the service module>"`, then `coverage xml -o
+"$CI_COVERAGE_DIR/contract.xml"`.
+
+### From pytest directly
+
+The kit is also a pytest plugin. This is what `check` runs:
+
+```sh
+pytest -p bigscreen_contract.plugin -p no:cacheprovider --pyargs bigscreen_contract.suite \
+  --contract-component glance --contract-launch "build/bin/plasma-glance-service"
+```
+
+Every option of `check` has a `--contract-` form (`--contract-trusted-origin`, `--contract-env`, ...).
+
+## Develop against the fakes
+
+The fakes are pure Python on `dbus-next`: a model of the contract (validation generated from the
+same tables as the kit) and a thin D-Bus adapter. They pass every check of the kit.
+
+```sh
+bigscreen-contract fake glance --bus-address "$ADDRESS" --trusted-origin http://127.0.0.1:8123
+bigscreen-contract fake ambient --session        # the bus in DBUS_SESSION_BUS_ADDRESS
+bigscreen-contract fake assist --session
+bigscreen-contract fake bridge --session         # org.bigscreen.Bridge: Interruptions and Requests
+bigscreen-contract fake screensaver --session    # org.freedesktop.ScreenSaver
+bigscreen-contract fake player --session --name video   # org.mpris.MediaPlayer2.video
+```
+
+A fake refuses to run without `--bus-address` or `--session`, never replaces or queues behind an
+existing owner of its name (it exits 1), and runs until SIGTERM or SIGINT. Start it only on a bus
+you made for the test (`dbus-daemon --config-file` as above, or `dbus-run-session` on a machine
+with nothing installed): on a desktop session it would answer for the real component.
+
+Each fake component also serves `org.bigscreen.Testing` at `/org/bigscreen/Testing`. It is not
+part of the contract and no real component has it:
+
+| Method | Does |
+| --- | --- |
+| `SetState(s state)` | Forces the `State` property and `get_state.state` (for example Glance `fullscreen`), until `Reset`. |
+| `SetLocked(b locked)` | Acts as if the screensaver lock changed. |
+| `FailNext(s command, s code)` | The next call of `command` answers with that error code. |
+| `Reset()` | Back to the quiet state. |
+
+The fake Glance calls the bridge's `Begin` (fullscreen with `pause_media`) or `Guard` (other
+focused overlays) before it changes `State` and `End` after it gives focus back; it forwards a
+camera without `sources` through `Requests.Glance`. The fake Assist activates when it has a
+microphone and Home Assistant and stays `listening` until `cancel`. The fake Ambient starts on
+an explicit `start` whatever else runs; only the lock refuses it.
+
+From Python, `bigscreen_contract.fakes.service.serve(bus, model)` serves a model on a `dbus-next`
+connection, and `bigscreen_contract.bus.PrivateBus` gives a private bus in a test.
+
+## What the kit checks
+
+Generated with `bigscreen-contract list --markdown`. Sections are those of contracts.md.
+
+| Check | Section | Components | Needs | What it asserts |
+| --- | --- | --- | --- | --- |
+| `c1.introspection` | 1 | ambient, assist, glance | - | The contract interface: Execute(s)->s, StateChanged(), Protocol u, Version s, State s. |
+| `c1.properties` | 1 | ambient, assist, glance | - | Protocol is 1, Version and State match get_state, and none of them can be set. |
+| `c1.malformed` | 1 | ambient, assist, glance | - | Text that is not a JSON object is invalid_request with the id ""; the service survives. |
+| `c1.id-rules` | 1 | ambient, assist, glance | - | Ids are strings of 1..128 characters, echoed unchanged; anything else gets the id "". |
+| `c1.command-rules` | 1 | ambient, assist, glance | - | A missing or non-string command is invalid_request; an unknown one is unsupported. |
+| `c1.unknown-argument` | 1 | ambient, assist, glance | - | Every command with one unknown argument is invalid_request and changes nothing. |
+| `c1.oversize` | 1 | ambient, assist, glance | - | 16384 UTF-8 bytes are accepted; one more, or 1 MiB, is invalid_request with the id "". |
+| `c1.idempotent` | 1 | ambient, assist, glance | - | A repeated id returns the first reply and does nothing again. |
+| `c1.get-state` | 1 | ambient, assist, glance | - | get_state has the base keys and the component's keys, matches State and never blocks. |
+| `c1.state-property` | 1 | ambient, assist, glance | - | A change of State is announced with PropertiesChanged and the property equals get_state. |
+| `c1.state-changed` | 1 | ambient, assist, glance | - | StateChanged follows a real change, and only a real change. |
+| `c1.capabilities` | 1 | ambient, assist, glance | - | Every command named in capabilities is accepted with valid arguments. |
+| `c1.single-instance` | 1 | ambient, assist, glance | launch | A second instance leaves the name with the first, which keeps answering. |
+| `c1.arguments.show` | 2 | glance | - | Every invalid argument of show is refused, valid ones are accepted. |
+| `c1.arguments.open` | 2 | glance | - | Every invalid argument of open is refused, valid ones are accepted. |
+| `c1.arguments.expand` | 2 | glance | - | Every invalid argument of expand is refused, valid ones are accepted. |
+| `c1.arguments.minimize` | 2 | glance | - | Every invalid argument of minimize is refused, valid ones are accepted. |
+| `c1.arguments.dismiss` | 2 | glance | - | Every invalid argument of dismiss is refused, valid ones are accepted. |
+| `c1.arguments.toggle` | 2 | glance | - | Every invalid argument of toggle is refused, valid ones are accepted. |
+| `c1.arguments.get_state` | 1 | ambient, assist, glance | - | Every invalid argument of get_state is refused, valid ones are accepted. |
+| `c1.arguments.start` | 3 | ambient | - | Every invalid argument of start is refused, valid ones are accepted. |
+| `c1.arguments.stop` | 3 | ambient | - | Every invalid argument of stop is refused, valid ones are accepted. |
+| `c1.arguments.next` | 3 | ambient | - | Every invalid argument of next is refused, valid ones are accepted. |
+| `c1.arguments.configure` | 3 | ambient | - | Every invalid argument of configure is refused, valid ones are accepted. |
+| `c1.arguments.activate` | 4 | assist | - | Every invalid argument of activate is refused, valid ones are accepted. |
+| `c1.arguments.cancel` | 4 | assist | - | Every invalid argument of cancel is refused, valid ones are accepted. |
+| `c1.arguments.set_wake_word` | 4 | assist | - | Every invalid argument of set_wake_word is refused, valid ones are accepted. |
+| `c1.arguments.set_muted` | 4 | assist | - | Every invalid argument of set_muted is refused, valid ones are accepted. |
+| `a3.start-stop` | 3 | ambient | - | start is active, stop is idle, next needs a session, reason has a fixed form. |
+| `a3.configure` | 3 | ambient | - | Each setting round-trips into the result and into get_state; immich shows ids only. |
+| `a9.lock` | 9 | ambient | lock | Locked: a running session stops and start is refused. |
+| `a9.start-overrides` | 9 | ambient | peers | An explicit start runs even while Glance is fullscreen, Assist listens and a video plays. |
+| `s4.mute` | 4 | assist | - | set_muted answers {muted} and microphone.muted follows. |
+| `s4.wake-word` | 4 | assist | - | set_wake_word answers the wake_word object; enabled with mode off and unknown modes are refused. |
+| `s4.activate-cancel` | 4 | assist | - | activate is ok or unavailable; cancel is always ok and returns to idle. |
+| `s9.lock` | 9 | assist | lock | Locked: activate is refused. |
+| `g2.show-notification` | 2 | glance | - | show of a notification: an overlay_id, State passive, active describes it. |
+| `g2.content-rules` | 2 | glance | - | Content rules of section 2: types, message length, item and camera counts. |
+| `g2.url-rules` | 2 | glance | - | URLs: http or https, no user-info, a trusted origin, else refused. |
+| `g2.trusted-url` | 2 | glance | trusted_origin | A URL on a trusted origin is accepted, and get_state never shows it. |
+| `g2.key-replace` | 2 | glance | - | A show with the key of a shown overlay replaces it in place. |
+| `g2.queue` | 2 | glance | - | Equal priority queues first in, first out, at most 8; a ninth is busy. |
+| `g2.preempt` | 2 | glance | - | A higher priority preempts; the preempted overlay returns afterwards. |
+| `g2.duration` | 2 | glance | - | duration: 1 ends the overlay; expires_at is in UTC seconds. |
+| `g2.expand-minimize` | 2 | glance | - | expand takes focus, minimize gives it back; unknown ids and expandable: false are refused. |
+| `g2.open` | 2 | glance | - | open tv-controls is fullscreen; minimize closes it; unknown and absent experiences are refused. |
+| `g2.toggle` | 2 | glance | - | toggle: not_found when idle, passive to fullscreen and back. |
+| `g2.dismiss` | 2 | glance | - | dismiss of the active overlay, of a queued one by id, and of all. |
+| `g5.interruption` | 5 | glance | bridge | Fullscreen with pause_media calls Begin, End after focus is back; passive calls neither. |
+| `g5.no-bridge` | 5 | glance | bridge | Without the bridge on the bus, pause_media does nothing and Glance carries on. |
+| `g6.forward` | 6 | glance | bridge | A camera with an entity and no sources goes to Home Assistant through the bridge. |
+| `g9.lock` | 9 | glance | lock | Locked: what shows is dismissed; private content and tv-controls are refused. |
+
+`c1.arguments.<command>` probes come from `spec.py`: for every argument, a value of each wrong
+JSON type, values just outside each range or length, a string breaking each pattern, a control
+character, `null` (where null is not a valid value), unknown keys inside closed objects, and each
+missing required argument; all must be `invalid_request`. Values at the edges of the section 1
+string bounds and of each range must not be `invalid_request` (a component is never stricter).
+
+Every reply the kit receives is checked against the reply shape of section 1: a JSON object, a
+string `id`, a boolean `ok`, a `result` object or an `error` with a code from the closed list and a
+text message.
+
+## What the kit does not check, and why
+
+- The command-line clients and URL schemes of section 1: the contract names them but defines no
+  grammar.
+- Log content (section 1's logging rules): not observable over D-Bus.
+- That the 129th id is forgotten: the contract promises remembering 128, a larger cache is
+  allowed.
+- `busy`, `timeout`, `internal`, `not_ready` (except Ambient `next` while idle): they cannot be
+  forced from outside; every reply is still checked against the closed list.
+- Floats for whole-number arguments (`50.0` for a priority): JSON parsers differ.
+- Mapping and focus (section 9: State before the focus surface is mapped, Begin before mapping,
+  stacking): there is no compositor in the kit. These belong to the cross-repository tests under
+  a headless KWin.
+- Whether a person-opened fullscreen experience is protected from preemption: `Execute` does not
+  say who sent a request.
+- Idle activation of Ambient (needs idle time and real players) and the 6-hour interruption expiry.

@@ -19,7 +19,7 @@ from bigscreen_contract.runtime import Options, Runtime
 
 from .support.television import HERE
 
-TRUSTED = "http://127.0.0.1:8123"  # nothing listens there; Glance only has to trust it
+GLANCE_ORIGIN = "http://127.0.0.1:8123"  # nothing listens there; Glance only has to trust it
 CHECKS = [
     (component, check.id) for component in ("glance", "ambient", "assist") for check in select(component)
 ]
@@ -29,12 +29,12 @@ def options(component: str, built, folder: Path) -> Options:
     if component == "glance":
         settings = folder / "config" / "plasma-glance"
         settings.mkdir(parents=True)
-        (settings / "settings.json").write_text(json.dumps({"trusted_origins": [TRUSTED]}))
+        (settings / "settings.json").write_text(json.dumps({"trusted_origins": [GLANCE_ORIGIN]}))
         return Options(
             "glance",
             launch=[str(built["plasma-glance"].paths["program"])],
             env={"XDG_CONFIG_HOME": str(folder / "config")},
-            trusted_origin=TRUSTED,
+            trusted_origin=GLANCE_ORIGIN,
         )
     if component == "ambient":
         endpoints = built["plasma-ambient"].paths["endpoints"]

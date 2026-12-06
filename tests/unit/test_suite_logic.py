@@ -40,11 +40,8 @@ def test_the_tested_set_loads():
 
 def test_the_repositorys_own_set_is_complete():
     found = versions.load((ROOT / "versions.toml").read_text())
-    # Bigscreen Remote waits for a release with a checked installer; VacuumTube has one.
-    assert [r.name for r in found.installable()] == [
-        *(c.repo for c in COMPONENTS if c.key != "remote"),
-        "VacuumTube",
-    ]
+    # Every component and VacuumTube have a checked installer.
+    assert [r.name for r in found.installable()] == [*(c.repo for c in COMPONENTS), "VacuumTube"]
     assert {"bigscreen-remote", "ha-bigscreen-bridge"} <= set(found.repositories)
     # Every application but Flimmer, which has no upstream release to pin.
     assert {a.repo for a in APPS} - set(found.repositories) == {"flimmer"}

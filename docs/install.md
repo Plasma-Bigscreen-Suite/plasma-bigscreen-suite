@@ -99,11 +99,11 @@ reported as `needs root steps`, Flimmer as `not available`; neither counts as a 
 status 0). Run the printed commands, then the same line again.
 
 **Bigscreen Remote.** It needs your user in the `input` group and a writable `/dev/uinput`
-(volume and waking the television also need `cec-client`, from the `cec-utils` package). Its
-releases up to 0.5.0 have no installer the suite can check; from the release after
-[bigscreen-remote#10](https://github.com/Plasma-Bigscreen-Suite/bigscreen-remote/pull/10) they
-attach `get.sh`, the install files and `SHA256SUMS`, and the suite installs it once versions.toml
-pins that release's `get.sh`. Until then `install` names its README's line and installs nothing.
+(volume and waking the television also need `cec-client`, from the `cec-utils` package). Once
+those root steps are done the suite installs it with its release's `get.sh`, which releases carry
+from 0.6.0 on together with the install files and `SHA256SUMS`. A version set that pins an older
+release has no installer the suite can check: `install` then names its README's line and installs
+nothing.
 
 **VacuumTube.** The Bigscreen Bridge build is made from Flathub's VacuumTube, which must be
 installed for the whole system first: that needs root, so it is printed. The release's updater

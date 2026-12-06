@@ -30,7 +30,7 @@ then stays current: [docs/updates.md](docs/updates.md).
 | What | Installed by the one line | How | How it updates |
 | --- | --- | --- | --- |
 | [bigscreen-bridge](https://github.com/Plasma-Bigscreen-Suite/bigscreen-bridge) | always | its release's `install.sh` | its own nightly timer |
-| [bigscreen-remote](https://github.com/Plasma-Bigscreen-Suite/bigscreen-remote) | always, once its root steps are done and a release has a checked installer | its release's `get.sh` | its own nightly timer |
+| [bigscreen-remote](https://github.com/Plasma-Bigscreen-Suite/bigscreen-remote) | always, once its root steps are done | its release's `get.sh` | its own nightly timer |
 | [plasma-glance](https://github.com/Plasma-Bigscreen-Suite/plasma-glance) | always | its release's `get.sh` | its own nightly timer |
 | [plasma-ambient](https://github.com/Plasma-Bigscreen-Suite/plasma-ambient) | always | its release's `get.sh` | its own nightly timer |
 | [plasma-assist](https://github.com/Plasma-Bigscreen-Suite/plasma-assist) | always | its release's `get.sh` | its own nightly timer |

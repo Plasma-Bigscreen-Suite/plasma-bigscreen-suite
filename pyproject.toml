@@ -13,6 +13,8 @@ dependencies = []
 
 [project.optional-dependencies]
 kit = ["dbus-next==0.2.3", "pytest>=8"]
+# The cross-repository tests (tests/cross): the fake Home Assistant client and camera server.
+cross = ["aiohttp>=3.11,<4"]
 test = ["pytest>=8", "pytest-asyncio>=0.24", "pytest-cov>=7", "ruff==0.17.6"]
 
 [project.scripts]

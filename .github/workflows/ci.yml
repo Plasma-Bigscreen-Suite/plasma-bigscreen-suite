@@ -7,6 +7,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      refs:
+        description: >-
+          Refs for the cross-repository tests, overriding tests/cross/refs.toml, for example
+          "plasma-glance=main bigscreen-bridge=feat/components"
+        default: ""
 
 # Pushes to the default branch share one group and never cancel each other, so releases are made
 # in order; pull requests get a group per ref and cancel older runs.
@@ -32,8 +38,49 @@ jobs:
       component: tests/component
       integration: tests/integration
 
+  # The real bridge and components built from tests/cross/refs.toml and run together on private
+  # buses, in the image the components build in (ubuntu 24.04 with the KDE neon user archive).
+  cross:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+    permissions:
+      contents: read
+    outputs:
+      test-levels: integration
+    env:
+      # Parsed with a strict name=ref pattern in Python (tests/cross/support/builds.py), never
+      # expanded in a shell.
+      BIGSCREEN_CROSS_REFS: ${{ inputs.refs }}
+      XDG_RUNTIME_DIR: /tmp/xdg-runtime
+    steps:
+      - name: Tools the checkout needs
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git python3 python3-venv dbus-daemon
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Each C++ component's own setup script: the neon archive (keyring checked by hash) and
+      # the packages its CI builds with.
+      - name: Build dependencies of the components
+        run: |
+          python3 tests/cross/support/builds.py checkout plasma-glance plasma-ambient
+          sh .cross/src/plasma-glance/ci/setup.sh build test
+          sh .cross/src/plasma-ambient/ci/setup.sh test
+      - name: Python
+        run: python3 -m venv /opt/cross-venv && /opt/cross-venv/bin/pip install --quiet -e ".[kit,cross,test]"
+      - uses: shreyasajj/ci/actions/test-level@latest
+        with:
+          level: integration
+          id: cross
+          command: >-
+            /opt/cross-venv/bin/python -m pytest tests/cross -p no:cacheprovider
+            --junitxml="$CI_RESULTS_DIR/cross.xml" --cov --cov-report=xml:"$CI_COVERAGE_DIR/cross.xml"
+
   report:
-    needs: [ci]
+    needs: [ci, cross]
     if: always()
     permissions:
       contents: read

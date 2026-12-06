@@ -1,0 +1,5 @@
+#!/bin/sh
+# A stand-in for a desktop tool the bridge asks about. It records how it was called and answers
+# with nothing, so no real display, sound server or application is reached.
+printf '%s\n' "${0##*/} $*" >>"${CROSS_STUB_LOG:-/dev/null}"
+exit 0

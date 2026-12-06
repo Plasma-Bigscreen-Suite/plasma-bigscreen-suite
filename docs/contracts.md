@@ -375,3 +375,43 @@ active window unchanged; with exclusive interactivity it becomes the active wind
   A notification overlay that carries text is also refused. Lock state is read from
   `org.freedesktop.ScreenSaver` `GetActive` and its `ActiveChanged` signal.
 - Every component runs alone. A missing peer disables only the actions that need it.
+
+## 10. Local interfaces and settings windows
+
+Each component has a second interface on its object, `org.bigscreen.<Name>.Local`, for programs
+on the television only. The bridge never forwards it, and links (`plasma-<name>://`) cannot reach
+it.
+
+| Interface | Members |
+| --- | --- |
+| `org.bigscreen.Glance.Local` | `OpenSettings()`, `CloseSettings()` (does nothing when the window is not open) |
+| `org.bigscreen.Ambient.Local` | `OpenSettings()`; property `StartedBy` (`s`: `idle`, `request`, `none`) |
+| `org.bigscreen.Assist.Local` | `OpenSettings()`, `GetSettings`, `Configure`, `Reset`, `TestConnection`, `SaveCredentials`, `ForgetHomeAssistant`, `Pipelines`, `Microphones`, `TestMicrophone`, `UpdateNow()`, `SetAutomaticUpdates(b)`; signal `Raise` |
+
+- `OpenSettings()` shows the component's settings window, or raises it when it is already open
+  (one window per component). While the session is locked it fails with
+  `org.bigscreen.<Name>.Error.Locked`, and an open window closes when the session locks.
+- The settings window changes settings only through the validation that `configure` uses. Keys
+  that `configure` refuses from the bus or from Home Assistant (credentials, Ambient's
+  `idle_source`, `music_players` and `ignored_inhibitors`) can be set there.
+- Secrets are write-only: no method, property, signal or `get_state` returns a stored token or
+  API key.
+- Assist's other methods answer JSON `{"ok": ...}`; its errors are
+  `org.bigscreen.Assist.Error.Locked`, `NotReady` and `Unavailable`.
+- Every settings window is operated with Up, Down, Left, Right, OK and Back alone; Back
+  (Escape, `Back`, `BrowserBack`) leaves an editor, then goes up a level, then closes.
+
+## 11. Updates
+
+A component's updater stages a newer release beside the running one and switches only while the
+component's `State` is `idle`. A release that could not be switched is remembered and tried again
+without the network:
+
+- two minutes after the session starts (plus the timer's random delay);
+- when the television wakes from suspend (logind `PrepareForSleep(false)`);
+- when the component becomes idle again after being busy, at most once in ten minutes;
+- at the nightly run.
+
+Pictures that Ambient shows because the television is idle (`StartedBy` = `idle`) do not hold an
+Ambient update back; a session that was asked for does. With the update timer disabled none of
+these run; "Update now" in the settings window still works.

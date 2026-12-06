@@ -69,7 +69,7 @@ def runtimes(built):
     shutil.rmtree(folder, ignore_errors=True)
 
 
-@pytest.mark.parametrize(("component", "check_id"), CHECKS, ids=[c for _, c in CHECKS])
+@pytest.mark.parametrize(("component", "check_id"), CHECKS, ids=[f"{c}:{i}" for c, i in CHECKS])
 def test_contract(runtimes, component, check_id):
     result = runtimes(component).run(load()[check_id])
     if result.status == "skipped":

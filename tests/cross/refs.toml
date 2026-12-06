@@ -7,8 +7,8 @@
 # One run can override any of them without editing this file:
 #   BIGSCREEN_CROSS_REFS="plasma-glance=main bigscreen-bridge=v0.4.0" python -m pytest tests/cross
 [refs]
-bigscreen-bridge = "feat/components"
-plasma-glance = "feat/initial-implementation"
-plasma-ambient = "feat/initial-implementation"
-plasma-assist = "feat/initial-implementation"
+bigscreen-bridge = "main"
+plasma-glance = "main"
+plasma-ambient = "main"
+plasma-assist = "main"
 bigscreen-remote = "v0.5.0"

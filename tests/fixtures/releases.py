@@ -9,7 +9,9 @@ never by turning verification off.
 
 from __future__ import annotations
 
+import base64
 import hashlib
+import json
 import os
 import re
 import ssl
@@ -149,14 +151,17 @@ class ReleaseServer:
         if path in self.pages:
             return 200, {}, self.pages[path]
         parts = path.strip("/").split("/")
-        if len(parts) >= 4 and parts[0] == ORGANIZATION and parts[2] == "releases":
-            repo, rest = parts[1], parts[3:]
+        if len(parts) >= 4 and parts[2] == "releases":
+            # The organization's repositories by name; anyone else's (upstream) as owner/name.
+            owner, rest = parts[0], parts[3:]
+            repo = parts[1] if owner == ORGANIZATION else f"{owner}/{parts[1]}"
+            base = f"/{owner}/{parts[1]}/releases"
             latest = self.latest.get(repo)
             if rest == ["latest"] and latest:
-                return 302, {"Location": f"/{ORGANIZATION}/{repo}/releases/tag/{latest}"}, b""
+                return 302, {"Location": f"{base}/tag/{latest}"}, b""
             if len(rest) == 3 and rest[:2] == ["latest", "download"] and latest:
                 # As on GitHub: releases/latest/download/<file> is that file of the latest release.
-                return 302, {"Location": f"/{ORGANIZATION}/{repo}/releases/download/{latest}/{rest[2]}"}, b""
+                return 302, {"Location": f"{base}/download/{latest}/{rest[2]}"}, b""
             if len(rest) == 2 and rest[0] == "tag" and rest[1] in self.releases.get(repo, {}):
                 return 200, {}, b"release page"
             if len(rest) == 3 and rest[0] == "download":
@@ -186,8 +191,13 @@ done
 units=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user
 data=${XDG_DATA_HOME:-$HOME/.local/share}/$repo
 [ "$repo" != bigscreen-bridge ] || data=$HOME/.local/share/$repo
+uninstall=0
 case " $* " in
-    *" --uninstall "*)
+    *" --uninstall "*) uninstall=1 ;;
+esac
+[ "$(basename "$0")" != uninstall.sh ] || uninstall=1
+case $uninstall in
+    1)
         systemctl --user disable --now "$repo.service" "$repo-update.timer"
         rm -f "$units/$repo.service" "$units/$repo-update.service" "$units/$repo-update.timer"
         rm -rf "$data"
@@ -203,6 +213,9 @@ if [ "$repo" = bigscreen-bridge ]; then
     [ $auto = 0 ] || on=true
     printf '{"token": "x", "update": {"auto": %s}}\n' "$on" >"$config/config.json"
     chmod 600 "$config/config.json"
+elif [ "$repo" = bigscreen-remote ]; then
+    mkdir -p "$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info"
+    cp "$0" "$data/uninstall.sh"
 else
     share=$data/releases/$version/share/$repo
     [ "$repo" != plasma-assist ] || share=$share/packaging
@@ -228,6 +241,11 @@ ENTRY = {
     "plasma-glance": ("get.sh", 'env = { PLASMA_GLANCE_VERSION = "v{version}" }', "PLASMA_GLANCE_VERSION"),
     "plasma-ambient": ("get.sh", 'env = { PLASMA_AMBIENT_VERSION = "v{version}" }', "PLASMA_AMBIENT_VERSION"),
     "plasma-assist": ("get.sh", 'env = { PLASMA_ASSIST_VERSION = "v{version}" }', "PLASMA_ASSIST_VERSION"),
+    "bigscreen-remote": (
+        "get.sh",
+        'env = { BIGSCREEN_REMOTE_VERSION = "v{version}" }',
+        "BIGSCREEN_REMOTE_VERSION",
+    ),
 }
 
 
@@ -246,9 +264,106 @@ def publish_components(server: ReleaseServer, version: str = "1.0.0") -> str:
         digest = hashlib.sha256(data).hexdigest()
         lines += [f"[repositories.{repo}]", f'version = "{version}"']
         lines += [f'entry = {{ asset = "{asset}", sha256 = "{digest}" }}', run, ""]
-    lines += ["[repositories.bigscreen-remote]", 'version = "0.5.0"', ""]
     lines += ["[repositories.ha-bigscreen-bridge]", 'version = "0.7.0"', ""]
+    lines += publish_apps(server, version)
     return "\n".join(lines)
+
+
+# The applications. Stremio TV's bundles are text files the stub flatpak reads; Couchside's
+# .flatpakref is served from a page like GitHub Pages; VacuumTube's installer and updater are the
+# real files of its release v100.0.0, so the pins are the ones in versions.toml.
+VACUUMTUBE = HERE / "vacuumtube"
+SIGNING_KEY = b"the test signing key"
+STREMIO = "io.github.shreyasajj.StremioTV"
+FLIMMER = "io.github.jclsn.Flimmer"
+
+
+def bundle(app_id: str, version: str) -> bytes:
+    return f"bundle {app_id} {version}\n".encode()
+
+
+def flatpakref(
+    server: ReleaseServer, key: bytes = SIGNING_KEY, name: str = "io.github.shreyasajj.Couchside"
+) -> bytes:
+    lines = [
+        "[Flatpak Ref]",
+        f"Name={name}",
+        "Branch=master",
+        f"Url={server.url}/couchside/repo/",
+        "SuggestRemoteName=couchside",
+        "RuntimeRepo=https://dl.flathub.org/repo/flathub.flatpakrepo",
+        "IsRuntime=false",
+        f"GPGKey={base64.b64encode(key).decode()}",
+    ]
+    return ("\n".join(lines) + "\n").encode()
+
+
+def publish_apps(server: ReleaseServer, version: str = "1.0.0") -> list[str]:
+    """Publish Stremio TV, Couchside and VacuumTube; returns their versions.toml tables."""
+    names = {arch: f"stremio-tv-{arch}.flatpak" for arch in ("x86_64", "aarch64")}
+    # Like its releases up to 0.8.1: the bundles, and no SHA256SUMS.
+    server.publish(
+        "stremio-tv", f"v{version}", {name: bundle(STREMIO, version) for name in names.values()}, sums=False
+    )
+    digest = hashlib.sha256(bundle(STREMIO, version)).hexdigest()
+    pins = ", ".join(f'"{name}" = "{digest}"' for name in names.values())
+    server.pages["/couchside/couchside.flatpakref"] = flatpakref(server)
+    files = {name: (VACUUMTUBE / name).read_bytes() for name in ("install.sh", "vacuumtube-bridge-update")}
+    server.publish("VacuumTube", "v100.0.0", files)
+    sha = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
+    return [
+        "[repositories.stremio-tv]",
+        f'version = "{version}"',
+        f"files = {{ {pins} }}",
+        "",
+        "[repositories.couchside]",
+        'version = "0.10.0"',
+        f'source = "{server.url}/couchside/couchside.flatpakref"',
+        f'signing_key = "{hashlib.sha256(SIGNING_KEY).hexdigest()}"',
+        "",
+        "[repositories.VacuumTube]",
+        'version = "100.0.0"',
+        f'entry = {{ asset = "install.sh", sha256 = "{sha["install.sh"]}" }}',
+        f'files = {{ "vacuumtube-bridge-update" = "{sha["vacuumtube-bridge-update"]}" }}',
+        "",
+    ]
+
+
+def publish_flimmer(server: ReleaseServer, version: str = "1.0.0") -> list[str]:
+    """Publish an upstream Flimmer release (bundles, no SHA256SUMS); returns its table."""
+    files = {f"flimmer-{version}-{arch}.flatpak": bundle(FLIMMER, version) for arch in ("x86_64", "aarch64")}
+    server.publish("jclsn/flimmer", f"v{version}", files, sums=False)
+    digest = hashlib.sha256(bundle(FLIMMER, version)).hexdigest()
+    pins = ", ".join(f'"flimmer-{{version}}-{arch}.flatpak" = "{digest}"' for arch in ("x86_64", "aarch64"))
+    return [
+        "[repositories.flimmer]",
+        f'version = "{version}"',
+        'owner = "jclsn"',
+        f"files = {{ {pins} }}",
+        "",
+    ]
+
+
+def flatpak_state(env: dict[str, str]) -> dict:
+    """What the stub flatpak has installed: {"user": {...}, "system": {...}, "remotes": {...}}."""
+    path = Path(env["STUB_SYSTEMD"]) / "flatpak.json"
+    return json.loads(path.read_text()) if path.exists() else {"user": {}, "system": {}, "remotes": {}}
+
+
+def set_flatpak(env: dict[str, str], value: dict) -> None:
+    (Path(env["STUB_SYSTEMD"]) / "flatpak.json").write_text(json.dumps(value))
+
+
+def system_vacuumtube(env: dict[str, str], version: str = "2.1.1") -> None:
+    """Flathub's VacuumTube installed for the whole system, as root would have done."""
+    value = flatpak_state(env)
+    value.setdefault("system", {})["rocks.shy.VacuumTube"] = {"version": version, "origin": "flathub"}
+    set_flatpak(env, value)
+
+
+def flatpak_calls(env: dict[str, str]) -> list[str]:
+    log = Path(env["STUB_SYSTEMD"]) / "flatpak.log"
+    return log.read_text().splitlines() if log.exists() else []
 
 
 def television(root: Path, server: ReleaseServer | None = None) -> dict[str, str]:
@@ -266,7 +381,11 @@ def television(root: Path, server: ReleaseServer | None = None) -> dict[str, str
         "STUB_SYSTEMD": str(root / "systemd"),
         "PATH": f"{STUBS}{os.pathsep}{os.environ['PATH']}",
         "LANG": "C.UTF-8",
+        # What Bigscreen Remote needs from root, done: the input group and a writable uinput.
+        "BIGSCREEN_REMOTE_GROUPS": "tv input",
+        "BIGSCREEN_REMOTE_UINPUT": str(root / "uinput"),
     }
+    (root / "uinput").touch()
     for name in ("XDG_RUNTIME_DIR", "TMPDIR", "STUB_SYSTEMD"):
         Path(env[name]).mkdir(parents=True, exist_ok=True)
     if server is not None:

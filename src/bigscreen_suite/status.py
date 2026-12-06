@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 
 from . import __version__, selfupdate, state
+from .apps import APPS
 from .components import COMPONENTS
 from .context import Context
 from .paths import TIMER
@@ -46,12 +47,52 @@ def collect(ctx: Context) -> dict:
         "result": record.get("result", ""),
         "timers": state.read(ctx.paths.state / "timers.json").get("timers", []),
     }
-    integration = ctx.versions.repositories.get("ha-bigscreen-bridge")
     return {
         "suite": suite,
         "components": rows,
-        "integration": {"tested": integration.version if integration else None, "installed_through": "HACS"},
+        "apps": [app.report(ctx) for app in APPS],
+        "integration": _integration(ctx, rows),
     }
+
+
+def _integration(ctx: Context, rows: list[dict]) -> dict:
+    """What the bridge says about Home Assistant: it does not report the integration's version,
+    only how many clients are paired and which paired last."""
+    integration = ctx.versions.repositories.get("ha-bigscreen-bridge")
+    found = {
+        "tested": integration.version if integration else None,
+        "installed_through": "HACS",
+        "version": None,
+        "paired_clients": None,
+        "last_paired": None,
+    }
+    if any(row["component"] == "bigscreen-bridge" and row.get("service") == "active" for row in rows):
+        status = ctx.system.bridge_status() or {}
+        pairing = (status.get("diagnostics") or {}).get("pairing")
+        if isinstance(pairing, dict):
+            found["paired_clients"] = pairing.get("paired_clients")
+            found["last_paired"] = pairing.get("last_paired_name")
+    return found
+
+
+def _app_line(row: dict) -> list[str]:
+    if row["installed"] is None:
+        tested = f"tested release {row['tested']}" if row["tested"] else "no release pinned"
+        lines = [f"{row['app']}: not installed ({tested})"]
+    else:
+        lines = [f"{row['app']} {row['installed']} (tested {row['tested'] or '-'})"]
+    if "flathub" in row:
+        flathub = row["flathub"] or "not installed for the whole system"
+        lines.append(f"  Flathub's VacuumTube: {flathub}; update timer {row['timer']}")
+        if row["refused"]:
+            lines.append(
+                f"  Bigscreen Bridge {row['refused']} is made for another VacuumTube version, so it is "
+                "not built; Flathub's VacuumTube runs unchanged until Flathub ships that version"
+            )
+    lines.append(f"  updates: {row['updates']}")
+    if row.get("note"):
+        lines.append(f"  {row['note']}")
+    return lines
 
 
 def status(ctx: Context, as_json: bool) -> int:
@@ -75,6 +116,15 @@ def status(ctx: Context, as_json: bool) -> int:
             ctx.out(f"  last update {row['checked'] or '(time not recorded)'}: {row['result'] or '-'}")
         if row["staged"]:
             ctx.out(f"  staged: {row['staged']}")
-    tested = report["integration"]["tested"]
-    ctx.out(f"ha-bigscreen-bridge: installed in Home Assistant through HACS (tested release {tested})")
+    for row in report["apps"]:
+        for line in _app_line(row):
+            ctx.out(line)
+    integration = report["integration"]
+    ctx.out(
+        "ha-bigscreen-bridge: installed in Home Assistant through HACS "
+        f"(tested release {integration['tested']}); the bridge does not report its version"
+    )
+    if integration["paired_clients"] is not None:
+        last = f", last {integration['last_paired']}" if integration["last_paired"] else ""
+        ctx.out(f"  the bridge has {integration['paired_clients']} paired client(s){last}")
     return 0

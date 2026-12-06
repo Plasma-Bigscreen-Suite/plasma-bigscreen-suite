@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""A stand-in for `flatpak`: both installations and the user's remotes are kept in
+$STUB_SYSTEMD/flatpak.json, every call is logged to $STUB_SYSTEMD/flatpak.log.
+
+A bundle it installs is a text file "bundle <app id> <version>"; a .flatpakref adds its suggested
+remote (signature checks on when it carries a GPGKey) and installs version STUB_FLATPAK_VERSION
+(0.10.0). It refuses anything that turns signature checks off, and an http:// remote.
+STUB_FLATPAK_FAIL="install uninstall" makes those verbs fail."""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+stub = Path(os.environ["STUB_SYSTEMD"])
+stub.mkdir(parents=True, exist_ok=True)
+args = sys.argv[1:]
+with (stub / "flatpak.log").open("a") as log:
+    log.write("flatpak " + " ".join(args) + "\n")
+path = stub / "flatpak.json"
+state = json.loads(path.read_text()) if path.exists() else {}
+for key in ("user", "system", "remotes"):
+    state.setdefault(key, {})
+if not args:
+    sys.exit("flatpak: no command")
+verb, options = args[0], args[1:]
+words = [a for a in options if not a.startswith("-")]
+if any(a in ("--no-gpg-verify", "--gpg-verify=false", "--no-sign-verify") for a in options):
+    sys.exit("flatpak stub: signature checks must never be turned off")
+if verb in os.environ.get("STUB_FLATPAK_FAIL", "").split():
+    sys.exit(1)
+scope = "system" if "--system" in options else "user"
+
+
+def save():
+    path.write_text(json.dumps(state, indent=1))
+
+
+if verb == "info":
+    app = state[scope].get(words[0].split("//")[0])
+    if app is None:
+        sys.exit(f"error: {words[0]} not installed")
+    if "--show-origin" in options:
+        print(app["origin"])
+    elif "--show-commit" in options:
+        print(app.get("commit", "c0ffee"))
+    else:
+        print(f"\n{words[0]} - stub\n\n          ID: {words[0]}\n     Version: {app['version']}")
+        print(f"      Origin: {app['origin']}\n      Commit: {app.get('commit', 'c0ffee')}")
+elif verb == "remotes":
+    for name, remote in state["remotes"].items():
+        print(f"{name}\t{remote['url']}")
+elif verb == "remote-add":
+    name, url = words[0], words[1]
+    if not url.startswith("https://"):
+        sys.exit("flatpak stub: only https:// remotes")
+    if name in state["remotes"] and "--if-not-exists" not in options:
+        sys.exit(f"error: remote {name} already exists")
+    state["remotes"].setdefault(name, {"url": url, "gpg": True})
+elif verb == "remote-delete":
+    state["remotes"].pop(words[0], None)
+elif verb == "install":
+    if "flathub" not in state["remotes"]:
+        sys.exit("flatpak stub: the runtime's remote (flathub) is missing")
+    if "--bundle" in options:
+        _, app, version = Path(words[0]).read_text().split()
+        state[scope][app] = {"version": version, "origin": f"{app.rsplit('.', 1)[-1].lower()}-origin"}
+    elif "--from" in options:
+        fields = dict(
+            line.split("=", 1) for line in Path(words[0]).read_text().splitlines() if "=" in line
+        )
+        name = fields["SuggestRemoteName"]
+        state["remotes"][name] = {"url": fields["Url"], "gpg": bool(fields.get("GPGKey"))}
+        version = os.environ.get("STUB_FLATPAK_VERSION", "0.10.0")
+        state[scope][fields["Name"]] = {"version": version, "origin": name}
+    else:
+        sys.exit("flatpak stub: install needs --bundle or --from")
+elif verb == "uninstall":
+    if state[scope].pop(words[0].split("//")[0], None) is None:
+        sys.exit(f"error: {words[0]} not installed")
+else:
+    sys.exit(f"flatpak stub: does not know {verb}")
+save()

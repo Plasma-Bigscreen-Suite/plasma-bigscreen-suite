@@ -48,12 +48,15 @@ src/bigscreen_suite/   the installer: get.sh runs it as bigscreen-suite-<version
   versions.py    versions.toml: the tested set
   fetch.py       HTTPS downloads (certificates checked, https only), SHA256SUMS
   components.py  where each component lives and keeps its own update record and setting
+  apps.py        the applications (Stremio TV, Couchside, VacuumTube, Flimmer), each its own way
+  flatpak.py     what the suite asks `flatpak --user`; selection.py: --only, --apps, --all
   install.py  status.py  doctor.py  manage.py (update, uninstall)  selfupdate.py (the suite's timer)
 packaging/     build_release.py (the release files), versions.py (CI: compare and move the tested set)
 tests/unit       pure logic: spec, models, registry; no bus, no process
 tests/component  private bus, launcher, adapters, every check against the fakes and the mutants
 tests/integration  the installed command line against fakes running as processes; the piped get.sh
-tests/fixtures   helper processes, the mutants, fake releases over HTTPS, stub systemctl and busctl
+tests/fixtures   helper processes, the mutants, fake releases over HTTPS, stub systemctl, busctl
+                 and flatpak; vacuumtube/: VacuumTube's real installer and updater of v100.0.0
 ```
 
 ## Commands

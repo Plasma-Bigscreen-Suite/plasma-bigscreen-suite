@@ -9,9 +9,12 @@ component releases over local HTTPS. Then, with curl, sh, sha256sum and python3 
 - `bigscreen-suite maintain` (what the suite's timer runs) updates the suite from 1.0.0 to 1.0.1;
 - a release that fails its health check (1.0.2) is not kept and 1.0.1 stays in use;
 - a tampered program is refused by get.sh before it runs;
-- `uninstall` removes it all.
+- `uninstall` removes it all;
+- `... | sh -s -- --all` adds every application: Stremio TV's checked bundle and Couchside's
+  signed repository through `flatpak --user`, and VacuumTube's real released installer.
 
-systemctl and busctl are stubs (tests/fixtures/bin); nothing touches the real user session.
+systemctl, busctl and flatpak are stubs (tests/fixtures/bin); nothing touches the real user
+session or a real Flatpak installation.
 """
 
 from __future__ import annotations
@@ -24,7 +27,16 @@ from pathlib import Path
 
 import pytest
 
-from tests.fixtures.releases import ORGANIZATION, ReleaseServer, installs, publish_components, television
+from tests.fixtures.releases import (
+    ORGANIZATION,
+    ReleaseServer,
+    flatpak_calls,
+    flatpak_state,
+    installs,
+    publish_components,
+    system_vacuumtube,
+    television,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 SUITE = "plasma-bigscreen-suite"
@@ -92,14 +104,15 @@ def test_install_update_roll_back_and_uninstall(tmp_path, releases):
     assert "Plasma Bigscreen Suite 1.0.0: installing for" in out
     assert "plasma-glance 1.0.0: its own get.sh, checked against SHA256SUMS first" in out
     assert "Next:" in out
-    assert "open Glance Settings, Ambient Settings, Assist Settings" in out
-    assert len(installs(env)) == 4
+    assert "open Remote Settings, Glance Settings, Ambient Settings, Assist Settings" in out
+    assert len(installs(env)) == 5
+    assert flatpak_calls(env) == [], "no application without --apps or --all"
     launcher = Path(env["HOME"]) / ".local/bin/bigscreen-suite"
     assert launcher.resolve().parent.name == "1.0.0"
     assert "bigscreen-suite-update.timer" in stub(env)["enabled"]
 
     again = shell(line, env)
-    assert len(installs(env)) == 4
+    assert len(installs(env)) == 5
     assert "plasma-assist 1.0.0 is already installed; left as it is" in again.stdout
 
     status = json.loads(shell("bigscreen-suite status --json", env).stdout)
@@ -167,3 +180,52 @@ def test_get_sh_refuses_plain_http_and_bad_versions(tmp_path, releases):
     assert "Not a release: v1.0.0;rm" in done.stderr
     done = shell(f"sh {get}", {**env, "BIGSCREEN_SUITE_VERSION": "v9.9.9"}, check=False)
     assert "Cannot download SHA256SUMS of the suite v9.9.9; nothing was installed." in done.stderr
+
+
+def test_everything_with_all_through_the_pipe(tmp_path, releases):
+    server, folders = releases
+    publish_suite(server, folders["1.0.0"], "1.0.0")
+    env = television(tmp_path, server)
+    env["PATH"] = f"{env['HOME']}/.local/bin:{env['PATH']}"
+    system_vacuumtube(env, "2.1.1")
+    done = shell(LINE.format(url=server.url, org=ORGANIZATION, repo=SUITE) + " -s -- --all", env)
+    out = done.stdout
+    assert len(installs(env)) == 5
+    for line in (
+        "stremio-tv: installed",
+        "couchside: installed",
+        "vacuumtube: installed",
+        "flimmer: not available",
+    ):
+        assert line in out.splitlines()
+    installed = flatpak_state(env)["user"]
+    assert installed["io.github.shreyasajj.StremioTV"]["version"] == "1.0.0"
+    assert installed["io.github.shreyasajj.Couchside"]["origin"] == "couchside"
+    assert all(remote["gpg"] for remote in flatpak_state(env)["remotes"].values())
+    assert (Path(env["HOME"]) / ".local/bin/vacuumtube-bridge-update").exists()
+    assert "vacuumtube-bridge-update.timer" in stub(env)["enabled"]
+
+    status = json.loads(shell("bigscreen-suite status --json", env).stdout)
+    rows = {row["app"]: row for row in status["apps"]}
+    assert rows["stremio-tv"]["installed"] == "1.0.0"
+    assert rows["vacuumtube"]["flathub"] == "2.1.1"
+    assert rows["flimmer"]["installed"] is None
+
+    shell("bigscreen-suite uninstall", env)
+    assert flatpak_state(env)["user"] == {}
+    assert "rocks.shy.VacuumTube" in flatpak_state(env)["system"], "root's VacuumTube stays"
+    assert not (Path(env["HOME"]) / ".local/bin/vacuumtube-bridge-update").exists()
+
+
+def test_applications_chosen_through_the_environment(tmp_path, releases):
+    server, folders = releases
+    publish_suite(server, folders["1.0.0"], "1.0.0")
+    env = {
+        **television(tmp_path, server),
+        "BIGSCREEN_SUITE_ONLY": "glance",
+        "BIGSCREEN_SUITE_APPS": "couchside",
+    }
+    done = shell(LINE.format(url=server.url, org=ORGANIZATION, repo=SUITE), env)
+    assert installs(env) == ["plasma-glance 1.0.0 args= pin=v1.0.0"]
+    assert "couchside: installed" in done.stdout.splitlines()
+    assert list(flatpak_state(env)["user"]) == ["io.github.shreyasajj.Couchside"]

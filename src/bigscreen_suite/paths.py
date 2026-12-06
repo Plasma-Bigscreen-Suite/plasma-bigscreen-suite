@@ -22,6 +22,7 @@ class Paths:
     home: Path
     data: Path
     config: Path
+    state_home: Path
 
     @classmethod
     def from_environment(cls, environ: Mapping[str, str]) -> Paths:
@@ -30,6 +31,7 @@ class Paths:
             home=home,
             data=_xdg(environ, "XDG_DATA_HOME", home / ".local/share"),
             config=_xdg(environ, "XDG_CONFIG_HOME", home / ".config"),
+            state_home=_xdg(environ, "XDG_STATE_HOME", home / ".local/state"),
         )
 
     @property

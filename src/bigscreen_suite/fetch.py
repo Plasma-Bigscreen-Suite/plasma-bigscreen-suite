@@ -92,6 +92,15 @@ class Fetcher:
             raise FetchError(f"cannot download {url}: {error}") from None
         os.replace(part, dest)
 
+    def pinned(self, url: str, dest: Path, digest: str) -> Path:
+        """Download `url` to `dest` and check it against `digest`, a checksum recorded elsewhere
+        (versions.toml). A mismatch raises IntegrityError and removes the download."""
+        self.download(url, dest)
+        if sha256(dest) != digest:
+            dest.unlink()
+            raise IntegrityError(f"{dest.name} does not match its pinned checksum; it was not used")
+        return dest
+
     def verified(
         self,
         releases: str,

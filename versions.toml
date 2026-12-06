@@ -10,6 +10,9 @@
 # Per repository: `version` (the release is tag v<version>); for what the suite installs, `entry`
 # (the release asset that installs it and that file's SHA-256, which must also be listed in the
 # release's SHA256SUMS), and the `args` and `env` to run it with ("{version}" is replaced).
+# For the applications: `files` (more release assets and their SHA-256; "{version}" in a name is
+# replaced), `owner` (whose releases, when not the organization's), and `source` with
+# `signing_key` (an address it installs from, and the SHA-256 of the signing key it must carry).
 schema = 1
 organization = "Plasma-Bigscreen-Suite"
 
@@ -33,11 +36,44 @@ version = "0.3.0"
 entry = { asset = "get.sh", sha256 = "09409c7ce2a60253c4a7fc7b7d72b263e3d5a6c8e573f63434ff492d7135490b" }
 env = { PLASMA_ASSIST_VERSION = "v{version}" }
 
-# Not installed by the suite: its releases have no SHA256SUMS and no installer asset to verify,
-# and it needs a CEC adapter and the `input` group. Install it with its own README.
+# Installed by the suite once a release carries a checked installer (get.sh and SHA256SUMS, from
+# the release after 0.5.0); until then `install` names its README. Add then, from that release:
+#   entry = { asset = "get.sh", sha256 = "<its SHA-256>" }
+#   env = { BIGSCREEN_REMOTE_VERSION = "v{version}" }
 [repositories.bigscreen-remote]
 version = "0.5.0"
 
 # Installed in Home Assistant through HACS, never on the television.
 [repositories.ha-bigscreen-bridge]
 version = "0.7.0"
+
+# The applications (`install --apps` or `--all`). The cross tests do not run them: the versions
+# workflow moves these pins with the others but tests nothing of them.
+
+# A Flatpak bundle per architecture. Its releases up to 0.8.1 have no SHA256SUMS, so the bundles'
+# checksums are pinned here (they are the ones GitHub records for the release's assets).
+[repositories.stremio-tv]
+version = "0.8.1"
+files = { "stremio-tv-x86_64.flatpak" = "9493e998301b1ea2e593f30531592e6000410fb27bcea706e82b4f3528b48549", "stremio-tv-aarch64.flatpak" = "f71dd4aedb521551c668994d9e5e25e78f74947a26113e28f86540397b774420" }
+
+# Its signed Flatpak repository: the .flatpakref must carry the signing key with this SHA-256
+# (of the key's bytes), which Flatpak then uses to check everything it installs from there.
+[repositories.couchside]
+version = "0.10.0"
+source = "https://plasma-bigscreen-suite.github.io/couchside/couchside.flatpakref"
+signing_key = "6123a7baedae24609c8d6a2ac4b7751c4636e35a5e342e96f4be4d71500ef345"
+
+# The Bigscreen Bridge overlay for Flathub's VacuumTube: its installer and the updater it puts in
+# place, both listed in the release's SHA256SUMS.
+[repositories.VacuumTube]
+version = "100.0.0"
+entry = { asset = "install.sh", sha256 = "63318ba51a0bf83f4e0996f4227560f5a9b6f0e5005aff429ef3de1e0259ae7c" }
+files = { "vacuumtube-bridge-update" = "57500c5b3705ef76852749b3d2c46b7a78351c9a614f6c8ee038de349520c478" }
+
+# Flimmer comes from upstream, https://github.com/jclsn/flimmer, which has published no release
+# yet (no tag, no bundle, no checksums). When it has, pin it here; upstream publishes no
+# SHA256SUMS, so the bundles' checksums are recorded here:
+#   [repositories.flimmer]
+#   version = "X.Y.Z"
+#   owner = "jclsn"
+#   files = { "flimmer-{version}-x86_64.flatpak" = "<SHA-256>", "flimmer-{version}-aarch64.flatpak" = "<SHA-256>" }

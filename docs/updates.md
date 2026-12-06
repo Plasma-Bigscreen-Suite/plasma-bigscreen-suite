@@ -1,8 +1,8 @@
 # How the television stays up to date
 
-Glance, Ambient, Assist and the suite's own command each update themselves, and so does the
-bridge. Each component has its own updater, its own user timer and its own on/off setting; the
-suite never replaces them. All of them work the same way:
+Glance, Ambient, Assist, Remote and the suite's own command each update themselves, and so does
+the bridge. Each component has its own updater, its own user timer and its own on/off setting;
+the suite never replaces them. All of them work the same way:
 
 1. find the latest release through `https://github.com/Plasma-Bigscreen-Suite/<repo>/releases/latest`;
 2. stop if it is not newer than the installed release, or if it failed here before (an older
@@ -25,6 +25,7 @@ installed release next to its tested one.
 | Plasma Assist | 04:40 + up to 30 min, `plasma-assist-update.timer` | 2 min after | yes | yes, at most every 10 min | Update now in Assist Settings (Updates and reset) |
 | `bigscreen-suite` | 05:20 + up to 30 min, `bigscreen-suite-update.timer` | 2 min after | a night missed while asleep runs on wake | not needed: it has nothing on screen | `bigscreen-suite update` |
 | Bigscreen Bridge | 03:00 + up to 1 h, `bigscreen-bridge-update.timer` | no | no | no (it never switches during playback) | `systemctl --user start bigscreen-bridge-update.service` |
+| Bigscreen Remote | 04:30 + up to 30 min, `bigscreen-remote-update.timer` | no | a night missed while asleep runs on wake | no (it waits while Remote Settings is open) | `bigscreen-remote update` |
 
 What "in use" means: Glance waits while it shows something; Ambient while it shows pictures that
 were asked for (pictures it shows by itself because the television is idle do not hold it back);
@@ -34,6 +35,19 @@ component's README.
 `bigscreen-suite update` starts every installed component's own updater
 (`systemctl --user start --no-block <component>-update.service`) and the suite's, and returns;
 `bigscreen-suite status` shows what each did.
+
+## The applications
+
+| | How it stays current | By hand |
+| --- | --- | --- |
+| Stremio TV | Its bundle has no update address of its own, so the suite updates it: each night `bigscreen-suite maintain` moves it to the release in the suite's tested set, checked against the SHA-256 pinned there, when that is newer. A new Stremio TV release reaches the television when the daily `versions` workflow pins it, that pull request is merged, the suite releases and updates itself (the next night then installs it). Stremio TV's own optional updater (`native/packaging/auto-update`) is not installed by the suite: for a release without `SHA256SUMS` (all up to 0.8.1) it installs the bundle unchecked. | `bigscreen-suite update --only stremio-tv` |
+| Couchside | Itself: Settings, Updates installs a new version from its signed repository (Flatpak checks it against the repository's key); `flatpak update` does too. The suite does nothing. | Settings, Updates; `flatpak update --user io.github.shreyasajj.Couchside` |
+| VacuumTube | Flathub updates VacuumTube itself (system-wide, with the system's Flatpak updates). Its own `vacuumtube-bridge-update.timer` (04:45 + up to 30 min) rebuilds the Bigscreen Bridge build when its repository has a new release or Flathub updated VacuumTube; it refuses, and changes nothing, while Flathub's version is not the one that release is for. | `bigscreen-suite update --only vacuumtube`, or `vacuumtube-bridge-update` |
+| Flimmer | Like Stremio TV, by the suite to the pinned release, once upstream has one. | `bigscreen-suite update --only flimmer` |
+| Home Assistant integration | HACS, in Home Assistant. | HACS |
+
+With `--no-auto-update` at install the suite's nightly run does not update applications, and
+VacuumTube's timer is turned off.
 
 ## What the suite's own update does
 
@@ -56,6 +70,9 @@ component's README.
    - enabled but not running (after a unit file was replaced, for example): started;
    - missing: reported with the component's install line, which puts it back. The suite does not
      write a component's units itself.
+3. moves Stremio TV (and Flimmer, once pinned) to their tested releases, unless automatic updates
+   were turned off at install. The tested set it uses is the one inside the running command, so
+   pins that arrive with a new release of the suite are installed the night after it updated.
 
 ## Turning updates off, and on again
 
@@ -66,6 +83,8 @@ component's README.
 | Plasma Ambient | Ambient Settings, Advanced, or `systemctl --user disable --now plasma-ambient-update.timer` | the switch, or `... enable --now plasma-ambient-update.timer` |
 | Plasma Assist | Automatic updates switch in Assist Settings, or `systemctl --user disable --now plasma-assist-update.timer` | the switch, or `... enable --now plasma-assist-update.timer` |
 | Bigscreen Bridge | `"update": {"auto": false}` in its config.json, or its installer with `--no-auto-update` | `"auto": true`, or its installer again |
+| Bigscreen Remote | `systemctl --user disable --now bigscreen-remote-update.timer`, or its installer with `--no-auto-update` | `... enable --now bigscreen-remote-update.timer` |
+| VacuumTube's bridge build | `systemctl --user disable --now vacuumtube-bridge-update.timer` | `... enable --now vacuumtube-bridge-update.timer` |
 | `bigscreen-suite` | `systemctl --user disable --now bigscreen-suite-update.timer` | `systemctl --user enable --now bigscreen-suite-update.timer` |
 
 With a component's timer off, none of its automatic runs happen (not at night, not at session
@@ -82,4 +101,6 @@ journalctl --user -u plasma-glance-update.service -n 50     # or any other <name
 Each component's settings window shows its last update too. The records `status` reads:
 `~/.local/share/plasma-glance/update-state.json`, `~/.local/share/plasma-ambient/update-state.json`,
 `~/.local/share/plasma-assist/state/update.json`, `~/.local/share/bigscreen-bridge/update-state.json`
-(only a release that failed) and `~/.local/share/bigscreen-suite/state/update.json`.
+(only a release that failed), `~/.local/state/vacuumtube-bridge/installed` and `refused`, and
+`~/.local/share/bigscreen-suite/state/update.json`. Bigscreen Remote writes no record; its log is
+`journalctl --user -u bigscreen-remote-update.service`.

@@ -1,9 +1,12 @@
-"""`bigscreen-suite install`: each component through its own released installer, then the suite.
+"""`bigscreen-suite install`: each component through its own released installer, each chosen
+application its own documented way, then the suite.
 
 For every chosen component the release named in the tested set is used: its installer asset is
 downloaded, checked against the hash recorded in versions.toml and against the release's
 SHA256SUMS, and only then run, with no terminal input. A component that is already at that release
 or newer is left alone: its own updater keeps it current. One failure does not stop the others.
+What needs root is printed, never run; such a component or application is reported as waiting
+for those steps, which is not a failure (exit status 1 is for failures only).
 """
 
 from __future__ import annotations
@@ -12,22 +15,24 @@ import getpass
 import tempfile
 from pathlib import Path
 
-from . import __version__, selfupdate, state
-from .components import COMPONENTS, Component, select
+from . import __version__, apps, selfupdate, state
+from .components import COMPONENTS, Component, remote_root_steps
 from .context import Context
 from .fetch import FetchError, IntegrityError
 from .paths import SERVICE, TIMER
+from .selection import Selection, choose
 from .versions import newer
 
 
-def plan(ctx: Context, chosen: list[Component], auto_update: bool) -> None:
+def plan(ctx: Context, chosen: Selection, auto_update: bool) -> None:
     pins = ctx.versions.repositories
     ctx.out(f"Plasma Bigscreen Suite {__version__}: installing for {getpass.getuser()}, without root.")
-    for component in chosen:
+    for component in chosen.components:
         pin = pins[component.repo]
-        ctx.out(
-            f"  {component.repo} {pin.version}: its own {pin.entry.asset}, checked against SHA256SUMS first"
-        )
+        how = f"its own {pin.entry.asset}, checked against SHA256SUMS first" if pin.entry else "see below"
+        ctx.out(f"  {component.repo} {pin.version}: {how}")
+    for app in chosen.apps:
+        ctx.out(f"  {app.plan(ctx)}")
     ctx.out(f"  the suite's command in {ctx.paths.suite}, and {TIMER}")
     if auto_update:
         ctx.out("Automatic updates: on (each component's own nightly update, and the suite's).")
@@ -36,7 +41,8 @@ def plan(ctx: Context, chosen: list[Component], auto_update: bool) -> None:
 
 
 def install_component(ctx: Context, component: Component, auto_update: bool) -> str:
-    """Install one component; returns "installed", "kept" or "failed"."""
+    """Install one component; returns "installed", "kept", "failed", or that it waits for root
+    steps or a release the suite can check."""
     pin = ctx.versions.repositories[component.repo]
     have = component.installed(ctx.paths)
     if have is not None and (have == "unknown" or not newer(pin.version, have)):
@@ -44,6 +50,23 @@ def install_component(ctx: Context, component: Component, auto_update: bool) -> 
             f"{component.repo} {have} is already installed; left as it is (its own updater keeps it current)."
         )
         return "kept"
+    if pin.entry is None:
+        ctx.out(
+            f"{component.repo}: not installed: the tested release {pin.version} has no installer the suite "
+            "can check against SHA256SUMS. Its own install line: "
+            f"https://github.com/{ctx.versions.organization}/{component.repo}#install"
+        )
+        return apps.UNAVAILABLE
+    if component.key == "remote":
+        steps = remote_root_steps(ctx.system)
+        if steps:
+            ctx.out(
+                f"{component.repo}: not installed yet: it needs these steps as root first, "
+                "then run this again:"
+            )
+            for step in steps:
+                ctx.out(f"    {step}")
+            return apps.NEEDS_ROOT
     downloads = ctx.paths.suite / "download"
     downloads.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=downloads) as folder:
@@ -87,11 +110,13 @@ def install_units(ctx: Context, auto_update: bool) -> bool:
 def next_steps(ctx: Context, installed: list[str]) -> None:
     organization = ctx.versions.organization
     integration = ctx.versions.repositories.get("ha-bigscreen-bridge")
-    apps = [c.settings_app for c in COMPONENTS if c.repo in installed and c.key != "bridge"]
+    settings = [c.settings_app for c in COMPONENTS if c.repo in installed and c.key != "bridge"]
     ctx.out("")
     ctx.out("Next:")
-    if apps:
-        ctx.out(f"  1. On the television, open {', '.join(apps)} from the application list and check them.")
+    if settings:
+        ctx.out(
+            f"  1. On the television, open {', '.join(settings)} from the application list and check them."
+        )
     ctx.out("  2. In Home Assistant: HACS > Custom repositories, add")
     ctx.out(f"     https://github.com/{organization}/ha-bigscreen-bridge (type Integration), install")
     pinned = f" {integration.version}" if integration else ""
@@ -105,9 +130,17 @@ def next_steps(ctx: Context, installed: list[str]) -> None:
         ctx.out(f'{ctx.paths.bin} is not on PATH; add it: export PATH="{ctx.paths.bin}:$PATH"')
 
 
-def install(ctx: Context, only: str | None, auto_update: bool, program: Path | None) -> int:
-    """Install the chosen components and the suite; exit status 0, or 1 when anything failed."""
-    chosen = select(only)
+def install(
+    ctx: Context,
+    only: str | None,
+    auto_update: bool,
+    program: Path | None,
+    apps_wanted: str | None = None,
+    everything: bool = False,
+) -> int:
+    """Install the chosen components and applications (selection.choose) and the suite; exit
+    status 0, or 1 when anything failed."""
+    chosen = choose(only, apps_wanted, everything)
     plan(ctx, chosen, auto_update)
     with state.locked(ctx.paths.state):
         have = selfupdate.installed(ctx)
@@ -115,16 +148,21 @@ def install(ctx: Context, only: str | None, auto_update: bool, program: Path | N
             ctx.out(f"bigscreen-suite {have} is installed, newer than this {__version__}; left as it is.")
         elif program is not None and not selfupdate.place(ctx, program, __version__):
             return 1
-        results = {c.repo: install_component(ctx, c, auto_update) for c in chosen}
+        results = {c.repo: install_component(ctx, c, auto_update) for c in chosen.components}
+        for app in chosen.apps:
+            results[app.key] = app.install(ctx, auto_update)
         units = install_units(ctx, auto_update)
         record = state.read(ctx.paths.state / "install.json")
         record.update(at=state.now(), auto_update=auto_update, suite=__version__)
         record["results"] = {**record.get("results", {}), **results}
+        # The applications the suite installed: a plain `uninstall` removes these and no others.
+        ours = {*record.get("apps", []), *(a.key for a in chosen.apps if results[a.key] == apps.INSTALLED)}
+        record["apps"] = sorted(ours)
         state.write(ctx.paths.state / "install.json", record)
     ctx.out("")
     for repo, result in results.items():
         ctx.out(f"{repo}: {result}")
     if not units:
         ctx.out(f"{TIMER} could not be enabled; see: systemctl --user status {TIMER}")
-    next_steps(ctx, [repo for repo, result in results.items() if result != "failed"])
+    next_steps(ctx, [repo for repo, result in results.items() if result in ("installed", "kept")])
     return 0 if units and "failed" not in results.values() else 1

@@ -5,15 +5,18 @@ from __future__ import annotations
 import shutil
 
 from . import selfupdate, state
-from .components import select
+from .apps import APPS
 from .context import Context
 from .paths import SERVICE, TIMER
+from .selection import Selection, choose
 
 
 def update(ctx: Context, only: str | None) -> int:
-    """Ask each installed component's own updater to run now, then the suite's."""
+    """Ask each installed component's own updater to run now, then the suite's; each installed
+    application is updated its own way."""
     code = 0
-    for component in select(only):
+    chosen = choose(only) if only else Selection(choose().components, list(APPS))
+    for component in chosen.components:
         if component.installed(ctx.paths) is None:
             continue
         if ctx.system.unit(component.updater).missing:
@@ -24,6 +27,9 @@ def update(ctx: Context, only: str | None) -> int:
         else:
             ctx.out(f"{component.repo}: {component.updater} could not be started")
             code = 1
+    for app in chosen.apps:
+        if app.installed(ctx) is not None:
+            code = max(code, app.update(ctx))
     if only is None:
         if (ctx.paths.units / SERVICE).exists():
             started = ctx.system.systemctl("start", "--no-block", SERVICE) == 0
@@ -49,29 +55,41 @@ def _remove_suite(ctx: Context) -> None:
 
 
 def uninstall(ctx: Context, only: str | None) -> int:
-    """Run each installed component's own uninstaller; without --only, remove the suite too.
+    """Run each installed component's own uninstaller and remove the chosen applications; without
+    --only, the applications the suite installed and the suite itself too.
 
-    Settings in ~/.config are kept, as each component's uninstaller keeps them.
+    Settings in ~/.config are kept, as each component's uninstaller keeps them; so is each
+    application's data in ~/.var/app.
     """
     code = 0
     with state.locked(ctx.paths.state):
-        for component in reversed(select(only)):
+        record = state.read(ctx.paths.state / "install.json")
+        ours = record.get("apps", [])
+        chosen = choose(only) if only else Selection(choose().components, [a for a in APPS if a.key in ours])
+        for app in reversed(chosen.apps):
+            if app.installed(ctx) is None:
+                continue
+            code = code or (1 if app.uninstall(ctx) else 0)
+            if app.key in ours:
+                ours.remove(app.key)
+        state.write(ctx.paths.state / "install.json", {**record, "apps": ours})
+        for component in reversed(chosen.components):
             if component.installed(ctx.paths) is None:
                 continue
-            if not component.uninstall:
+            script = component.data(ctx.paths) / component.uninstall[0] if component.uninstall else None
+            if script is None or not script.exists():
                 ctx.out(
                     f"{component.repo} has no uninstaller; to remove it: systemctl --user disable --now "
                     f"{component.service} {component.timer}, then delete {component.data(ctx.paths)} "
                     f"and its units in {ctx.paths.home / '.config/systemd/user'}"
                 )
                 continue
-            script, *args = component.uninstall
             # As its own documentation says: the installer inside the installed release.
-            result = ctx.system.script(component.data(ctx.paths) / script, args)
+            result = ctx.system.script(script, list(component.uninstall[1:]))
             said = "removed" if result == 0 else f"its uninstaller failed (exit status {result})"
             ctx.out(f"{component.repo}: {said}")
             code = code or (1 if result else 0)
     if only is None:
         _remove_suite(ctx)
-    ctx.out("Settings in ~/.config were kept.")
+    ctx.out("Settings in ~/.config (and the applications' data in ~/.var/app) were kept.")
     return code

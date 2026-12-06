@@ -8,9 +8,15 @@ On the television, as its desktop user (not root, no sudo), in a terminal:
 curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/releases/latest/download/get.sh | sh
 ```
 
-That installs Bigscreen Bridge, Plasma Glance, Plasma Ambient and Plasma Assist, and the suite's
-own command `bigscreen-suite`. It needs `curl`, `sha256sum` and Python 3.12 or newer as `python3`,
-which Plasma Bigscreen on KDE neon 24.04 has. Nothing asks a question, so it also works over ssh.
+That installs the core set, Bigscreen Bridge, Bigscreen Remote, Plasma Glance, Plasma Ambient and
+Plasma Assist, and the suite's own command `bigscreen-suite`. It needs `curl`, `sha256sum` and
+Python 3.12 or newer as `python3`, which Plasma Bigscreen on KDE neon 24.04 has. Nothing asks a
+question, so it also works over ssh. Everything the organization has for the television, the
+applications too (they need `flatpak`):
+
+```sh
+curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/releases/latest/download/get.sh | sh -s -- --all
+```
 
 What it does, in order (it prints each step before it does it):
 
@@ -28,9 +34,11 @@ What it does, in order (it prints each step before it does it):
    it. That installer does the rest exactly as when you run it yourself: it checks its own
    downloads, installs under `~/.local/share/<component>`, and starts the component's user
    service. One component failing does not stop the others; the summary says which.
-4. It writes `bigscreen-suite-update.timer` and its service to `~/.config/systemd/user/` and
+   Bigscreen Remote is checked for what it needs from root first (below).
+4. Each chosen application is installed its own project's way, for this user only (below).
+5. It writes `bigscreen-suite-update.timer` and its service to `~/.config/systemd/user/` and
    turns the timer on (see [updates.md](updates.md)).
-5. It says what to do next: open Glance Settings, Ambient Settings and Assist Settings from the
+6. It says what to do next: open Remote Settings, Glance Settings, Ambient Settings and Assist Settings from the
    application list; in Home Assistant, add the Bigscreen Bridge integration through HACS and
    type the pairing code Bridge Status shows; run `plasma-assist setup`.
 
@@ -43,12 +51,27 @@ Options go after `sh -s --`; the same can be given as variables, for example in 
 
 | Option | Variable | Effect |
 | --- | --- | --- |
-| `--only bridge,glance` | `BIGSCREEN_SUITE_ONLY=bridge,glance` | only these of `bridge`, `glance`, `ambient`, `assist` |
-| `--no-auto-update` | `BIGSCREEN_SUITE_NO_AUTO_UPDATE=1` | every automatic update off: each component's and the suite's |
+| `--apps stremio-tv,couchside` | `BIGSCREEN_SUITE_APPS=stremio-tv,couchside` | these applications as well, of `stremio-tv`, `couchside`, `vacuumtube`, `flimmer` |
+| `--all` | `BIGSCREEN_SUITE_ALL=1` | every application as well |
+| `--only bridge,glance` | `BIGSCREEN_SUITE_ONLY=bridge,glance` | exactly these and nothing else, of `bridge`, `remote`, `glance`, `ambient`, `assist` and the applications |
+| `--no-auto-update` | `BIGSCREEN_SUITE_NO_AUTO_UPDATE=1` | every automatic update off: each component's, the suite's, and the suite's updates of applications |
 | | `BIGSCREEN_SUITE_VERSION=v1.2.3` | that release of the suite (and so its tested set) instead of the latest |
+
+Exactly what is chosen:
+
+- no option: the core set (`bridge`, `remote`, `glance`, `ambient`, `assist`), no application;
+- `--only a,b`: exactly the named components and applications, nothing else;
+- `--apps a,b`: the named applications in addition to the core set, or in addition to what
+  `--only` names; it takes applications only;
+- `--all`: every application in addition to the core set, or to what `--only` names.
+
+Names are the short names above or the repository names (`plasma-glance`, `VacuumTube`); an
+unknown name stops with exit status 2 before anything is installed. An option wins over its
+variable.
 
 ```sh
 curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/releases/latest/download/get.sh | sh -s -- --only glance,assist
+curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/releases/latest/download/get.sh | sh -s -- --apps stremio-tv,couchside
 ```
 
 ### Running it again
@@ -59,16 +82,46 @@ release or newer is left as it is ("already installed; left as it is"), because 
 keeps it current and the suite never installs an older release over a newer one. A component
 that is missing, or one whose install failed, is installed.
 
-### What is not installed
+### What each one is, and what the suite does or only prints
 
-- **bigscreen-remote** (the air remote daemon): its releases publish no `SHA256SUMS` and no
-  installer file the suite could check, and it needs a CEC adapter and the `input` group.
-  Install it with the line in [its README](https://github.com/Plasma-Bigscreen-Suite/bigscreen-remote#install).
-  `--only remote` says so and stops.
-- **The Home Assistant integration** runs in Home Assistant, not on the television: HACS, Custom
-  repositories, `https://github.com/Plasma-Bigscreen-Suite/ha-bigscreen-bridge`, type
-  Integration.
-- The applications (Stremio TV, Couchside, VacuumTube, Flimmer) are Flatpaks and are not touched.
+| | Installed from | The suite does | The suite only prints (root) |
+| --- | --- | --- | --- |
+| bridge, glance, ambient, assist | the tested release's own `install.sh`/`get.sh`, checked against versions.toml and `SHA256SUMS` | downloads, checks, runs it | |
+| remote | the tested release's own `get.sh`, checked the same way, once a release carries one (see below) | checks the `input` group and `/dev/uinput`, then downloads, checks, runs it | `sudo usermod -aG input <you>`; the uinput udev rule and `udevadm` reload |
+| stremio-tv | the release's Flatpak bundle for this machine, checked against the SHA-256 pinned in versions.toml (its releases up to 0.8.1 have no `SHA256SUMS`) | adds Flathub for this user (signature checks on), `flatpak install --user --bundle` | |
+| couchside | its signed Flatpak repository: the `.flatpakref` on GitHub Pages, whose signing key must match the SHA-256 pinned in versions.toml | adds Flathub, `flatpak install --user --from` the checked `.flatpakref`; Flatpak checks every download against that key | |
+| vacuumtube | Flathub's VacuumTube for the whole system, and the release's own `install.sh` and `vacuumtube-bridge-update`, checked against `SHA256SUMS` and versions.toml | runs `install.sh` (per user), starts the updater once so it builds now | `sudo flatpak remote-add --system --if-not-exists flathub ...`, `sudo flatpak install --system -y flathub rocks.shy.VacuumTube` |
+| flimmer | upstream [jclsn/flimmer](https://github.com/jclsn/flimmer)'s release bundle, checked against the SHA-256 pinned in versions.toml (upstream publishes no checksums) | nothing yet: upstream has published no release, so nothing is pinned; it says so | |
+| ha-bigscreen-bridge | HACS in Home Assistant | | the HACS steps and the address, at the end |
+
+Root steps are never run by the suite. A component or application that waits for them is
+reported as `needs root steps`, Flimmer as `not available`; neither counts as a failure (exit
+status 0). Run the printed commands, then the same line again.
+
+**Bigscreen Remote.** It needs your user in the `input` group and a writable `/dev/uinput`
+(volume and waking the television also need `cec-client`, from the `cec-utils` package). Its
+releases up to 0.5.0 have no installer the suite can check; from the release after
+[bigscreen-remote#10](https://github.com/Plasma-Bigscreen-Suite/bigscreen-remote/pull/10) they
+attach `get.sh`, the install files and `SHA256SUMS`, and the suite installs it once versions.toml
+pins that release's `get.sh`. Until then `install` names its README's line and installs nothing.
+
+**VacuumTube.** The Bigscreen Bridge build is made from Flathub's VacuumTube, which must be
+installed for the whole system first: that needs root, so it is printed. The release's updater
+then builds it for this user. Release v100.0.0 is made for VacuumTube 2.1.2; while Flathub ships
+another version (2.1.1 when this was written), the updater refuses to build, records that, and
+Flathub's VacuumTube runs unchanged. `status` and `doctor` say so, and the updater tries again
+every day: once Flathub ships 2.1.2, the build happens by itself.
+
+**Flimmer.** The suite installs upstream Flimmer, not the organization's fork. Upstream has no
+release yet, so `--apps flimmer` explains that and does nothing; upstream's README's other way is
+building it yourself with `flatpak-builder --user`. Bigscreen Bridge cannot control Flimmer: that
+needs code that is only on the organization's fork and that upstream has not merged; `status`
+says so.
+
+**The Home Assistant integration** runs in Home Assistant, not on the television: HACS, Custom
+repositories, `https://github.com/Plasma-Bigscreen-Suite/ha-bigscreen-bridge`, type Integration.
+The bridge does not report the integration's version; `status` shows how many clients it has
+paired, and which paired last.
 
 ## One component, with one line
 
@@ -92,12 +145,14 @@ bigscreen-suite status            # versions, services, update timers, last upda
 bigscreen-suite status --json
 bigscreen-suite update            # ask each component's own updater, and the suite's, to run now
 bigscreen-suite doctor            # look for known problems; each comes with its fix
-bigscreen-suite install [--only a,b] [--no-auto-update]
+bigscreen-suite install [--only a,b] [--apps a,b] [--all] [--no-auto-update]
+bigscreen-suite update [--only a,b]
 bigscreen-suite uninstall [--only a,b]
 ```
 
 `status` reads each component's own records (its `current` link, its `update-state.json` or
-`state/update.json`, its unit states); the suite keeps no copy of them.
+`state/update.json`, its unit states) and asks `flatpak --user info` about the applications;
+the suite keeps no copy of them.
 
 `doctor` looks for the problems televisions have had: an update timer that is missing, or off
 (reported, not changed: it may be off on purpose); a service that failed; a settings folder or
@@ -105,19 +160,28 @@ credentials file that other users can read, or that belongs to root after an ins
 with sudo; programs built for a newer Qt than the television has (the component's installer then
 builds it from source, which needs development packages), or Assist's overlay missing for the
 same reason; the bridge not seeing a component that runs, or a bridge too old to know the
-components. It only reads; exit status 1 when it found a problem.
+components; Bigscreen Remote without the `input` group or a writable `/dev/uinput` (with the
+commands), or without `cec-client`; Couchside still pointing at its repository's old address (with
+the `flatpak remote-modify` that fixes it); VacuumTube without Flathub's system-wide application,
+refused for another VacuumTube version, not built yet, or with its timer off; an application
+behind its tested release. It only reads; exit status 1 when it found a problem.
 
-`uninstall` runs each component's own uninstaller (`install.sh --uninstall` inside the installed
-release) and then removes the suite's command, timer and folder. The bridge has no uninstaller;
-the suite prints the commands that remove it. Settings in `~/.config` are kept.
+`uninstall` removes the applications the suite installed (`flatpak uninstall --user`;
+VacuumTube's release `install.sh --remove`, which leaves Flathub's system-wide VacuumTube), runs
+each component's own uninstaller (`install.sh --uninstall` inside the installed release,
+Bigscreen Remote's `uninstall.sh` in its data folder) and then removes the suite's command, timer
+and folder. With `--only` it removes exactly those and keeps the suite. The bridge has no
+uninstaller; the suite prints the commands that remove it. Settings in `~/.config` and the
+applications' data in `~/.var/app` are kept.
 
 Exit status: 0 done; 1 something failed (the output says what); 2 a usage error, or run as root;
 3 a download did not match its checksum; 75 another `bigscreen-suite` command was running.
 
 ## Flatpak
 
-A Flatpak is the usual "one click" install on Plasma. It was assessed for each part and is not
-built; none of the components fits it without losing what it is for.
+A Flatpak is the usual "one click" install on Plasma. The applications are Flatpaks already and
+are installed as such (above). For the components it was assessed for each part and is not
+built; none of them fits it without losing what it is for.
 
 | Part | What it needs on the television | Under Flatpak |
 | --- | --- | --- |

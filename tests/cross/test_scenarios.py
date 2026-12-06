@@ -170,3 +170,21 @@ async def test_tv_controls(television):
     assert await ha.until(lambda: ha.named("experience_closed"), 10, "experience_closed") == [
         {"experience": "tv-controls"}
     ]
+
+
+async def test_assist_and_glance_coexist(television):
+    tv = television
+    tv.assist_scenario = {"hold": True}
+    await tv.start(components=("glance", "assist"))
+    ha = tv.ha
+    glance, assist = await tv.target("glance"), await tv.target("assist")
+    overlay_id = (await ha.command("glance_show", **notification(duration=0, presentation="fullscreen")))[
+        "overlay_id"
+    ]
+    await glance.wait_state("fullscreen", timeout=5)
+    assert await ha.command("assist_activate", source="home_assistant") == {}
+    await assist.wait_state("listening", "processing", timeout=10)
+    await ha.until(lambda: ha.component("assist")["state"] != "idle", 10, "Assist's state in the snapshot")
+    assert await glance.prop("State") == "fullscreen"
+    assert (await glance.state())["active"]["overlay_id"] == overlay_id
+    await ha.command("assist_cancel")

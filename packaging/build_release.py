@@ -47,13 +47,11 @@ def program(version: str, out: Path, versions: Path) -> Path:
         shutil.copyfile(versions, package / "data/versions.toml")
         (package / "data/VERSION").write_text(f"{version}\n", encoding="utf-8")
         target = out / f"bigscreen-suite-{version}.pyz"
-        zipapp.create_archive(
-            folder,
-            target,
-            interpreter="/usr/bin/env python3",
-            main="bigscreen_suite.cli:main",
-            compressed=True,
+        # Not zipapp's own `main=`: its entry ignores the return value, so every exit status would be 0.
+        (Path(folder) / "__main__.py").write_text(
+            "import sys\n\nfrom bigscreen_suite.cli import main\n\nsys.exit(main())\n", encoding="utf-8"
         )
+        zipapp.create_archive(folder, target, interpreter="/usr/bin/env python3", compressed=True)
     return target
 
 

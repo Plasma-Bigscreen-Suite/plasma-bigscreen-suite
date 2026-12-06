@@ -144,8 +144,12 @@ class ReleaseServer:
         parts = path.strip("/").split("/")
         if len(parts) >= 4 and parts[0] == ORGANIZATION and parts[2] == "releases":
             repo, rest = parts[1], parts[3:]
-            if rest == ["latest"] and repo in self.latest:
-                return 302, {"Location": f"/{ORGANIZATION}/{repo}/releases/tag/{self.latest[repo]}"}, b""
+            latest = self.latest.get(repo)
+            if rest == ["latest"] and latest:
+                return 302, {"Location": f"/{ORGANIZATION}/{repo}/releases/tag/{latest}"}, b""
+            if len(rest) == 3 and rest[:2] == ["latest", "download"] and latest:
+                # As on GitHub: releases/latest/download/<file> is that file of the latest release.
+                return 302, {"Location": f"/{ORGANIZATION}/{repo}/releases/download/{latest}/{rest[2]}"}, b""
             if len(rest) == 2 and rest[0] == "tag" and rest[1] in self.releases.get(repo, {}):
                 return 200, {}, b"release page"
             if len(rest) == 3 and rest[0] == "download":

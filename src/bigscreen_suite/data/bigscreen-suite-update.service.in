@@ -1,0 +1,11 @@
+[Unit]
+Description=Plasma Bigscreen Suite: update the suite's command and check the components' update timers
+StartLimitIntervalSec=2h
+StartLimitBurst=6
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env python3 @PROGRAM@ maintain
+# Exit 75 (another bigscreen-suite command was running) and failures are tried again later.
+Restart=on-failure
+RestartSec=10min

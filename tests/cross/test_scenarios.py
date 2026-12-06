@@ -10,6 +10,7 @@ import json
 
 import pytest
 
+from .support.ha import BridgeRefused
 from .test_glance import notification
 
 DOOR = "camera.front_door"
@@ -188,3 +189,25 @@ async def test_assist_and_glance_coexist(television):
     assert await glance.prop("State") == "fullscreen"
     assert (await glance.state())["active"]["overlay_id"] == overlay_id
     await ha.command("assist_cancel")
+
+
+async def refused(ha, command, **arguments) -> str:
+    try:
+        await ha.command(command, **arguments)
+    except BridgeRefused as refusal:
+        return refusal.code
+    return "ok"
+
+
+async def test_lock_refuses(television):
+    tv = await television.start()
+    ha = tv.ha
+    glance = await tv.target("glance")
+    await ha.command("glance_show", **notification(duration=0))
+    await glance.wait_state("passive", timeout=5)
+    await tv.lock(True)
+    await glance.wait_state("idle", timeout=5)
+    camera = {"type": "camera", "entity": DOOR, "sources": ha.sources(DOOR)}
+    assert await refused(ha, "glance_show", content=camera) == "locked"
+    assert await refused(ha, "ambient_start") == "locked"
+    assert await refused(ha, "assist_activate", source="home_assistant") == "locked"

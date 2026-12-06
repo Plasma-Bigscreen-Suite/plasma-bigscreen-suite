@@ -21,7 +21,7 @@ ORGANIZATION = "https://github.com/Plasma-Bigscreen-Suite"
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 VERSIONS_FILE = ROOT / "versions.toml"
-OVERRIDE = re.compile(r"(?P<name>[a-z0-9-]{1,64})=(?P<ref>[A-Za-z0-9._/-]{1,200})")
+OVERRIDE = re.compile(r"(?P<name>[A-Za-z0-9-]{1,64})=(?P<ref>[A-Za-z0-9._/-]{1,200})")
 
 
 class BuildFailed(RuntimeError):

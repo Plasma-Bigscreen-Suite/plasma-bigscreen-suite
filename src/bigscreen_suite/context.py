@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import platform
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -25,6 +26,7 @@ class Context:
     python: str = sys.executable
     libdirs: tuple[str, ...] = ("/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib")
     data: object = field(default_factory=lambda: resources.files(__package__) / "data")
+    machine: str = field(default_factory=platform.machine)
 
     @classmethod
     def from_environment(cls, environ: Mapping[str, str]) -> Context:

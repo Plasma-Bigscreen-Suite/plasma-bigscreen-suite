@@ -6,13 +6,14 @@ record, its settings); the suite keeps no copy and never decides in a component'
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from . import state
 from .paths import Paths
-from .system import Unit
+from .system import System, Unit
 
 RELEASE = re.compile(r"\d+\.\d+\.\d+")
 
@@ -38,6 +39,7 @@ class Component:
     private_config: bool = False  # its config folder must be 0700
     build_info: str = ""  # what its prebuilt binaries need, relative to its data folder
     overlay: str = ""  # Assist's overlay binary, absent when it could not run with this Qt
+    on_bridge: bool = True  # the bridge reports whether it sees it on the session bus
 
     @property
     def service(self) -> str:
@@ -60,6 +62,15 @@ class Component:
     def installed(self, paths: Paths) -> str | None:
         """The installed release: where `current` (the bridge: `venv`) points; "unknown" when that
         is not a release folder (an install older than release folders); None when not installed."""
+        if self.repo == "bigscreen-remote":
+            # No release folders: the version is the one installed into its virtual environment.
+            found = sorted(
+                (self.data(paths) / "venv").glob("lib/python3*/site-packages/bigscreen_remote-*.dist-info")
+            )
+            if not found:
+                return None
+            match = RELEASE.match(found[-1].name.removeprefix("bigscreen_remote-"))
+            return match[0] if match else "unknown"
         link = self.data(paths) / ("current" if self.xdg else "venv")
         if not link.exists():
             return None
@@ -68,6 +79,8 @@ class Component:
 
     def last_update(self, paths: Paths) -> LastUpdate:
         """What the component's own updater wrote about its last run."""
+        if not self.record:
+            return LastUpdate()
         raw = state.read(self.data(paths) / self.record)
         if self.repo == "bigscreen-bridge":
             failed = raw.get("failed")
@@ -112,6 +125,16 @@ COMPONENTS = (
         private_config=True,
     ),
     Component(
+        "bigscreen-remote",
+        "remote",
+        "Bigscreen Remote",
+        "Remote Settings",
+        xdg=True,
+        record="",  # its nightly update writes no record; it logs to the journal
+        uninstall=("uninstall.sh",),
+        on_bridge=False,
+    ),
+    Component(
         "plasma-glance",
         "glance",
         "Plasma Glance",
@@ -151,21 +174,25 @@ class UsageError(ValueError):
     """A command line the suite cannot act on; exit status 2."""
 
 
-def select(only: str | None) -> list[Component]:
-    """The components named in `--only a,b` (keys or repository names), else all of them."""
-    if not only:
-        return list(COMPONENTS)
-    names = {c.repo: c for c in COMPONENTS} | BY_KEY
-    chosen = []
-    for word in only.split(","):
-        word = word.strip()
-        if word in ("remote", "bigscreen-remote"):
-            raise UsageError(
-                "the suite does not install bigscreen-remote: its releases have no SHA256SUMS to "
-                "check; see https://github.com/Plasma-Bigscreen-Suite/bigscreen-remote#install"
-            )
-        if word not in names:
-            raise UsageError(f"unknown component {word!r}; choose from {', '.join(BY_KEY)}")
-        if names[word] not in chosen:
-            chosen.append(names[word])
-    return [c for c in COMPONENTS if c in chosen]
+# What Bigscreen Remote needs from root, as its own install.sh says; the suite prints these.
+UINPUT_RULE = 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"'
+UDEV_RULES = "/etc/udev/rules.d/70-bigscreen-remote.rules"
+
+
+def remote_root_steps(system: System) -> list[str]:
+    """The root commands Bigscreen Remote still needs here: the `input` group, a writable uinput.
+
+    BIGSCREEN_REMOTE_GROUPS and BIGSCREEN_REMOTE_UINPUT stand in for `id -nG` and /dev/uinput, as
+    they do for Bigscreen Remote's own install.sh.
+    """
+    environ = system.environ
+    groups = environ.get("BIGSCREEN_REMOTE_GROUPS") or system.output(["id", "-nG"]) or ""
+    uinput = environ.get("BIGSCREEN_REMOTE_UINPUT", "/dev/uinput")
+    steps = []
+    if "input" not in groups.split():
+        user = (system.output(["id", "-un"]) or "").strip() or "$(id -un)"
+        steps.append(f"sudo usermod -aG input {user}    (then log out and in again)")
+    if not os.access(uinput, os.W_OK):
+        steps.append(f"echo '{UINPUT_RULE}' | sudo tee {UDEV_RULES}")
+        steps.append(f"sudo udevadm control --reload && sudo udevadm trigger {uinput}")
+    return steps

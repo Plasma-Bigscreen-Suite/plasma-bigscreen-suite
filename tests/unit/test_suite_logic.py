@@ -5,8 +5,10 @@ from pathlib import Path
 import pytest
 
 from bigscreen_suite import fetch, versions
-from bigscreen_suite.components import BY_KEY, COMPONENTS, UsageError, select
+from bigscreen_suite.apps import APPS
+from bigscreen_suite.components import BY_KEY, COMPONENTS, UsageError
 from bigscreen_suite.paths import Paths
+from bigscreen_suite.selection import choose
 from bigscreen_suite.system import Unit
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -38,8 +40,18 @@ def test_the_tested_set_loads():
 
 def test_the_repositorys_own_set_is_complete():
     found = versions.load((ROOT / "versions.toml").read_text())
-    assert [r.name for r in found.installable()] == [c.repo for c in COMPONENTS]
+    # Bigscreen Remote waits for a release with a checked installer; VacuumTube has one.
+    assert [r.name for r in found.installable()] == [
+        *(c.repo for c in COMPONENTS if c.key != "remote"),
+        "VacuumTube",
+    ]
     assert {"bigscreen-remote", "ha-bigscreen-bridge"} <= set(found.repositories)
+    # Every application but Flimmer, which has no upstream release to pin.
+    assert {a.repo for a in APPS} - set(found.repositories) == {"flimmer"}
+    assert set(found.repositories["stremio-tv"].pinned()) == {
+        "stremio-tv-x86_64.flatpak",
+        "stremio-tv-aarch64.flatpak",
+    }
     assert versions.packaged().repositories == found.repositories
 
 
@@ -86,6 +98,13 @@ def test_the_repositorys_own_set_is_complete():
             A + "args = []",
             "args and env need an entry",
         ),
+        (A + 'owner = "a/b"', "owner is not a GitHub account name"),
+        (A + f'files = {{ "../x" = "{HASH}" }}', "files must map asset names"),
+        (A + 'files = { "x" = "y" }', "files must map asset names"),
+        (A + f'files = {{ "x-{{arch}}" = "{HASH}" }}', "files must map asset names"),
+        (A + f'source = "http://x/y"\nsigning_key = "{HASH}"', "source must be an https:// address"),
+        (A + 'source = "https://x/y"\nsigning_key = "B"', "signing_key must be 64 lower-case hex"),
+        (A + 'source = "https://x/y"', "source and signing_key go together"),
     ],
 )
 def test_every_problem_is_named(text, problem):
@@ -100,6 +119,39 @@ def test_rewrite_changes_one_table_and_keeps_comments():
     assert f'sha256 = "{"b" * 64}"' in text
     assert versions.load(text).repositories["two"].version == "0.1.0"
     assert 'version = "0.2.0"' in versions.rewrite(GOOD, "two", "0.2.0", None)
+
+
+APPLICATIONS = f"""
+schema = 1
+organization = "Org"
+
+[repositories.bundle]
+version = "1.0.0"
+owner = "upstream"
+files = {{ "b-{{version}}-x86_64.flatpak" = "{HASH}" }}
+
+[repositories.ref]
+version = "1.0.0"
+source = "https://example.org:8443/ref/app.flatpakref"
+signing_key = "{HASH}"
+"""
+
+
+def test_applications_pin_files_owners_and_signing_keys():
+    found = versions.load(APPLICATIONS).repositories
+    assert found["bundle"].owner == "upstream"
+    assert found["bundle"].pinned() == {"b-1.0.0-x86_64.flatpak": HASH}
+    assert found["ref"].source == "https://example.org:8443/ref/app.flatpakref"
+    text = versions.rewrite(APPLICATIONS, "bundle", "1.1.0", None, {"b-{version}-x86_64.flatpak": "c" * 64})
+    assert versions.load(text).repositories["bundle"].pinned() == {"b-1.1.0-x86_64.flatpak": "c" * 64}
+    text = versions.rewrite(APPLICATIONS, "ref", "1.1.0", None, None, "d" * 64)
+    assert versions.load(text).repositories["ref"].signing_key == "d" * 64
+    with pytest.raises(versions.VersionsError, match="could not be rewritten"):
+        versions.rewrite(APPLICATIONS, "ref", "1.1.0", None, {"x": "c" * 64})
+    with pytest.raises(versions.VersionsError, match="could not be rewritten"):
+        versions.rewrite(APPLICATIONS, "bundle", "1.1.0", None, None, "d" * 64)
+    with pytest.raises(versions.VersionsError, match="not a version and checksums"):
+        versions.rewrite(APPLICATIONS, "bundle", "1.1.0", None, {"x": "no"})
 
 
 @pytest.mark.parametrize(
@@ -136,11 +188,26 @@ def test_paths_follow_xdg_and_ignore_relative_values():
     assert BY_KEY["glance"].config(paths) == Path("/h/.config/plasma-glance")
 
 
-def test_choosing_components():
-    assert select(None) == list(COMPONENTS)
-    assert [c.key for c in select("assist, plasma-glance,glance")] == ["glance", "assist"]
-    with pytest.raises(UsageError, match="bigscreen-remote"):
-        select("bigscreen-remote")
+def keys(chosen):
+    return [c.key for c in chosen.components], [a.key for a in chosen.apps]
+
+
+def test_choosing_components_and_applications():
+    core = [c.key for c in COMPONENTS]
+    assert core == ["bridge", "remote", "glance", "ambient", "assist"]
+    assert keys(choose()) == (core, [])
+    assert keys(choose("assist, plasma-glance,glance")) == (["glance", "assist"], [])
+    assert keys(choose("bigscreen-remote")) == (["remote"], [])
+    assert keys(choose(apps="flimmer,stremio-tv")) == (core, ["stremio-tv", "flimmer"])
+    assert keys(choose(everything=True)) == (core, ["stremio-tv", "couchside", "vacuumtube", "flimmer"])
+    # --only is exact, and may name applications; --apps adds to it.
+    assert keys(choose("couchside")) == ([], ["couchside"])
+    assert keys(choose("bridge,VacuumTube", "couchside")) == (["bridge"], ["couchside", "vacuumtube"])
+    assert keys(choose("glance", everything=True)) == (["glance"], [a.key for a in APPS])
+    with pytest.raises(UsageError, match="unknown component or application 'tv'"):
+        choose("tv")
+    with pytest.raises(UsageError, match="glance is not an application"):
+        choose(apps="glance")
 
 
 def test_components_name_their_units_and_install_lines():

@@ -8,7 +8,7 @@ import pytest
 from bigscreen_suite import install, state, status
 from bigscreen_suite.components import BY_KEY, UsageError
 from tests.component.suite_support import television
-from tests.fixtures.releases import ENTRY
+from tests.fixtures.releases import ENTRY, flatpak_calls
 
 
 def test_install_runs_each_components_own_checked_installer(tmp_path, release_server):
@@ -17,10 +17,13 @@ def test_install_runs_each_components_own_checked_installer(tmp_path, release_se
     runs = tv.installs()
     assert runs == [
         "bigscreen-bridge 1.0.0 args=--version 1.0.0 pin=",
+        "bigscreen-remote 1.0.0 args= pin=v1.0.0",
         "plasma-glance 1.0.0 args= pin=v1.0.0",
         "plasma-ambient 1.0.0 args= pin=v1.0.0",
         "plasma-assist 1.0.0 args= pin=v1.0.0",
     ]
+    # No application without --apps or --all, and no question asked.
+    assert flatpak_calls(tv.env) == []
     # Each component's own timer, and the suite's, are on.
     enabled = json.loads((Path(tv.env["STUB_SYSTEMD"]) / "state.json").read_text())["enabled"]
     for repo in ENTRY:
@@ -31,7 +34,7 @@ def test_install_runs_each_components_own_checked_installer(tmp_path, release_se
     # It said what it would do first, and what to do next at the end.
     assert tv.lines[0].startswith("Plasma Bigscreen Suite ")
     assert "Automatic updates: on" in tv.text
-    assert "open Glance Settings, Ambient Settings, Assist Settings" in tv.text
+    assert "open Remote Settings, Glance Settings, Ambient Settings, Assist Settings" in tv.text
     assert "plasma-assist setup" in tv.text
     assert "is not on PATH" in tv.text
     record = state.read(tv.ctx.paths.state / "install.json")
@@ -111,13 +114,14 @@ def test_the_suite_timer_that_cannot_be_enabled_is_reported(tmp_path, release_se
 
 
 @pytest.mark.parametrize(
-    ("only", "message"),
-    [("remote", "does not install bigscreen-remote"), ("tv", "unknown component 'tv'")],
+    ("only", "apps", "message"),
+    [("tv", None, "unknown component or application 'tv'"), (None, "bridge", "bridge is not an application")],
 )
-def test_unknown_or_unsupported_components_are_refused(tmp_path, release_server, only, message):
+def test_unknown_names_are_refused(tmp_path, release_server, only, apps, message):
     tv = television(tmp_path, release_server)
     with pytest.raises(UsageError, match=message):
-        install.install(tv.ctx, only, True, None)
+        install.install(tv.ctx, only, True, None, apps)
+    assert tv.installs() == []
 
 
 def test_status_reads_each_components_own_records(tmp_path, release_server):

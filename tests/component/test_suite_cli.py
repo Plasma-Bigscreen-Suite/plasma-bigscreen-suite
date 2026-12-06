@@ -35,8 +35,10 @@ def test_every_command(tmp_path, release_server, capsys):
 
 def test_usage_errors_and_a_busy_suite(tmp_path, release_server, capsys):
     tv = television(tmp_path, release_server)
-    assert run(tv, "install", "--only", "remote") == 2
-    assert "does not install bigscreen-remote" in capsys.readouterr().err
+    assert run(tv, "install", "--only", "tv") == 2
+    assert "unknown component or application 'tv'" in capsys.readouterr().err
+    assert run(tv, "install", "--apps", "glance") == 2
+    assert "glance is not an application" in capsys.readouterr().err
     with state.locked(tv.ctx.paths.state):
         assert run(tv, "install", "--only", "glance") == 75
     assert "try again when it has finished" in capsys.readouterr().err
@@ -71,3 +73,14 @@ def test_the_installed_command_line(tmp_path):
     assert "plasma-glance: not installed" in done.stdout
     with pytest.raises(SystemExit):
         cli.run(["--help"], env)
+
+
+def test_applications_are_chosen_by_option_or_environment(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    environ = {**tv.env, "BIGSCREEN_SUITE_ONLY": "glance", "BIGSCREEN_SUITE_ALL": "1"}
+    assert run(tv, "install", environ=environ) == 0
+    assert "stremio-tv: installed" in tv.lines and "flimmer: not available" in tv.lines
+    tv.lines.clear()
+    assert run(tv, "install", "--only", "ambient", "--apps", "couchside") == 0
+    assert "couchside: kept" in tv.lines, "--all installed it already"
+    assert tv.installs()[-1] == "plasma-ambient 1.0.0 args= pin=v1.0.0"

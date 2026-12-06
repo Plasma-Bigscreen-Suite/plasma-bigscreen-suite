@@ -50,20 +50,22 @@ def test_uninstall_runs_each_components_own_uninstaller_and_removes_the_suite(tm
     tv.ctx.paths.launcher.symlink_to(tv.ctx.paths.program)
     tv.lines.clear()
     assert manage.uninstall(tv.ctx, None) == 0
-    runs = tv.installs()[-3:]
+    runs = tv.installs()[-4:]
     assert runs == [
         "plasma-assist 1.0.0 args=--uninstall pin=",
         "plasma-ambient 1.0.0 args=--uninstall pin=",
         "plasma-glance 1.0.0 args=--uninstall pin=",
+        # Bigscreen Remote's own uninstall.sh, kept in its data folder.
+        "bigscreen-remote 1.0.0 args= pin=",
     ]
-    for key in ("glance", "ambient", "assist"):
+    for key in ("remote", "glance", "ambient", "assist"):
         assert BY_KEY[key].installed(tv.ctx.paths) is None
     assert "bigscreen-bridge has no uninstaller; to remove it: systemctl --user disable --now" in tv.text
     assert BY_KEY["bridge"].installed(tv.ctx.paths) == "1.0.0"
     assert not tv.ctx.paths.suite.exists()
     assert not tv.ctx.paths.launcher.is_symlink()
     assert not (tv.ctx.paths.units / "bigscreen-suite-update.timer").exists()
-    assert "Settings in ~/.config were kept." in tv.text
+    assert "Settings in ~/.config (and the applications' data in ~/.var/app) were kept." in tv.text
 
 
 def test_uninstall_of_some_components_keeps_the_suite(tmp_path, release_server):

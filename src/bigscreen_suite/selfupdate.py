@@ -14,6 +14,7 @@ import tempfile
 from pathlib import Path
 
 from . import __version__, state
+from .apps import APPS, FAILED, Bundle
 from .components import COMPONENTS
 from .context import SUITE_REPO, Context
 from .fetch import FetchError, IntegrityError
@@ -178,13 +179,23 @@ def check_timers(ctx: Context) -> list[dict]:
     return findings
 
 
+def follow_apps(ctx: Context) -> int:
+    """Move each installed bundle (Stremio TV, Flimmer) to the release the suite has tested, unless
+    automatic updates were turned off at install. Exit status 1 when one failed."""
+    if state.read(ctx.paths.state / "install.json").get("auto_update") is not True:
+        return 0
+    results = [app.follow(ctx) for app in APPS if isinstance(app, Bundle)]
+    return 1 if FAILED in results else 0
+
+
 def maintain(ctx: Context) -> int:
-    """What bigscreen-suite-update.service runs: update the suite, then check the timers."""
+    """What bigscreen-suite-update.service runs: update the suite, check the timers, then move the
+    applications the suite updates to their tested releases."""
     try:
         with state.locked(ctx.paths.state):
             code = self_update(ctx)
             check_timers(ctx)
-            return code
+            return max(code, follow_apps(ctx))
     except state.Busy as busy:
         _save(ctx, f"waiting: {busy}; tried again in 10 minutes")
         return BUSY

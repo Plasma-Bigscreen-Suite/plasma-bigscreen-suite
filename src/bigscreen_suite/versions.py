@@ -13,7 +13,8 @@ SHA256 = re.compile(r"[0-9a-f]{64}")
 ASSET = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
-REPOSITORY_KEYS = {"version", "entry", "args", "env"}
+URL = re.compile(r"https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?")
+REPOSITORY_KEYS = {"version", "entry", "args", "env", "owner", "files", "source", "signing_key"}
 ENTRY_KEYS = {"asset", "sha256"}
 
 
@@ -49,10 +50,22 @@ class Repository:
     entry: Entry | None = None
     args: tuple[str, ...] = ()
     env: Mapping[str, str] = field(default_factory=dict)
+    owner: str = ""  # whose releases these are, when not the organization's (Flimmer: upstream)
+    files: Mapping[str, str] = field(default_factory=dict)  # more release assets: name -> SHA-256
+    source: str = ""  # an https:// address it is installed from (Couchside: its .flatpakref)
+    signing_key: str = ""  # SHA-256 of the signing key that address must carry
 
     @property
     def tag(self) -> str:
         return f"v{self.version}"
+
+    def file(self, name: str) -> str:
+        """An asset name of `files` ("{version}" filled in) for this release."""
+        return name.format_map({"version": self.version})
+
+    def pinned(self) -> dict[str, str]:
+        """`files` with the version filled into the names: asset name -> SHA-256."""
+        return {self.file(name): digest for name, digest in self.files.items()}
 
     def command(self) -> tuple[list[str], dict[str, str]]:
         """The entry script's arguments and extra environment, with `{version}` filled in."""
@@ -113,7 +126,30 @@ def _repository(name: str, table: object, problems: list[str]) -> Repository | N
         _problems_of_strings(f"{name}.env.{key}", value, problems)
     if ("args" in table or "env" in table) and "entry" not in table:
         problems.append(f"{name}: args and env need an entry")
-    return Repository(name, version, entry, tuple(args), dict(env))
+    owner = table.get("owner", "")
+    if not isinstance(owner, str) or (owner and not ASSET.fullmatch(owner)):
+        problems.append(f"{name}: owner is not a GitHub account name")
+        owner = ""
+    files = table.get("files", {})
+    if not isinstance(files, dict) or not all(
+        isinstance(digest, str)
+        and SHA256.fullmatch(digest)
+        and ASSET.fullmatch(asset.replace("{version}", "1"))
+        for asset, digest in files.items()
+    ):
+        problems.append(f"{name}: files must map asset names to 64 lower-case hex digits")
+        files = {}
+    source = table.get("source", "")
+    if not isinstance(source, str) or (source and not URL.fullmatch(source)):
+        problems.append(f"{name}: source must be an https:// address")
+        source = ""
+    key = table.get("signing_key", "")
+    if not isinstance(key, str) or (key and not SHA256.fullmatch(key)):
+        problems.append(f"{name}: signing_key must be 64 lower-case hex digits")
+        key = ""
+    if bool(source) != bool(key):
+        problems.append(f"{name}: source and signing_key go together")
+    return Repository(name, version, entry, tuple(args), dict(env), owner, dict(files), source, key)
 
 
 def load(text: str) -> VersionSet:
@@ -151,14 +187,23 @@ def packaged(files=None) -> VersionSet:
     return load((root / "data" / "versions.toml").read_text(encoding="utf-8"))
 
 
-def rewrite(text: str, name: str, version: str, sha256: str | None) -> str:
-    """`text` with the `version` (and the entry's `sha256`) of one repository replaced.
+def rewrite(
+    text: str,
+    name: str,
+    version: str,
+    sha256: str | None,
+    files: Mapping[str, str] | None = None,
+    signing_key: str | None = None,
+) -> str:
+    """`text` with the `version` (and the entry's `sha256`, the `files` checksums and the
+    `signing_key`) of one repository replaced.
 
-    Line-based, so comments and layout stay. Raises VersionsError when the table is missing or the
-    result does not load.
+    Line-based, so comments and layout stay; `files` is one line. Raises VersionsError when the
+    table is missing or the result does not load.
     """
-    if not VERSION.fullmatch(version) or (sha256 is not None and not SHA256.fullmatch(sha256)):
-        raise VersionsError(f"{name}: not a version and checksum: {version} {sha256}")
+    digests = [sha256, signing_key, *(files or {}).values()]
+    if not VERSION.fullmatch(version) or not all(d is None or SHA256.fullmatch(d) for d in digests):
+        raise VersionsError(f"{name}: not a version and checksums: {version} {digests}")
     lines = text.splitlines(keepends=True)
     header = f"[repositories.{name}]"
     inside = found = False
@@ -171,12 +216,20 @@ def rewrite(text: str, name: str, version: str, sha256: str | None) -> str:
             lines[index] = re.sub(r'"[^"]*"', f'"{version}"', line, count=1)
         elif inside and sha256 is not None and stripped.startswith("entry"):
             lines[index] = re.sub(r'sha256 = "[^"]*"', f'sha256 = "{sha256}"', line, count=1)
+        elif inside and files is not None and stripped.startswith("files"):
+            pairs = ", ".join(f'"{asset}" = "{digest}"' for asset, digest in files.items())
+            lines[index] = f"files = {{ {pairs} }}\n"
+        elif inside and signing_key is not None and stripped.startswith("signing_key"):
+            lines[index] = f'signing_key = "{signing_key}"\n'
     if not found:
         raise VersionsError(f"versions.toml has no {header}")
     result = "".join(lines)
     changed = load(result).repositories[name]
-    if changed.version != version or (
-        sha256 is not None and (changed.entry is None or changed.entry.sha256 != sha256)
+    if (
+        changed.version != version
+        or (sha256 is not None and (changed.entry is None or changed.entry.sha256 != sha256))
+        or (files is not None and dict(changed.files) != dict(files))
+        or (signing_key is not None and changed.signing_key != signing_key)
     ):
         raise VersionsError(f"{header} could not be rewritten")
     return result

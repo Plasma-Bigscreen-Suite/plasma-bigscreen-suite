@@ -5,13 +5,18 @@
 #
 # Options go after "sh -s --":
 #
-#   --only bridge,glance      only these components (bridge, glance, ambient, assist)
-#   --no-auto-update          leave every automatic update off, the suite's included
+#   --apps stremio-tv,couchside   these applications as well (stremio-tv, couchside, vacuumtube,
+#                                 flimmer)
+#   --all                         every application as well
+#   --only bridge,glance          exactly these and nothing else (components or applications)
+#   --no-auto-update              leave every automatic update off, the suite's included
 #
-# The same without options: BIGSCREEN_SUITE_ONLY=bridge,glance, BIGSCREEN_SUITE_NO_AUTO_UPDATE=1.
+# Without options it installs the core set: bridge, remote, glance, ambient and assist.
+# The same through the environment: BIGSCREEN_SUITE_APPS=stremio-tv, BIGSCREEN_SUITE_ALL=1,
+# BIGSCREEN_SUITE_ONLY=bridge,glance, BIGSCREEN_SUITE_NO_AUTO_UPDATE=1.
 # BIGSCREEN_SUITE_VERSION=v1.2.3 uses that release of the suite instead of the latest.
 #
-# Nothing here runs as root and nothing asks a question. The suite's command is checked against
+# Nothing here runs as root and nothing asks a question; what needs root is printed. The suite's command is checked against
 # its release's SHA256SUMS before it runs; it checks every component's installer the same way
 # before running it. Running this again repairs and completes an install; it never downgrades.
 set -eu

@@ -7,10 +7,12 @@ read-only status. Exit status 1 when it finds a problem; warnings alone leave it
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 
 from . import selfupdate, state
-from .components import COMPONENTS, Component
+from .apps import APPS
+from .components import COMPONENTS, Component, remote_root_steps
 from .context import Context
 from .paths import TIMER
 from .versions import VERSION
@@ -157,7 +159,7 @@ def _bridge(ctx: Context, running: dict[str, str], found: Findings) -> None:
         )
         return
     for component in COMPONENTS:
-        if component.key == "bridge" or running.get(component.repo) != "active":
+        if not component.on_bridge or component.key == "bridge" or running.get(component.repo) != "active":
             continue
         if not (seen.get(component.key) or {}).get("present"):
             found.add(
@@ -166,6 +168,25 @@ def _bridge(ctx: Context, running: dict[str, str], found: Findings) -> None:
                 f"the bridge does not see it on the session bus although {component.service} runs; ",
                 f"restart both: systemctl --user restart {component.service} bigscreen-bridge.service",
             )
+
+
+def _remote(ctx: Context, found: Findings) -> None:
+    """What Bigscreen Remote needs from root, and cec-client; the commands are printed, not run."""
+    steps = remote_root_steps(ctx.system)
+    if steps:
+        found.add(
+            PROBLEM,
+            "bigscreen-remote",
+            "it cannot read the remote or pass keys on until these are run as root: ",
+            "; ".join(steps),
+        )
+    if shutil.which("cec-client", path=ctx.system.environ.get("PATH")) is None:
+        found.add(
+            WARNING,
+            "bigscreen-remote",
+            "cec-client is not installed, so volume and waking the television do not work; ",
+            "install the cec-utils package",
+        )
 
 
 def _suite(ctx: Context, found: Findings) -> None:
@@ -195,7 +216,11 @@ def diagnose(ctx: Context) -> Findings:
         running[component.repo] = _service(ctx, component, found)
         _permissions(ctx, component, found)
         _qt(ctx, component, found)
+        if component.key == "remote":
+            _remote(ctx, found)
     _bridge(ctx, running, found)
+    for app in APPS:
+        app.diagnose(ctx, found)
     if selfupdate.installed(ctx) is not None:
         _suite(ctx, found)
     return found

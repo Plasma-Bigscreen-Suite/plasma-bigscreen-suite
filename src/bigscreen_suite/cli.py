@@ -9,7 +9,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from . import __version__, doctor, install, manage, selfupdate, status, versions
-from .components import UsageError
+from .apps import APPS
+from .components import COMPONENTS, UsageError
 from .context import Context
 from .fetch import FetchError
 from .state import Busy
@@ -21,10 +22,14 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="bigscreen-suite", description=__doc__)
     parser.add_argument("--version", action="version", version=f"bigscreen-suite {__version__}")
     commands = parser.add_subparsers(dest="command", required=True, metavar="command")
-    only = {"metavar": "a,b", "help": "only these components: bridge, glance, ambient, assist"}
+    names = ", ".join([c.key for c in COMPONENTS] + [a.key for a in APPS])
+    only = {"metavar": "a,b", "help": f"exactly these and nothing else: {names}"}
+    keys = ", ".join(a.key for a in APPS)
 
     one = commands.add_parser("install", help="install the components and the suite (re-runnable)")
     one.add_argument("--only", **only)
+    one.add_argument("--apps", metavar="a,b", help=f"these applications as well: {keys}")
+    one.add_argument("--all", action="store_true", help="every application as well")
     one.add_argument("--no-auto-update", action="store_true", help="turn on no automatic update")
     one.add_argument("--self", type=Path, help=argparse.SUPPRESS)  # get.sh: this program, checked
 
@@ -56,9 +61,15 @@ def run(argv: Sequence[str], environ: Mapping[str, str], make=Context.from_envir
     try:
         ctx = make(environ)
         if options.command == "install":
-            only = options.only or environ.get("BIGSCREEN_SUITE_ONLY") or None
             auto = not (options.no_auto_update or environ.get("BIGSCREEN_SUITE_NO_AUTO_UPDATE") == "1")
-            return install.install(ctx, only, auto, options.self)
+            return install.install(
+                ctx,
+                options.only or environ.get("BIGSCREEN_SUITE_ONLY"),
+                auto,
+                options.self,
+                options.apps or environ.get("BIGSCREEN_SUITE_APPS"),
+                options.all or environ.get("BIGSCREEN_SUITE_ALL") == "1",
+            )
         if options.command == "status":
             return status.status(ctx, options.json)
         if options.command == "update":

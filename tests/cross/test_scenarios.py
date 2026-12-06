@@ -226,3 +226,18 @@ async def test_absent_component_is_unsupported(television):
     )
     assert "ambient" in ha.snapshot["components"]
     assert await ha.command("ambient_stop") == {}
+
+
+async def test_home_assistant_reconnects(television):
+    tv = await television.start(components=("glance",))
+    ha = tv.ha
+    glance = await tv.target("glance")
+    overlay_id = (await ha.command("glance_show", **notification(duration=0)))["overlay_id"]
+    await glance.wait_state("passive", timeout=5)
+    await ha.close()
+    again = type(ha)(tv.port, tv.token)
+    tv.ha = again
+    await again.connect()
+    assert again.snapshot["components"]["glance"]["active"]["overlay_id"] == overlay_id
+    await again.command("glance_dismiss", overlay_id=overlay_id)
+    await glance.wait_state("idle", timeout=5)

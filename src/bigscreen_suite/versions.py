@@ -171,7 +171,7 @@ def rewrite(text: str, name: str, version: str, sha256: str | None) -> str:
     result = "".join(lines)
     changed = load(result).repositories[name]
     if changed.version != version or (
-        sha256 is not None and changed.entry and changed.entry.sha256 != sha256
+        sha256 is not None and (changed.entry is None or changed.entry.sha256 != sha256)
     ):
         raise VersionsError(f"{header} could not be rewritten")
     return result

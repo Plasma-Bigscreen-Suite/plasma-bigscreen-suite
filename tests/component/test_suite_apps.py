@@ -479,7 +479,11 @@ def test_the_remote_waits_for_its_root_steps_and_runs_none(tmp_path, release_ser
 
 def test_the_remote_without_a_checked_release_names_its_own_install(tmp_path, release_server):
     tv = television(tmp_path, release_server)
-    tv.ctx.versions = versions.packaged()
+    tested = versions.packaged()
+    unchecked = versions.Repository("bigscreen-remote", "0.5.0")
+    tv.ctx.versions = versions.VersionSet(
+        tested.organization, {**tested.repositories, "bigscreen-remote": unchecked}
+    )
     assert install.install_component(tv.ctx, BY_KEY["remote"], True) == apps.UNAVAILABLE
     assert (
         "bigscreen-remote: not installed: the tested release 0.5.0 has no installer the suite can check"

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import ssl
 import subprocess
 import threading
@@ -21,6 +22,7 @@ from pathlib import Path
 ORGANIZATION = "Plasma-Bigscreen-Suite"
 HERE = Path(__file__).resolve().parent
 STUBS = HERE / "bin"
+SAFE_PATH = re.compile(r"/[A-Za-z0-9._/-]*")
 
 
 def make_ca(folder: Path) -> tuple[Path, Path, Path]:
@@ -94,6 +96,7 @@ class ReleaseServer:
     def __post_init__(self) -> None:
         self.ca, cert, key = make_ca(self.folder)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
         context.load_cert_chain(cert, key)
         server = self
 
@@ -103,7 +106,11 @@ class ReleaseServer:
 
             def do_GET(self):
                 server.requests.append(self.path)
-                status, headers, body = server.answer(self.path)
+                # Only plain path characters reach a header (a redirect's Location).
+                if not SAFE_PATH.fullmatch(self.path):
+                    status, headers, body = 404, {}, b"Not Found"
+                else:
+                    status, headers, body = server.answer(self.path)
                 self.send_response(status)
                 for name, value in headers.items():
                     self.send_header(name, value)

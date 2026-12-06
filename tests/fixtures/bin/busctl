@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+"""A stand-in for `busctl --user --json=short call org.bigscreen.Bridge ... Status`: answers with
+$STUB_SYSTEMD/bridge-status.json as the bridge would, or fails when that file is absent."""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+stub = Path(os.environ["STUB_SYSTEMD"])
+with (stub / "calls.log").open("a") as log:
+    log.write("busctl " + " ".join(sys.argv[1:]) + "\n")
+reply = stub / "bridge-status.json"
+if sys.argv[1:4] != ["--user", "--json=short", "call"] or not reply.exists():
+    sys.exit("Failed to call method Status: The name is not activatable")
+print(json.dumps({"type": "s", "data": [reply.read_text()]}))

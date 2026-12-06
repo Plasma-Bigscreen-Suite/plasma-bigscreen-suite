@@ -19,6 +19,7 @@ test = ["pytest>=8", "pytest-asyncio>=0.24", "pytest-cov>=7", "ruff==0.17.6"]
 
 [project.scripts]
 bigscreen-contract = "bigscreen_contract.cli:main"
+bigscreen-suite = "bigscreen_suite.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

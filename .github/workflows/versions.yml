@@ -1,0 +1,85 @@
+# Once a day, and on demand: when any repository of versions.toml has a newer release, run the
+# cross-repository tests against the new set and, when they pass, open a pull request that moves
+# versions.toml to it. CI runs on that pull request like on any other; merging it releases a suite
+# whose fresh installs start from the new set.
+#
+# Needs the CI_APP_ID and CI_APP_PRIVATE_KEY Actions secrets (as automerge.yml): a pull request
+# opened with the workflow's own token would start no CI.
+name: Tested set
+
+on:
+  schedule:
+    - cron: "40 6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: versions
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  latest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      refs: ${{ steps.latest.outputs.refs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Newer releases than versions.toml
+        id: latest
+        run: |
+          refs=$(python3 packaging/versions.py latest)
+          echo "Newer releases: ${refs:-none}"
+          echo "refs=$refs" >> "$GITHUB_OUTPUT"
+
+  cross:
+    needs: latest
+    if: needs.latest.outputs.refs != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/cross.yml
+    with:
+      refs: ${{ needs.latest.outputs.refs }}
+
+  propose:
+    needs: [latest, cross]
+    if: needs.latest.outputs.refs != '' && needs.cross.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Token of the CI app
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.CI_APP_ID }}
+          private-key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ steps.token.outputs.token }}
+      - name: Rewrite versions.toml and open a pull request
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          REFS: ${{ needs.latest.outputs.refs }}
+        run: |
+          # REFS is "name=vX.Y.Z ...", checked word by word by versions.py.
+          # shellcheck disable=SC2086
+          python3 packaging/versions.py write $REFS
+          git diff --quiet versions.toml && { echo "versions.toml is already at this set"; exit 0; }
+          branch="versions/$(echo "$REFS" | tr ' =' '-_')"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "$branch exists already; its pull request is open or was decided"
+            exit 0
+          fi
+          git config user.name "plasma-bigscreen-suite CI"
+          git config user.email "ci@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "feat: tested set: $REFS"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" --title "feat: tested set: $REFS" --body "The cross-repository tests passed against these releases ($REFS) in run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID. This moves versions.toml to them, so fresh installs start from this set."

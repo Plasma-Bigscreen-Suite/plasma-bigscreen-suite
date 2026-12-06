@@ -1,4 +1,4 @@
-"""Check out and build the real components at the refs of `tests/cross/refs.toml`.
+"""Check out and build the real components at the releases of `versions.toml` (the tested set).
 
 Each repository is cloned from the organization into the work folder (`BIGSCREEN_CROSS_WORK`,
 default `.cross/` in this checkout), checked out at its ref, and built the way its own CI builds
@@ -19,8 +19,8 @@ from pathlib import Path
 
 ORGANIZATION = "https://github.com/Plasma-Bigscreen-Suite"
 HERE = Path(__file__).resolve().parent
-REFS_FILE = HERE.parent / "refs.toml"
 ROOT = HERE.parents[2]
+VERSIONS_FILE = ROOT / "versions.toml"
 OVERRIDE = re.compile(r"(?P<name>[a-z0-9-]{1,64})=(?P<ref>[A-Za-z0-9._/-]{1,200})")
 
 
@@ -29,15 +29,23 @@ class BuildFailed(RuntimeError):
 
 
 def refs(environ: dict[str, str] | None = None) -> dict[str, str]:
-    """The ref of each repository: refs.toml, then `BIGSCREEN_CROSS_REFS` ("name=ref ...")."""
-    with REFS_FILE.open("rb") as handle:
-        chosen = dict(tomllib.load(handle)["refs"])
+    """The ref of each repository this folder builds: its release tag in versions.toml, then
+    `BIGSCREEN_CROSS_REFS` ("name=ref ..."). A name of versions.toml that is not built here (the
+    Home Assistant integration) is accepted in the override and ignored."""
+    with VERSIONS_FILE.open("rb") as handle:
+        tested = tomllib.load(handle)["repositories"]
+    chosen = {name: f"v{table['version']}" for name, table in tested.items() if _builds(name)}
     for word in (environ if environ is not None else os.environ).get("BIGSCREEN_CROSS_REFS", "").split():
         match = OVERRIDE.fullmatch(word)
-        if match is None or match["name"] not in chosen or match["ref"].startswith("-"):
-            raise ValueError(f"BIGSCREEN_CROSS_REFS: {word!r} is not <repository>=<ref> of refs.toml")
-        chosen[match["name"]] = match["ref"]
+        if match is None or match["name"] not in tested or match["ref"].startswith("-"):
+            raise ValueError(f"BIGSCREEN_CROSS_REFS: {word!r} is not <repository>=<ref> of versions.toml")
+        if match["name"] in chosen:
+            chosen[match["name"]] = match["ref"]
     return chosen
+
+
+def _builds(name: str) -> bool:
+    return hasattr(Builds, "_" + name.replace("-", "_"))
 
 
 def branch_builds(environ: dict[str, str] | None = None) -> bool:

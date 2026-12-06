@@ -1,0 +1,182 @@
+"""The tested set of releases, `versions.toml`: parse, validate, and rewrite one repository's pin."""
+
+from __future__ import annotations
+
+import re
+import tomllib
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from importlib import resources
+
+VERSION = re.compile(r"\d+\.\d+\.\d+")
+SHA256 = re.compile(r"[0-9a-f]{64}")
+ASSET = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
+ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
+PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
+REPOSITORY_KEYS = {"version", "entry", "args", "env"}
+ENTRY_KEYS = {"asset", "sha256"}
+
+
+def newer(one: str, other: str | None) -> bool:
+    """Whether release `one` is newer than `other` ("1.2.3" or "v1.2.3"; None: nothing installed)."""
+    if other is None:
+        return True
+    return _key(one) > _key(other)
+
+
+def _key(version: str) -> tuple[int, ...]:
+    """1.2.3 of "v1.2.3" or "1.2.3"; a checkout's "0.0.0.dev0" counts as 0.0.0."""
+    match = re.match(r"v?(\d+)\.(\d+)\.(\d+)", version)
+    return tuple(int(part) for part in match.groups()) if match else (0, 0, 0)
+
+
+class VersionsError(ValueError):
+    """`versions.toml` is not valid; the message lists every problem."""
+
+
+@dataclass(frozen=True)
+class Entry:
+    """The release asset that installs a repository, with its expected SHA-256."""
+
+    asset: str
+    sha256: str
+
+
+@dataclass(frozen=True)
+class Repository:
+    name: str
+    version: str
+    entry: Entry | None = None
+    args: tuple[str, ...] = ()
+    env: Mapping[str, str] = field(default_factory=dict)
+
+    @property
+    def tag(self) -> str:
+        return f"v{self.version}"
+
+    def command(self) -> tuple[list[str], dict[str, str]]:
+        """The entry script's arguments and extra environment, with `{version}` filled in."""
+        fill = {"version": self.version}
+        return [a.format_map(fill) for a in self.args], {k: v.format_map(fill) for k, v in self.env.items()}
+
+
+@dataclass(frozen=True)
+class VersionSet:
+    organization: str
+    repositories: Mapping[str, Repository]
+
+    def installable(self) -> list[Repository]:
+        """The repositories the suite installs on the television, in the order of the file."""
+        return [r for r in self.repositories.values() if r.entry is not None]
+
+
+def _problems_of_strings(where: str, value: object, problems: list[str]) -> None:
+    for text in value if isinstance(value, list) else [value]:
+        for name in PLACEHOLDER.findall(text):
+            if name != "version":
+                problems.append(f"{where}: unknown placeholder {{{name}}}")
+
+
+def _repository(name: str, table: object, problems: list[str]) -> Repository | None:
+    if not isinstance(table, dict):
+        problems.append(f"{name}: not a table")
+        return None
+    for key in sorted(set(table) - REPOSITORY_KEYS):
+        problems.append(f"{name}: unknown key {key!r}")
+    version = table.get("version")
+    if not isinstance(version, str) or not VERSION.fullmatch(version):
+        problems.append(f"{name}: version must look like 1.2.3")
+        version = "0.0.0"
+    entry = None
+    if "entry" in table:
+        raw = table["entry"]
+        if not isinstance(raw, dict) or set(raw) != ENTRY_KEYS:
+            problems.append(f"{name}: entry needs exactly asset and sha256")
+        elif not isinstance(raw["asset"], str) or not ASSET.fullmatch(raw["asset"]):
+            problems.append(f"{name}: entry.asset is not a file name")
+        elif not isinstance(raw["sha256"], str) or not SHA256.fullmatch(raw["sha256"]):
+            problems.append(f"{name}: entry.sha256 must be 64 lower-case hex digits")
+        else:
+            entry = Entry(raw["asset"], raw["sha256"])
+    args = table.get("args", [])
+    if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
+        problems.append(f"{name}: args must be a list of strings")
+        args = []
+    _problems_of_strings(f"{name}.args", args, problems)
+    env = table.get("env", {})
+    if not isinstance(env, dict) or not all(
+        isinstance(v, str) and ENV_NAME.fullmatch(k) for k, v in env.items()
+    ):
+        problems.append(f"{name}: env must map NAME to a string")
+        env = {}
+    for key, value in env.items():
+        _problems_of_strings(f"{name}.env.{key}", value, problems)
+    if ("args" in table or "env" in table) and "entry" not in table:
+        problems.append(f"{name}: args and env need an entry")
+    return Repository(name, version, entry, tuple(args), dict(env))
+
+
+def load(text: str) -> VersionSet:
+    """Parse `versions.toml`; raises VersionsError naming every problem, not only the first."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise VersionsError(f"versions.toml: {error}") from None
+    problems: list[str] = []
+    if data.get("schema") != 1:
+        problems.append("schema must be 1")
+    organization = data.get("organization")
+    if not isinstance(organization, str) or not ASSET.fullmatch(organization):
+        problems.append("organization is missing")
+    tables = data.get("repositories")
+    repositories: dict[str, Repository] = {}
+    if not isinstance(tables, dict) or not tables:
+        problems.append("no [repositories.<name>] tables")
+    else:
+        for name, table in tables.items():
+            if not ASSET.fullmatch(name):
+                problems.append(f"{name!r} is not a repository name")
+                continue
+            repository = _repository(name, table, problems)
+            if repository is not None:
+                repositories[name] = repository
+    if problems:
+        raise VersionsError("versions.toml: " + "; ".join(problems))
+    return VersionSet(str(organization), repositories)
+
+
+def packaged(files=None) -> VersionSet:
+    """The set inside this package (copied in when the release is built)."""
+    root = files if files is not None else resources.files(__package__)
+    return load((root / "data" / "versions.toml").read_text(encoding="utf-8"))
+
+
+def rewrite(text: str, name: str, version: str, sha256: str | None) -> str:
+    """`text` with the `version` (and the entry's `sha256`) of one repository replaced.
+
+    Line-based, so comments and layout stay. Raises VersionsError when the table is missing or the
+    result does not load.
+    """
+    if not VERSION.fullmatch(version) or (sha256 is not None and not SHA256.fullmatch(sha256)):
+        raise VersionsError(f"{name}: not a version and checksum: {version} {sha256}")
+    lines = text.splitlines(keepends=True)
+    header = f"[repositories.{name}]"
+    inside = found = False
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("["):
+            inside = stripped == header
+            found = found or inside
+        elif inside and stripped.startswith("version"):
+            lines[index] = re.sub(r'"[^"]*"', f'"{version}"', line, count=1)
+        elif inside and sha256 is not None and stripped.startswith("entry"):
+            lines[index] = re.sub(r'sha256 = "[^"]*"', f'sha256 = "{sha256}"', line, count=1)
+    if not found:
+        raise VersionsError(f"versions.toml has no {header}")
+    result = "".join(lines)
+    changed = load(result).repositories[name]
+    if changed.version != version or (
+        sha256 is not None and (changed.entry is None or changed.entry.sha256 != sha256)
+    ):
+        raise VersionsError(f"{header} could not be rewritten")
+    return result

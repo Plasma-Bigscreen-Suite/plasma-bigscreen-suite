@@ -1,8 +1,8 @@
 # Plasma Bigscreen Suite: notes for contributors
 
 The umbrella repository: the shared contracts (`docs/contracts.md`), the contract-test kit and the
-reference fake components (`src/bigscreen_contract`), and later the pinned compatible set, the
-installer and the cross-repository tests. It holds no application source code.
+reference fake components (`src/bigscreen_contract`), the tested set (`versions.toml`), the
+installer (`src/bigscreen_suite`, `get.sh`) and the cross-repository tests (`tests/cross`). It holds no application source code.
 
 ## Rules
 
@@ -44,11 +44,16 @@ src/bigscreen_contract/
   plugin.py      the pytest plugin; suite/test_contract.py is the one parametrized test
   cli.py         bigscreen-contract check | list | fake
   fakes/         the reference components (pure models + a dbus-next adapter) and their peers
-src/bigscreen_suite/   installer and maintainer tools (stage 2)
+src/bigscreen_suite/   the installer: get.sh runs it as bigscreen-suite-<version>.pyz (standard library only)
+  versions.py    versions.toml: the tested set
+  fetch.py       HTTPS downloads (certificates checked, https only), SHA256SUMS
+  components.py  where each component lives and keeps its own update record and setting
+  install.py  status.py  doctor.py  manage.py (update, uninstall)  selfupdate.py (the suite's timer)
+packaging/     build_release.py (the release files), versions.py (CI: compare and move the tested set)
 tests/unit       pure logic: spec, models, registry; no bus, no process
 tests/component  private bus, launcher, adapters, every check against the fakes and the mutants
-tests/integration  the installed command line against fakes running as processes
-tests/fixtures   helper processes and the mutants (one deliberate fault each)
+tests/integration  the installed command line against fakes running as processes; the piped get.sh
+tests/fixtures   helper processes, the mutants, fake releases over HTTPS, stub systemctl and busctl
 ```
 
 ## Commands

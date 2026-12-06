@@ -1,0 +1,182 @@
+"""`install` and `status` against fake releases over HTTPS, with a stub systemctl."""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from bigscreen_suite import install, state, status
+from bigscreen_suite.components import BY_KEY, UsageError
+from tests.component.suite_support import television
+from tests.fixtures.releases import ENTRY
+
+
+def test_install_runs_each_components_own_checked_installer(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    assert install.install(tv.ctx, None, True, None) == 0
+    runs = tv.installs()
+    assert runs == [
+        "bigscreen-bridge 1.0.0 args=--version 1.0.0 pin=",
+        "plasma-glance 1.0.0 args= pin=v1.0.0",
+        "plasma-ambient 1.0.0 args= pin=v1.0.0",
+        "plasma-assist 1.0.0 args= pin=v1.0.0",
+    ]
+    # Each component's own timer, and the suite's, are on.
+    enabled = json.loads((Path(tv.env["STUB_SYSTEMD"]) / "state.json").read_text())["enabled"]
+    for repo in ENTRY:
+        assert f"{repo}-update.timer" in enabled
+    assert "bigscreen-suite-update.timer" in enabled
+    service = (tv.ctx.paths.units / "bigscreen-suite-update.service").read_text()
+    assert f"ExecStart=/usr/bin/env python3 {tv.ctx.paths.program} maintain" in service
+    # It said what it would do first, and what to do next at the end.
+    assert tv.lines[0].startswith("Plasma Bigscreen Suite ")
+    assert "Automatic updates: on" in tv.text
+    assert "open Glance Settings, Ambient Settings, Assist Settings" in tv.text
+    assert "plasma-assist setup" in tv.text
+    assert "is not on PATH" in tv.text
+    record = state.read(tv.ctx.paths.state / "install.json")
+    assert record["auto_update"] is True
+    assert set(record["results"].values()) == {"installed"}
+
+
+def test_no_auto_update_turns_every_timer_off(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    assert install.install(tv.ctx, "glance", False, None) == 0
+    assert tv.installs() == ["plasma-glance 1.0.0 args=--no-auto-update pin=v1.0.0"]
+    assert "disable --now bigscreen-suite-update.timer" in " ".join(tv.calls())
+    assert "Automatic updates: off" in tv.text
+    enabled = json.loads((Path(tv.env["STUB_SYSTEMD"]) / "state.json").read_text())["enabled"]
+    assert enabled == ["plasma-glance.service"]
+
+
+def test_a_second_run_leaves_installed_components_alone(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    assert install.install(tv.ctx, "bridge,glance", True, None) == 0
+    tv.lines.clear()
+    tv.env["PATH"] = f"{tv.ctx.paths.bin}:{tv.env['PATH']}"
+    tv.ctx.system.environ["PATH"] = tv.env["PATH"]
+    assert install.install(tv.ctx, "bridge,glance,glance", True, None) == 0
+    assert len(tv.installs()) == 2
+    assert "plasma-glance 1.0.0 is already installed; left as it is" in tv.text
+    assert "is not on PATH" not in tv.text
+
+
+def test_a_newer_tested_release_is_installed_over_an_older_one(tmp_path, release_server):
+    tv = television(tmp_path, release_server, "1.0.0")
+    assert install.install(tv.ctx, "ambient", True, None) == 0
+    newer = television(tmp_path, release_server, "1.1.0")
+    assert install.install(newer.ctx, "ambient", True, None) == 0
+    assert BY_KEY["ambient"].installed(newer.ctx.paths) == "1.1.0"
+
+
+def test_one_failure_does_not_stop_the_others(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    tv.ctx.system.environ["FAKE_FAIL"] = "plasma-ambient"
+    assert install.install(tv.ctx, None, True, None) == 1
+    assert "plasma-ambient: its installer failed (exit status 4)" in tv.text
+    assert "plasma-ambient: failed" in tv.text
+    assert BY_KEY["assist"].installed(tv.ctx.paths) == "1.0.0"
+    assert "Ambient Settings" not in tv.text
+
+
+def test_a_tampered_installer_is_never_run(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    files = release_server.releases["plasma-glance"]["v1.0.0"]
+    files["get.sh"] = b'#!/bin/sh\necho owned >> "$STUB_SYSTEMD/installs.log"\n'
+    # SHA256SUMS still lists the old hash: the download does not match it.
+    assert install.install(tv.ctx, "glance", True, None) == 1
+    assert tv.installs() == []
+    assert "plasma-glance: refused, nothing was run" in tv.text
+
+
+def test_an_installer_that_matches_sums_but_not_the_tested_hash_is_refused(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    release_server.publish("plasma-glance", "v1.0.0", {"get.sh": b"#!/bin/sh\nexit 0\n"})
+    assert install.install(tv.ctx, "glance", True, None) == 1
+    assert "does not match its checksum" in tv.text
+
+
+def test_a_missing_release_is_reported(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    del release_server.releases["plasma-assist"]["v1.0.0"]
+    assert install.install(tv.ctx, "assist", True, None) == 1
+    assert "plasma-assist: cannot download" in tv.text
+
+
+def test_the_suite_timer_that_cannot_be_enabled_is_reported(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"] = "enable"
+    assert install.install(tv.ctx, "glance", True, None) == 1
+    assert "bigscreen-suite-update.timer could not be enabled" in tv.text
+
+
+@pytest.mark.parametrize(
+    ("only", "message"),
+    [("remote", "does not install bigscreen-remote"), ("tv", "unknown component 'tv'")],
+)
+def test_unknown_or_unsupported_components_are_refused(tmp_path, release_server, only, message):
+    tv = television(tmp_path, release_server)
+    with pytest.raises(UsageError, match=message):
+        install.install(tv.ctx, only, True, None)
+
+
+def test_status_reads_each_components_own_records(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, None, True, None)
+    paths = tv.ctx.paths
+    state.write(
+        BY_KEY["glance"].data(paths) / "update-state.json",
+        {"checked": "2026-12-06T04:41:00Z", "result": "up to date", "staged": "", "reason": ""},
+    )
+    state.write(
+        BY_KEY["ambient"].data(paths) / "update-state.json",
+        {"checked": "2026-12-06T04:51:00Z", "result": "staged", "staged": "v1.1.0", "reason": "busy"},
+    )
+    state.write(
+        BY_KEY["assist"].data(paths) / "state/update.json",
+        {
+            "checked": "t",
+            "result": "staged",
+            "message": "waits",
+            "staged": {"version": "1.1.0", "reason": "busy"},
+        },
+    )
+    state.write(BY_KEY["bridge"].data(paths) / "update-state.json", {"failed": "1.0.1"})
+    state.write(paths.state / "update.json", {"checked": "t2", "result": "up to date (1.0.0)"})
+    tv.lines.clear()
+    assert status.status(tv.ctx, False) == 0
+    assert "plasma-glance 1.0.0 (tested 1.0.0): service active, updates on" in tv.text
+    assert "last update 2026-12-06T04:41:00Z: up to date" in tv.text
+    assert "staged: v1.1.0 (busy)" in tv.text
+    assert "staged: 1.1.0 (busy)" in tv.text
+    assert "last update (time not recorded): release 1.0.1 failed and is skipped" in tv.text
+    assert "last run t2: up to date (1.0.0)" in tv.text
+    assert "ha-bigscreen-bridge: installed in Home Assistant through HACS (tested release 0.7.0)" in tv.text
+
+    tv.lines.clear()
+    status.status(tv.ctx, True)
+    report = json.loads(tv.text)
+    assert report["suite"]["updates"] == "on"
+    rows = {row["component"]: row for row in report["components"]}
+    assert rows["plasma-assist"]["result"] == "staged waits"
+
+
+def test_status_of_a_television_without_the_suite(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    state.write(BY_KEY["glance"].data(tv.ctx.paths) / "update-state.json", {})
+    (BY_KEY["glance"].data(tv.ctx.paths) / "releases/1.0.0").mkdir(parents=True)
+    (BY_KEY["glance"].data(tv.ctx.paths) / "current").symlink_to("releases/1.0.0")
+    assert status.status(tv.ctx, False) == 0
+    assert "updates missing (bigscreen-suite-update.timer)" in tv.lines[0]
+    assert "plasma-glance 1.0.0 (tested 1.0.0): service inactive, updates missing" in tv.text
+    assert "plasma-assist: not installed (tested release 1.0.0)" in tv.text
+    assert "last update" not in tv.text
+
+
+def test_status_when_systemctl_cannot_be_asked(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, "glance", True, None)
+    tv.ctx.system.environ["PATH"] = str(tmp_path / "nothing")
+    tv.lines.clear()
+    status.status(tv.ctx, False)
+    assert "plasma-glance 1.0.0 (tested 1.0.0): service unknown, updates unknown" in tv.text

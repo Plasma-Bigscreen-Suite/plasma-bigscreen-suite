@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""A stand-in for `systemctl --user`: unit files are the files in the private HOME's unit folder,
+enabled units and active states are kept in $STUB_SYSTEMD/state.json, every call is logged.
+STUB_SYSTEMCTL_FAIL="enable start" makes those verbs fail."""
+
+import json
+import os
+import sys
+from pathlib import Path
+
+stub = Path(os.environ["STUB_SYSTEMD"])
+stub.mkdir(parents=True, exist_ok=True)
+args = sys.argv[1:]
+with (stub / "calls.log").open("a") as log:
+    log.write(" ".join(args) + "\n")
+if not args or args[0] != "--user":
+    sys.exit("the stub only knows systemctl --user")
+args = args[1:]
+config = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.environ["HOME"], ".config")
+units = Path(config) / "systemd/user"
+path = stub / "state.json"
+state = json.loads(path.read_text()) if path.exists() else {"enabled": [], "active": {}}
+verb, rest = args[0], [a for a in args[1:] if not a.startswith("-")]
+if verb in os.environ.get("STUB_SYSTEMCTL_FAIL", "").split():
+    sys.exit(1)
+if verb == "show":
+    name = rest[0]
+    loaded = (units / name).exists()
+    print(f"LoadState={'loaded' if loaded else 'not-found'}")
+    print(f"ActiveState={state['active'].get(name, 'inactive')}")
+    print(f"UnitFileState={('enabled' if name in state['enabled'] else 'disabled') if loaded else ''}")
+elif verb == "enable":
+    for name in rest:
+        if not (units / name).exists():
+            sys.exit(f"Unit file {name} does not exist.")
+        state["enabled"] = sorted({*state["enabled"], name})
+        if "--now" in args:
+            state["active"][name] = "active"
+elif verb == "disable":
+    state["enabled"] = [n for n in state["enabled"] if n not in rest]
+    if "--now" in args:
+        for name in rest:
+            state["active"][name] = "inactive"
+elif verb in ("start", "restart"):
+    for name in rest:
+        if not (units / name).exists():
+            sys.exit(f"Unit {name} not found.")
+        state["active"][name] = "active"
+elif verb == "stop":
+    for name in rest:
+        state["active"][name] = "inactive"
+elif verb != "daemon-reload":
+    sys.exit(f"the stub does not know {verb}")
+path.write_text(json.dumps(state))

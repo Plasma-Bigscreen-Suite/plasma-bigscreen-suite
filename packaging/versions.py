@@ -49,8 +49,9 @@ def write(fetcher: fetch.Fetcher, text: str, words: list[str]) -> str:
         if repository.entry is not None:
             with tempfile.TemporaryDirectory() as folder:
                 asset = repository.entry.asset
+                tag = f"v{match['version']}"
                 files = fetcher.verified(
-                    releases(tested.organization, repository.name), f"v{match['version']}", [asset], Path(folder)
+                    releases(tested.organization, repository.name), tag, [asset], Path(folder)
                 )
                 digest = fetch.sha256(files[asset])
         text = versions.rewrite(text, repository.name, match["version"], digest)

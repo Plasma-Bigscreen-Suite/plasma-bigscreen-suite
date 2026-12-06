@@ -1,0 +1,43 @@
+# The tested set: one release of each repository, the releases the cross-repository tests
+# (tests/cross) last passed against together. A fresh install by `get.sh` starts from these
+# releases; from then on every component follows its own latest release through its own updater
+# (docs/updates.md). The cross tests build exactly these tags.
+#
+# Changed only by the `versions` workflow (.github/workflows/versions.yml): when every repository
+# has a newer release, it runs the cross tests against the new set and, when they pass, opens a
+# pull request that rewrites this file with `python packaging/versions.py write`.
+#
+# Per repository: `version` (the release is tag v<version>); for what the suite installs, `entry`
+# (the release asset that installs it and that file's SHA-256, which must also be listed in the
+# release's SHA256SUMS), and the `args` and `env` to run it with ("{version}" is replaced).
+schema = 1
+organization = "Plasma-Bigscreen-Suite"
+
+[repositories.bigscreen-bridge]
+version = "0.4.1"
+entry = { asset = "install.sh", sha256 = "bcd5e6349789ca7275f83a74f2b965b42625c3c6a485cd72ffff3fb573aa8045" }
+args = ["--version", "{version}"]
+
+[repositories.plasma-glance]
+version = "0.3.0"
+entry = { asset = "get.sh", sha256 = "773c2e4e8ef2b215afdb903e11dcf22d463b744b6ec17ed33cb842488eedcc2b" }
+env = { PLASMA_GLANCE_VERSION = "v{version}" }
+
+[repositories.plasma-ambient]
+version = "0.2.0"
+entry = { asset = "get.sh", sha256 = "5d961d1c7a2b5ed011385f7dad23be1fa3bb4d3c4b3b770247d41613e03c385e" }
+env = { PLASMA_AMBIENT_VERSION = "v{version}" }
+
+[repositories.plasma-assist]
+version = "0.3.0"
+entry = { asset = "get.sh", sha256 = "09409c7ce2a60253c4a7fc7b7d72b263e3d5a6c8e573f63434ff492d7135490b" }
+env = { PLASMA_ASSIST_VERSION = "v{version}" }
+
+# Not installed by the suite: its releases have no SHA256SUMS and no installer asset to verify,
+# and it needs a CEC adapter and the `input` group. Install it with its own README.
+[repositories.bigscreen-remote]
+version = "0.5.0"
+
+# Installed in Home Assistant through HACS, never on the television.
+[repositories.ha-bigscreen-bridge]
+version = "0.7.0"

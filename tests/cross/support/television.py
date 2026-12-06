@@ -120,6 +120,13 @@ class Television:
             await self.start_bridge()
         for name in components:
             await self.start_component(name)
+        if self.ha is not None:
+            # Home Assistant acts only on components its snapshot lists, as the integration does.
+            await self.ha.until(
+                lambda: set(components) <= snapshot_components(self.ha.snapshot),
+                30,
+                f"{', '.join(components)} in the bridge's snapshot",
+            )
         return self
 
     async def _launch(self, key: str, argv: list[str], env: dict[str, str], bus_name: str) -> Launcher:

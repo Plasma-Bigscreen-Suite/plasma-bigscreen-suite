@@ -211,3 +211,18 @@ async def test_lock_refuses(television):
     assert await refused(ha, "glance_show", content=camera) == "locked"
     assert await refused(ha, "ambient_start") == "locked"
     assert await refused(ha, "assist_activate", source="home_assistant") == "locked"
+
+
+async def test_absent_component_is_unsupported(television):
+    """The entities of section 7 are the integration's; here only the snapshot is checked
+    (simulated for the entities)."""
+    tv = await television.start(components=("glance", "assist"))
+    ha = tv.ha
+    assert await refused(ha, "ambient_start") == "unsupported"
+    assert "ambient" not in ha.snapshot["components"]
+    await tv.start_component("ambient")
+    await ha.until(
+        lambda: {"component": "ambient"} in ha.named("component_available"), 15, "component_available"
+    )
+    assert "ambient" in ha.snapshot["components"]
+    assert await ha.command("ambient_stop") == {}

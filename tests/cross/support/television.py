@@ -21,6 +21,7 @@ import secrets
 import shutil
 import signal
 import socket
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -87,7 +88,7 @@ class Television:
             self.session.address,
             self.root / "television",
             {
-                "PATH": str(BIN),
+                "PATH": f"{BIN}{os.pathsep}{self.python_folder()}",
                 "DBUS_SYSTEM_BUS_ADDRESS": self.system.address,
                 "CROSS_STUB_LOG": str(self.root / "stubs.log"),
                 **(extra or {}),
@@ -100,6 +101,15 @@ class Television:
             assert Path(env[variable]).resolve().is_relative_to(self.root.resolve()), variable
         assert "WAYLAND_DISPLAY" not in env and "DISPLAY" not in env and home.is_dir()
         return env
+
+    def python_folder(self) -> Path:
+        """A folder with only `python3` in it, for the stub tools that are Python scripts
+        (`#!/usr/bin/env python3`), so PATH reaches no other program of the machine."""
+        folder = self.root / "python"
+        if not folder.is_dir():
+            folder.mkdir()
+            (folder / "python3").symlink_to(sys.executable)
+        return folder
 
     async def connect(self) -> MessageBus:
         bus = await self.session.connect()

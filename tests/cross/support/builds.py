@@ -132,3 +132,20 @@ class Builds:
         # The remote's action runner and state cache only: no evdev, no uinput, no CEC.
         venv = self._venv("bigscreen-remote", fresh, "--no-deps", str(built.source), "dbus-next==0.2.3")
         built.paths["python"] = venv / "bin" / "python"
+
+
+def main(argv: list[str]) -> int:
+    """`python3 tests/cross/support/builds.py checkout NAME...`: only the checkouts, for CI, which
+    installs each component's build dependencies with the component's own ci/setup.sh first."""
+    if len(argv) < 2 or argv[0] != "checkout":
+        print("usage: builds.py checkout NAME...", file=sys.stderr)
+        return 2
+    builds = Builds()
+    for name in argv[1:]:
+        source, commit = builds.checkout(name)
+        print(f"{name} {builds.refs[name]} {commit} {source}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

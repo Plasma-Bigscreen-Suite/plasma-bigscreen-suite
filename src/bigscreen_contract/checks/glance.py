@@ -233,6 +233,10 @@ async def dismiss(target: Target) -> None:
     expect((await target.state())["queued"] == 0, "dismiss all must empty the queue")
 
 
+def _calls(bridge: Any) -> str:
+    return ", ".join(f"{c.member}{tuple(c.arguments)}" for c in bridge.calls) or "none"
+
+
 async def _interruption_held(target: Target) -> bool:
     return (await target.state())["interruption"] is True
 
@@ -246,6 +250,7 @@ async def interruption(target: Target) -> None:
         return await target.prop("State")
 
     bridge.on_begin = bridge.on_end = observe
+    before = set(bridge.interruptions)
     request = note_content("media", presentation="fullscreen", pause_media=True)
     expect_ok(await target.call("show", **request), "show fullscreen with pause_media")
     await target.wait_state("fullscreen")
@@ -257,21 +262,27 @@ async def interruption(target: Target) -> None:
         lambda: _interruption_held(target), SIGNAL_WINDOW, "get_state.interruption must be true while held"
     )
     target.note(f"State seen during Begin: {begins[0].observed}")
-    held = list(bridge.interruptions)
+    began = [i.id for i in bridge.interruptions.values() if i.id not in before and i.kind == "begin"]
+    expect(len(began) == 1, "Begin's interruption must be held while the overlay is shown")
     expect_ok(await target.call("dismiss"), "dismiss")
-    await target.wait_for(
-        lambda: [c for c in bridge.calls if c.member == "End"], SIGNAL_WINDOW, "no End after the dismiss"
+    # An End of an older interruption may come first; wait for the one Begin returned.
+    ends = await target.wait_for(
+        lambda: [c for c in bridge.calls if c.member == "End" and c.arguments[0] == began[0]],
+        SIGNAL_WINDOW,
+        f"no End after the dismiss for {began[0]}, the id Begin returned (calls: {_calls(bridge)})",
     )
-    end = next(c for c in bridge.calls if c.member == "End")
-    expect(end.arguments[0] in held, "End must name the id Begin returned")
-    expect(end.observed not in FOCUSED, f"End must come after focus is given back (State was {end.observed})")
+    expect(
+        ends[0].observed not in FOCUSED,
+        f"End must come after focus is given back (State was {ends[0].observed})",
+    )
     bridge.calls.clear()
     await show(target, "passive")
     await target.wait_state("passive")
     started = time.monotonic()
     while time.monotonic() - started < QUIET_WINDOW / 3:
         await target.state()
-    expect(not bridge.calls, "a passive overlay must not call Begin or Guard")
+    interrupting = [c for c in bridge.calls if c.member in ("Begin", "Guard")]
+    expect(not interrupting, f"a passive overlay must not call Begin or Guard (calls: {_calls(bridge)})")
 
 
 @check("g5.no-bridge", "5", components=["glance"], needs=["bridge"])

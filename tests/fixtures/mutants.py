@@ -246,6 +246,34 @@ class NoEnd(GlanceModel):
         self.pending_ends.clear()
 
 
+class EndsWrongId(GlanceModel):
+    async def settle(self):
+        self.pending_ends[:] = ["fake-other" for _ in self.pending_ends]
+        await super().settle()
+
+
+class EndsAtOnce(GlanceModel):
+    async def _interrupt(self, overlay, presentation):
+        await super()._interrupt(overlay, presentation)
+        if overlay.interruption and self.interruptions is not None:
+            await self.interruptions.end(overlay.interruption)
+
+
+class OtherEndsAround(GlanceModel):
+    """Ends an older interruption before its own and again later: allowed."""
+
+    async def settle(self):
+        if self.pending_ends and self.interruptions is not None:
+            await self.interruptions.end("fake-older")
+        await super().settle()
+
+    async def _show(self, arguments):
+        result = await super()._show(arguments)
+        if self.interruptions is not None:
+            await self.interruptions.end("fake-older")
+        return result
+
+
 class GuardForPassive(GlanceModel):
     async def _arrive(self, overlay):
         result = await super()._arrive(overlay)
@@ -400,6 +428,8 @@ MUTANTS = {
     "LowPriorityPreempts": (LowPriorityPreempts, None, "g2.queue", "the next shown must be q1"),
     "NoBegin": (NoBegin, None, "g5.interruption", "exactly one Begin"),
     "NoEnd": (NoEnd, None, "g5.interruption", "no End after the dismiss"),
+    "EndsWrongId": (EndsWrongId, None, "g5.interruption", "End('fake-other',)"),
+    "EndsAtOnce": (EndsAtOnce, None, "g5.interruption", "must be held while the overlay is shown"),
     "NeverReportsInterruption": (
         NeverReportsInterruption,
         None,
@@ -429,6 +459,7 @@ PASSING = {
     "NoMicrophone": (NoMicrophone, "s4.activate-cancel", "activate: unavailable"),
     "NoMicrophoneLocked": (NoMicrophone, "s9.lock", ""),
     "NoMicrophoneState": (NoMicrophone, "c1.state-property", None),
+    "OtherEndsAround": (OtherEndsAround, "g5.interruption", "State seen during Begin"),
     "LateInterruption": (LateInterruption, "g5.interruption", "State seen during Begin"),
     "SlowCancel": (SlowCancel, "s4.activate-cancel", "activate: ok"),
 }

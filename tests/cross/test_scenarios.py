@@ -241,3 +241,20 @@ async def test_home_assistant_reconnects(television):
     assert again.snapshot["components"]["glance"]["active"]["overlay_id"] == overlay_id
     await again.command("glance_dismiss", overlay_id=overlay_id)
     await glance.wait_state("idle", timeout=5)
+
+
+async def test_camera_source_fallback(television):
+    tv = await television.start(components=("glance",))
+    ha = tv.ha
+    glance = await tv.target("glance")
+    tv.camera.fail("close")
+    await ha.command(
+        "glance_show", content={"type": "camera", "entity": DOOR, "sources": ha.sources(DOOR)}, duration=0
+    )
+    await glance.wait_state("passive", timeout=5)
+    await ha.until(
+        lambda: any("camera_proxy/" in seen.path for seen in tv.camera.requests), 20, "a snapshot request"
+    )
+    tv.camera.fail(None)
+    count = len(tv.camera.requests)
+    await ha.until(lambda: len(tv.camera.requests) > count, 20, "requests after the stream works again")

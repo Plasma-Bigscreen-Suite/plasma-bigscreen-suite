@@ -1,0 +1,5 @@
+#!/bin/sh
+# pactl: no application is playing sound.
+printf '%s\n' "${0##*/} $*" >>"${CROSS_STUB_LOG:-/dev/null}"
+case " $* " in *" sink-inputs "*) echo "[]" ;; esac
+exit 0

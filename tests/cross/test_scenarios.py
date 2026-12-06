@@ -140,3 +140,33 @@ async def test_self_pausing_player_is_resumed(television):
     await asyncio.sleep(1)
     await ha.command("glance_dismiss", overlay_id=overlay_id)
     await glance.wait_for(lambda: player.status == "Playing", 5, f"not resumed: {player.calls}")
+
+
+async def test_direct_fullscreen_camera(television):
+    tv = await television.start(components=("glance",))
+    ha = tv.ha
+    glance = await tv.target("glance")
+    await ha.command("glance_open", experience="camera", params={"entity": DOOR, "sources": ha.sources(DOOR)})
+    await glance.wait_state("fullscreen", timeout=5)
+    state = await glance.state()
+    assert state["experience"] == "camera"
+    await ha.until(lambda: any(seen.signed for seen in tv.camera.requests), 15, "a request at the camera")
+    assert all(seen.signed for seen in tv.camera.requests)
+    assert "http" not in json.dumps(state)
+
+
+async def test_tv_controls(television):
+    tv = await television.start(components=("glance",))
+    ha = tv.ha
+    glance = await tv.target("glance")
+    await ha.command("glance_open", experience="tv-controls")
+    await glance.wait_state("fullscreen", timeout=5)
+    assert (await glance.state())["experience"] == "tv-controls"
+    assert await ha.until(lambda: ha.named("experience_opened"), 10, "experience_opened") == [
+        {"experience": "tv-controls"}
+    ]
+    await ha.command("glance_minimize")
+    await glance.wait_state("idle", timeout=5)
+    assert await ha.until(lambda: ha.named("experience_closed"), 10, "experience_closed") == [
+        {"experience": "tv-controls"}
+    ]

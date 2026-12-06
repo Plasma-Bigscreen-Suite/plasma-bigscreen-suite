@@ -2,7 +2,7 @@
 Description=Plasma Bigscreen Suite: update the suite's command and check the components' update timers
 
 [Timer]
-OnCalendar=*-*-* 04:50:00
+OnCalendar=*-*-* 05:20:00
 RandomizedDelaySec=30min
 # A night missed while the television was off or asleep runs at the next start or wake-up.
 Persistent=true

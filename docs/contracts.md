@@ -291,7 +291,8 @@ and shows that the camera is unavailable.
 Local commands for programs on the television (Glance's TV controls): interface
 `org.bigscreen.Bridge.Control` on the bridge's object, method `Execute(s) -> s` with the section 1
 envelope. It accepts only `get_state`, `focus`, `play`, `pause`, `stop`, `seek`, `set_volume`,
-`mute` and `unmute`, with the arguments and validation of the same WebSocket commands. The
+`mute`, `unmute`, `update_check` and `update_install` (section 11), with the arguments and
+validation of the same WebSocket commands. The
 session bus is trusted as the logged-in user, as for the bridge's existing Status interface.
 
 ## 7. Home Assistant integration additions
@@ -321,6 +322,10 @@ start, stop, next; Glance expand, minimize, dismiss; Assist activate; `binary_se
 active, Ambient active; `sensor` Assist state, active experience; `event` entity per component
 carrying the events of section 6. The same events are fired on the Home Assistant bus as
 `bigscreen_bridge_event`.
+
+An `update` entity for the bridge itself, created only when the snapshot has the key `update`
+(section 11): Install sends `update_install` with `even_if_playing: true`, Check for updates sends
+`update_check`.
 
 ## 8. Remote additions
 
@@ -415,3 +420,28 @@ without the network:
 Pictures that Ambient shows because the television is idle (`StartedBy` = `idle`) do not hold an
 Ambient update back; a session that was asked for does. With the update timer disabled none of
 these run; "Update now" in the settings window still works.
+
+### The bridge's own updates
+
+The bridge's updater (`bigscreen-bridge-update.service`, nightly by its timer) can also be started
+by hand. It is described in full in the bridge's `docs/protocol.md`, section Updates; the names
+other repositories rely on are:
+
+- Snapshot key `update` (additive, section 6): `installed`, `latest`, `available`, `release_url`,
+  `channel`, `auto`, `checked_at`, `check_error`, `running`, `phase` (`idle`, `starting`,
+  `checking`, `waiting`, `installing`), `target`, `last_result` (`outcome`: `updated`,
+  `rolled_back`, `failed`, `postponed`, `skipped`; `version`, `from`, `message`, `at`). `latest`,
+  `available` and `checked_at` are `null` until a check has answered. A bridge without the key does
+  not report updates; clients then offer nothing.
+- `update_check` → the `update` object after asking for the release list (answered from a cache
+  within a minute of the last check); `unavailable` when it cannot be reached.
+- `update_install` (`even_if_playing`: boolean, default false) → `{"started", "installed",
+  "version", "interrupts_playback"}`. It starts the unit through systemd and returns before the
+  bridge restarts. It never chooses a version: always the newest release on the configured
+  channel. Errors: `playing` (something plays and `even_if_playing` is not true), `up_to_date`,
+  `busy` (an update is already installing), `unavailable`, `invalid_request`.
+- Both are WebSocket commands and on `org.bigscreen.Bridge.Control` (section 6), not MQTT
+  (`unsupported`). Control answers only the closed codes of section 1: `playing` becomes `busy`
+  (its message names `even_if_playing`) and `up_to_date` becomes `not_found`.
+- On the television, `bigscreen-bridge update` starts the unit and follows it to the end;
+  `bigscreen-bridge update --check` only checks.

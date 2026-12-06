@@ -233,6 +233,10 @@ async def dismiss(target: Target) -> None:
     expect((await target.state())["queued"] == 0, "dismiss all must empty the queue")
 
 
+async def _interruption_held(target: Target) -> bool:
+    return (await target.state())["interruption"] is True
+
+
 @check("g5.interruption", "5", components=["glance"], needs=["bridge"])
 async def interruption(target: Target) -> None:
     """Fullscreen with pause_media calls Begin, End after focus is back; passive calls neither."""
@@ -248,7 +252,10 @@ async def interruption(target: Target) -> None:
     begins = [c for c in bridge.calls if c.member == "Begin"]
     expect(len(begins) == 1, f"exactly one Begin before the fullscreen overlay, got {len(begins)}")
     expect(begins[0].arguments[0] == "glance", "the owner of Begin must be glance")
-    expect((await target.state())["interruption"] is True, "get_state.interruption must be true while held")
+    # State and the Begin reply are not ordered by the contract: wait for interruption to follow.
+    await target.wait_for(
+        lambda: _interruption_held(target), SIGNAL_WINDOW, "get_state.interruption must be true while held"
+    )
     target.note(f"State seen during Begin: {begins[0].observed}")
     held = list(bridge.interruptions)
     expect_ok(await target.call("dismiss"), "dismiss")

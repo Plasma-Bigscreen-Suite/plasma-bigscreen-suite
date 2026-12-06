@@ -7,6 +7,7 @@ the less common paths of the checks.
 
 import asyncio
 import json
+import time
 
 from dbus_next.constants import PropertyAccess
 from dbus_next.service import dbus_property
@@ -219,6 +220,27 @@ class NoBegin(GlanceModel):
         return await super()._arrive(overlay)
 
 
+class NeverReportsInterruption(GlanceModel):
+    def extra_state(self):
+        return {**super().extra_state(), "interruption": False}
+
+
+class LateInterruption(GlanceModel):
+    """Reports the interruption a while after State changed, as when Begin's reply comes later."""
+
+    held_at = 0.0
+
+    async def _interrupt(self, overlay, presentation):
+        await super()._interrupt(overlay, presentation)
+        self.held_at = time.monotonic()
+
+    def extra_state(self):
+        state = super().extra_state()
+        if time.monotonic() - self.held_at < 0.3:
+            state["interruption"] = False
+        return state
+
+
 class NoEnd(GlanceModel):
     async def settle(self):
         self.pending_ends.clear()
@@ -378,6 +400,12 @@ MUTANTS = {
     "LowPriorityPreempts": (LowPriorityPreempts, None, "g2.queue", "the next shown must be q1"),
     "NoBegin": (NoBegin, None, "g5.interruption", "exactly one Begin"),
     "NoEnd": (NoEnd, None, "g5.interruption", "no End after the dismiss"),
+    "NeverReportsInterruption": (
+        NeverReportsInterruption,
+        None,
+        "g5.interruption",
+        "get_state.interruption must be true while held",
+    ),
     "GuardForPassive": (GuardForPassive, None, "g5.interruption", "must not call Begin or Guard"),
     "ShowsWhileLocked": (ShowsWhileLocked, None, "g9.lock", "did not become idle"),
     "LeaksUrlInState": (LeaksUrlInState, None, "g2.trusted-url", "carries the signed URL"),
@@ -401,5 +429,6 @@ PASSING = {
     "NoMicrophone": (NoMicrophone, "s4.activate-cancel", "activate: unavailable"),
     "NoMicrophoneLocked": (NoMicrophone, "s9.lock", ""),
     "NoMicrophoneState": (NoMicrophone, "c1.state-property", None),
+    "LateInterruption": (LateInterruption, "g5.interruption", "State seen during Begin"),
     "SlowCancel": (SlowCancel, "s4.activate-cancel", "activate: ok"),
 }

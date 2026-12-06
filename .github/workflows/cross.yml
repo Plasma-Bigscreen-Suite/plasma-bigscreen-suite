@@ -52,7 +52,7 @@ jobs:
           sh .cross/src/plasma-ambient/ci/setup.sh test
       - name: Python
         run: python3 -m venv /opt/cross-venv && /opt/cross-venv/bin/pip install --quiet -e ".[kit,cross,test]"
-      - uses: shreyasajj/ci/actions/test-level@latest
+      - uses: shreyasajj/ci/actions/test-level@feat/level-image-and-artifacts
         with:
           level: integration
           id: cross

@@ -128,6 +128,11 @@ docs/
   component's `State` is `idle`, checks `get_state` afterwards and switches back on failure.
   Failures retry with systemd's restart limits, then wait for the next day. `--no-auto-update`
   at install time leaves the timer off.
+  A release that had to wait is applied at the next session start, wake from suspend or idle
+  moment (contracts, section 11).
+- Settings windows: each component installs a launcher entry ("Glance Settings", "Ambient
+  Settings", "Assist Settings") for a window operated with the remote alone (contracts,
+  section 10).
 - Settings: JSON in `~/.config/<name>/`; secrets in a separate 0600 file. Every setting has a
   default, so a component runs with no configuration.
 - Interface: sizes scale from a 1080p reference; an overscan-safe margin (default 5%) on every

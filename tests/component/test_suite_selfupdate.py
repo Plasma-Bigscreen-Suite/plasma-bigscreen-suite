@@ -200,3 +200,13 @@ def test_maintain_updates_then_checks_and_waits_when_busy(tmp_path, release_serv
     with state.locked(tv.ctx.paths.state):
         assert selfupdate.maintain(tv.ctx) == selfupdate.BUSY
     assert "waiting: another bigscreen-suite command is running" in tv.text
+
+
+def test_install_never_replaces_a_newer_suite(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    installed_at(tv, "9.0.0")
+    source = tmp_path / "p.pyz"
+    source.write_bytes(program("0.0.0.dev0"))
+    assert install.install(tv.ctx, "glance", True, source) == 0
+    assert selfupdate.installed(tv.ctx) == "9.0.0"
+    assert "bigscreen-suite 9.0.0 is installed, newer than this 0.0.0.dev0; left as it is." in tv.text

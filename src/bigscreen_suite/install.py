@@ -110,7 +110,10 @@ def install(ctx: Context, only: str | None, auto_update: bool, program: Path | N
     chosen = select(only)
     plan(ctx, chosen, auto_update)
     with state.locked(ctx.paths.state):
-        if program is not None and not selfupdate.place(ctx, program, __version__):
+        have = selfupdate.installed(ctx)
+        if program is not None and have is not None and newer(have, __version__):
+            ctx.out(f"bigscreen-suite {have} is installed, newer than this {__version__}; left as it is.")
+        elif program is not None and not selfupdate.place(ctx, program, __version__):
             return 1
         results = {c.repo: install_component(ctx, c, auto_update) for c in chosen}
         units = install_units(ctx, auto_update)

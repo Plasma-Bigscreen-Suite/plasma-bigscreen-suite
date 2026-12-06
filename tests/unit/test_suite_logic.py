@@ -121,6 +121,8 @@ def test_version_order():
     assert versions.newer("v2.0.0", "1.99.99")
     assert not versions.newer("1.0.0", "v1.0.0")
     assert versions.newer("0.0.1", None)
+    assert versions.newer("0.0.1", "0.0.0.dev0")
+    assert not versions.newer("unknown", "0.0.0")
 
 
 def test_paths_follow_xdg_and_ignore_relative_values():

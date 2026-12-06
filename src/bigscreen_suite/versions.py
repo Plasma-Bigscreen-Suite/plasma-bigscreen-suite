@@ -21,8 +21,13 @@ def newer(one: str, other: str | None) -> bool:
     """Whether release `one` is newer than `other` ("1.2.3" or "v1.2.3"; None: nothing installed)."""
     if other is None:
         return True
-    a, b = (tuple(int(p) for p in v.lstrip("v").split(".")) for v in (one, other))
-    return a > b
+    return _key(one) > _key(other)
+
+
+def _key(version: str) -> tuple[int, ...]:
+    """1.2.3 of "v1.2.3" or "1.2.3"; a checkout's "0.0.0.dev0" counts as 0.0.0."""
+    match = re.match(r"v?(\d+)\.(\d+)\.(\d+)", version)
+    return tuple(int(part) for part in match.groups()) if match else (0, 0, 0)
 
 
 class VersionsError(ValueError):

@@ -10,7 +10,7 @@ on:
     inputs:
       refs:
         description: >-
-          Refs for the cross-repository tests, overriding tests/cross/refs.toml, for example
+          Refs for the cross-repository tests, overriding the releases of versions.toml, for example
           "plasma-glance=main bigscreen-bridge=feat/components"
         default: ""
 
@@ -38,49 +38,60 @@ jobs:
       component: tests/component
       integration: tests/integration
 
-  # The real bridge and components built from tests/cross/refs.toml and run together on private
-  # buses, in the image the components build in (ubuntu 24.04 with the KDE neon user archive).
+  # The real bridge and components at the releases of versions.toml (the tested set), run together
+  # on private buses.
   cross:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/cross.yml
+    with:
+      refs: ${{ inputs.refs }}
+
+  # The release files as the release job builds them, installed in the television's OS image (ubuntu
+  # 24.04, Python 3.12.3) as a user without root: the piped get.sh, an update of the suite, a
+  # release that fails its health check, and uninstall (tests/integration/test_install.py).
+  package:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 20
     container:
       image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
     permissions:
       contents: read
-    outputs:
-      test-levels: integration
-    env:
-      # Parsed with a strict name=ref pattern in Python (tests/cross/support/builds.py), never
-      # expanded in a shell.
-      BIGSCREEN_CROSS_REFS: ${{ inputs.refs }}
-      XDG_RUNTIME_DIR: /tmp/xdg-runtime
     steps:
-      - name: Tools the checkout needs
+      - name: Tools a television has
         run: |
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates git python3 python3-venv dbus-daemon
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ca-certificates git curl openssl python3 python3-venv >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Each C++ component's own setup script: the neon archive (keyring checked by hash) and
-      # the packages its CI builds with.
-      - name: Build dependencies of the components
+      - name: Build the release files
         run: |
-          python3 tests/cross/support/builds.py checkout plasma-glance plasma-ambient
-          sh .cross/src/plasma-glance/ci/setup.sh build test
-          sh .cross/src/plasma-ambient/ci/setup.sh test
-      - name: Python
-        run: python3 -m venv /opt/cross-venv && /opt/cross-venv/bin/pip install --quiet -e ".[kit,cross,test]"
-      - uses: shreyasajj/ci/actions/test-level@latest
-        with:
-          level: integration
-          id: cross
-          command: >-
-            /opt/cross-venv/bin/python -m pytest tests/cross -p no:cacheprovider
-            --junitxml="$CI_RESULTS_DIR/cross.xml" --cov --cov-report=xml:"$CI_COVERAGE_DIR/cross.xml"
+          python3 -m venv /opt/build
+          /opt/build/bin/pip install --quiet build
+          /opt/build/bin/python packaging/build_release.py --version 0.0.0 --out /opt/dist --wheel
+      - name: Check them
+        run: |
+          cd /opt/dist
+          sha256sum -c SHA256SUMS
+          ls bigscreen-suite-0.0.0.pyz get.sh plasma_bigscreen_suite-0.0.0-py3-none-any.whl
+          test "$(python3 bigscreen-suite-0.0.0.pyz health)" = 0.0.0
+      - name: Install them as a user without root
+        run: |
+          useradd --create-home tv
+          cp -R . /home/tv/suite
+          chown -R tv:tv /home/tv/suite
+          as_tv() { runuser -u tv -- env HOME=/home/tv "$@"; }
+          as_tv python3 -m venv /home/tv/wheel
+          as_tv /home/tv/wheel/bin/pip install --quiet /opt/dist/plasma_bigscreen_suite-0.0.0-py3-none-any.whl
+          test "$(as_tv /home/tv/wheel/bin/bigscreen-suite --version)" = "bigscreen-suite 0.0.0"
+          as_tv python3 -m venv /home/tv/test
+          as_tv /home/tv/test/bin/pip install --quiet pytest pytest-asyncio
+          cd /home/tv/suite
+          as_tv /home/tv/test/bin/python -m pytest -p no:cacheprovider -v tests/integration/test_install.py
 
   report:
-    needs: [ci, cross]
+    needs: [ci, cross, package]
     if: always()
     permissions:
       contents: read
@@ -117,32 +128,12 @@ jobs:
         uses: shreyasajj/ci/actions/python-setup@latest
         with:
           install: python -m pip install build
-      # The version goes into the built files only; it is never committed. Needs a static
-      # `version = "..."` line in pyproject.toml's [project] table; only that line is rewritten.
+      # The version goes into the built files only; it is never committed. The program
+      # (bigscreen-suite-X.pyz), get.sh, the wheel, the sdist and SHA256SUMS over all of them.
       - name: Build
         env:
           VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          python - <<'PY'
-          import os, re, sys, tomllib
-          version = os.environ["VERSION"]
-          with open("pyproject.toml", encoding="utf-8", newline="") as handle:
-              text = handle.read()
-          project = tomllib.loads(text).get("project", {})
-          table = re.search(r"(?ms)^\[project\][ \t]*(?:#[^\r\n]*)?\r?$(.*?)(?=^\[|\Z)", text)
-          line = re.compile(r'(?m)^version[ \t]*=[ \t]*"[^"\r\n]*"')
-          if "version" not in project or table is None or not line.search(table[1]):
-              print('::error::pyproject.toml needs a static version = "..." line under [project]')
-              sys.exit(1)
-          body = line.sub(lambda m: f'version = "{version}"', table[1], count=1)
-          text = text[: table.start(1)] + body + text[table.end(1) :]
-          with open("pyproject.toml", "w", encoding="utf-8", newline="") as handle:
-              handle.write(text)
-          if tomllib.loads(text).get("project", {}).get("version") != version:
-              print(f"::error::pyproject.toml's [project] version is not {version} after stamping")
-              sys.exit(1)
-          PY
-          python -m build --outdir dist
+        run: python packaging/build_release.py --version "$VERSION" --out dist --wheel
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

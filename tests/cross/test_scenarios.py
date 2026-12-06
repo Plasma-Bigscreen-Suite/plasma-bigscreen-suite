@@ -8,6 +8,10 @@ from __future__ import annotations
 import asyncio
 import json
 
+import pytest
+
+from .test_glance import notification
+
 DOOR = "camera.front_door"
 
 
@@ -40,3 +44,99 @@ async def test_doorbell_passive_keeps_playing(television):
     assert await listed(tv) == []
     shown = await ha.until(lambda: ha.named("overlay_shown"), 10, "overlay_shown")
     assert shown[0]["content_type"] == "camera" and "http" not in json.dumps(shown)
+
+
+async def test_expand_begins_interruption_before_focus(television):
+    """Expanding a passive overlay with pause_media pauses the player through the bridge. The
+    order the plan named (Begin's reply before State becomes fullscreen) is no longer the contract:
+    section 9 now orders Begin's reply before the focus surface is mapped, which cannot be seen
+    without a compositor (simulated)."""
+    tv = await television.start(components=("glance",))
+    ha = tv.ha
+    glance = await tv.target("glance")
+    player = await tv.player("crosstest")
+    await ha.until(lambda: follows(ha, player), 10, "the player in the bridge's sessions")
+    overlay_id = (
+        await ha.command("glance_show", **notification(duration=0, expandable=True, pause_media=True))
+    )["overlay_id"]
+    await glance.wait_state("passive", timeout=5)
+    assert player.calls == []
+    await ha.command("glance_expand", overlay_id=overlay_id)
+    await glance.wait_state("fullscreen", timeout=5)
+    await glance.wait_for(lambda: player.status == "Paused", 5, f"not paused: {player.calls}")
+    held = await listed(tv)
+    assert [(entry["owner"], len(entry["players"])) for entry in held] == [("glance", 1)], held
+    assert await ha.until(lambda: ha.named("overlay_expanded"), 10, "overlay_expanded") == [
+        {"overlay_id": overlay_id, "presentation": "fullscreen"}
+    ]
+
+
+async def fullscreen_with_pause(tv):
+    result = await tv.ha.command(
+        "glance_show", **notification(duration=0, presentation="fullscreen", pause_media=True)
+    )
+    return result["overlay_id"]
+
+
+async def test_dismiss_resumes_only_what_was_paused(television):
+    tv = await television.start(components=("glance",))
+    ha = tv.ha
+    glance = await tv.target("glance")
+    playing = await tv.player("crossplaying")
+    paused = await tv.player("crosspaused", status="Paused")
+    await ha.until(lambda: follows(ha, playing, paused), 10, "both players in the bridge's sessions")
+    overlay_id = await fullscreen_with_pause(tv)
+    await glance.wait_for(lambda: playing.status == "Paused", 5, f"not paused: {playing.calls}")
+    await ha.command("glance_dismiss", overlay_id=overlay_id)
+    await glance.wait_for(lambda: playing.status == "Playing", 5, f"not resumed: {playing.calls}")
+    await no_more_calls(paused)
+    assert playing.calls == ["Pause", "Play"] and paused.calls == []
+    assert await listed(tv) == []
+
+
+@pytest.mark.parametrize("change", ["track", "stopped", "resumed"])
+async def test_dismiss_leaves_changed_or_user_resumed_players(television, change):
+    tv = await television.start(components=("glance",))
+    ha = tv.ha
+    glance = await tv.target("glance")
+    player = await tv.player("crosstest")
+    await ha.until(lambda: follows(ha, player), 10, "the player in the bridge's sessions")
+    overlay_id = await fullscreen_with_pause(tv)
+    await glance.wait_for(lambda: player.status == "Paused", 5, f"not paused: {player.calls}")
+    if change == "track":
+        player.set_track("track-2")
+    elif change == "stopped":
+        player.set_status("Stopped")
+    else:
+        player.set_status("Playing")
+    await asyncio.sleep(1)  # the bridge sees the change
+    await ha.command("glance_dismiss", overlay_id=overlay_id)
+    await glance.wait_state("idle", timeout=5)
+    await no_more_calls(player)
+    assert player.calls == ["Pause"], player.calls
+    assert await listed(tv) == []
+
+
+async def test_self_pausing_player_is_resumed(television):
+    """A player that does not obey Pause but pauses itself a moment later, as Stremio TV does when
+    it loses focus (simulated: a fake player stands in for the application)."""
+    tv = await television.start(components=("glance",))
+    ha = tv.ha
+    glance = await tv.target("glance")
+    player = await tv.player("crosstest")
+    await ha.until(lambda: follows(ha, player), 10, "the player in the bridge's sessions")
+    obeys = player._command
+
+    def ignore_pause(member, status):
+        if member == "Pause":
+            player.calls.append(member)
+            asyncio.get_running_loop().call_later(0.3, player.set_status, "Paused")
+        else:
+            obeys(member, status)
+
+    player._command = ignore_pause
+    overlay_id = await fullscreen_with_pause(tv)
+    await glance.wait_for(lambda: player.status == "Paused", 5, f"not paused: {player.calls}")
+    await asyncio.sleep(1)
+    await ha.command("glance_dismiss", overlay_id=overlay_id)
+    await glance.wait_for(lambda: player.status == "Playing", 5, f"not resumed: {player.calls}")

@@ -90,11 +90,11 @@ def place(ctx: Context, source: Path, version: str) -> bool:
         return False
     ctx.paths.bin.mkdir(parents=True, exist_ok=True)
     launcher = ctx.paths.launcher
-    if launcher.is_symlink() or not launcher.exists():
-        launcher.unlink(missing_ok=True)
+    try:
         launcher.symlink_to(ctx.paths.program)
-    else:
-        ctx.out(f"{launcher} exists and is not the suite's link; left as it is")
+    except FileExistsError:
+        if not launcher.is_symlink() or launcher.readlink() != ctx.paths.program:
+            ctx.out(f"{launcher} exists and is not the suite's link; left as it is")
     for folder in releases.iterdir():
         if folder not in (final, previous):
             shutil.rmtree(folder, ignore_errors=True)

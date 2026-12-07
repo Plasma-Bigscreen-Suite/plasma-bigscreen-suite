@@ -446,6 +446,13 @@ def test_a_plain_uninstall_leaves_applications_the_suite_did_not_install(tmp_pat
     assert STREMIO in flatpak_state(tv.env)["user"]
 
 
+def test_selected_uninstall_with_an_absent_application(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, "stremio-tv", True, None)
+    assert manage.uninstall(tv.ctx, "stremio-tv,couchside") == 0
+    assert state.read(tv.ctx.paths.state / "install.json")["apps"] == []
+
+
 def test_an_application_that_cannot_be_removed(tmp_path, release_server):
     tv = television(tmp_path, release_server)
     install.install(tv.ctx, "stremio-tv,couchside", True, None)

@@ -26,7 +26,7 @@ jobs:
   ci:
     permissions:
       contents: read
-    uses: shreyasajj/ci/.github/workflows/python.yml@latest
+    uses: shreyasajj/ci/.github/workflows/python.yml@fix/report-newest-artifact
     with:
       # The television runs Python 3.12; dbus-next 0.2.3 warns on newer versions.
       python-version: "3.12"
@@ -96,7 +96,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: shreyasajj/ci/.github/workflows/report.yml@latest
+    uses: shreyasajj/ci/.github/workflows/report.yml@fix/report-newest-artifact
     with:
       needs: ${{ toJSON(needs) }}
       gates: combined=100
@@ -106,7 +106,7 @@ jobs:
     if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
     permissions:
       contents: read
-    uses: shreyasajj/ci/.github/workflows/next-version.yml@latest
+    uses: shreyasajj/ci/.github/workflows/next-version.yml@fix/report-newest-artifact
     with:
       # The first release, when the repository has no vX.Y.Z tag yet: continue from the current
       # version rather than starting again at 0.1.0.
@@ -125,7 +125,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Python
-        uses: shreyasajj/ci/actions/python-setup@latest
+        uses: shreyasajj/ci/actions/python-setup@fix/report-newest-artifact
         with:
           install: python -m pip install build
       # The version goes into the built files only; it is never committed. The program
@@ -146,7 +146,7 @@ jobs:
     if: needs.version.outputs.release == 'true'
     permissions:
       contents: write
-    uses: shreyasajj/ci/.github/workflows/publish.yml@latest
+    uses: shreyasajj/ci/.github/workflows/publish.yml@fix/report-newest-artifact
     with:
       version: ${{ needs.version.outputs.version }}
       tag: ${{ needs.version.outputs.tag }}

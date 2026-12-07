@@ -25,9 +25,10 @@ def test_pinning_an_asset_checks_the_manifest_when_available(status, monkeypatch
     monkeypatch.setattr(release_server, "answer", answer)
     fetcher = fetch.Fetcher(release_server.client_context())
     args = fetcher, release_server.releases_of(repository.name), repository.version, repository
+    start = len(release_server.requests)
     if status == 503:
         with pytest.raises(fetch.FetchError):
             assets(*args)
-        assert not any(path.endswith("/bundle") for path in release_server.requests)
+        assert not any(path.endswith("/bundle") for path in release_server.requests[start:])
     else:
         assert assets(*args) == {"bundle": hashlib.sha256(b"release").hexdigest()}

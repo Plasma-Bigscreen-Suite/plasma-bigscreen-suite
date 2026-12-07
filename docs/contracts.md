@@ -88,7 +88,8 @@ they validate, build one `Execute` request and print the reply. A URL can only c
 `State`: `idle` (nothing mapped), `passive`, `interactive`, `fullscreen`.
 
 `get_state` adds: `active` (`null` or `{"overlay_id", "key", "content_type", "presentation",
-"title", "priority", "expandable", "expires_at"}`, `expires_at` in UTC seconds or `null`),
+"title", "priority", "expandable", "camera", "expires_at"}`, `camera` the entity id of a single
+camera shown, else `null`, `expires_at` in UTC seconds or `null`),
 `queued` (count), `experience` (`null` or the experience id shown fullscreen),
 `experiences` (list of `{"id", "presentations": [...], "params": [...]}` from the registry),
 `interruption` (bool: Glance currently holds a media interruption).
@@ -117,9 +118,12 @@ Commands:
 | `experience` | `experience`, `params` (same as `open`) |
 
 URL rules: `http` or `https` only; no user-info part; the origin (scheme, host, port) must be in
-Glance's `trusted_origins` setting, else `untrusted`. Camera URLs are short-lived signed URLs made
-by Home Assistant (section 6), so Glance holds no Home Assistant token. Glance tries the sources in
-order and falls back to the next on failure, ending with the snapshot.
+Glance's `trusted_origins` setting, else `untrusted`; for a camera source the error also has
+`origin`, the refused origin (`http(s)://host:port`, lower case, the port always written), which
+the bridge passes on (section 6) so a client can say which address to allow. Camera URLs are
+short-lived signed URLs made by Home Assistant (section 6), so Glance holds no Home Assistant
+token. Glance tries the sources in order and falls back to the next on failure, ending with the
+snapshot.
 
 A `show` or `open` whose camera content has an `entity` but no `sources` is forwarded to Home
 Assistant (section 6) and answers `{"overlay_id": null, "forwarded": true}`, or `unavailable`
@@ -165,6 +169,24 @@ expanded overlay or dismisses a directly opened experience.
 
 `configure` also accepts `motion` (`full`, `reduced`, `none`), `cache_limit_mb` 64..65536,
 `paused_video_timeout` 0..86400, `expose_photo_details` (bool) and `overscan` 0..10 (percent).
+The numbers are whole numbers; `taken_after` and `taken_before` also take `null` (no limit).
+
+Since Ambient 0.5, `configure` also accepts, and `get_state` reports:
+
+- `min_resolution`: `any`, `hd`, `4k`, `screen` (the pictures sharp enough to show);
+- `burn_in_protection`: `off`, `standard`, `strong` (also sets the next three unless they are
+  given);
+- `clock_position`: `moving`, `top_left`, `top`, `top_right`, `right`, `bottom_right`, `bottom`,
+  `bottom_left`, `left`;
+- `text_color`: `white`, `shifting`, `dim`;
+- `relocate_minutes`: 1..60;
+
+and `get_state` adds `pictures` (`{"total", "eligible", "too_small", "unknown_size",
+"showing_all"}`: the cached pictures and how many are sharp enough for `min_resolution`). The
+contract-test kit does not check these keys yet. A client tells an older Ambient by the
+missing keys. `music_players`, `ignored_inhibitors` and `idle_source` are set on the television
+only.
+
 `albums` and `tags` match ANY of the listed ids; `people_match` applies to people only.
 
 `configure` cannot set the Immich URL or API key: those are entered on the television. A local
@@ -190,6 +212,21 @@ most recent activation ended; set before `State` returns to `idle`).
 | `set_wake_word` | `enabled` bool, `mode` optional | new `wake_word` object |
 | `set_muted` | `muted` bool | `{"muted"}` |
 | `get_state` | none | above |
+
+Since Assist 0.5 (not yet checked by the contract-test kit):
+
+- `activate` also takes `mode`: `listen` (default) or `hold`;
+- `toggle` (`source` optional) → `{"action": "activate" | "cancel"}`: `activate` when idle,
+  else `cancel`;
+- `finish` (none) → `{}`: ends a turn held open by `mode: "hold"`, nothing otherwise;
+- `prepare` (none) → `{"prepared"}`: for a remote's button only (below).
+
+Assist 0.5 lists `finish` in `capabilities` always (`activate`, `prepare` and `toggle` only
+while a turn could start), and reports `mode` in `get_state`: `listen` or `hold` during a turn, `null` otherwise. A held turn
+ends at `finish`, after the setting `max_hold` (5..60 s), or when the caller that started it
+leaves the bus. `prepare` opens the microphone and keeps up to 3 s in memory for the turn a
+remote's press or hold starts; the bridge does not forward it. The settings `max_hold` and
+`microphone` are in the local interface only (section 10).
 
 `set_wake_word` with `enabled: true` and `mode: "off"` is `invalid_request`; `enabled: false`
 keeps the stored mode; a mode this installation cannot provide is `unsupported`.
@@ -255,10 +292,12 @@ Commands (all validated by the bridge with the same rules as section 1, then for
 | --- | --- |
 | `glance_show`, `glance_open`, `glance_expand`, `glance_minimize`, `glance_dismiss`, `glance_toggle` | Glance `show`, `open`, … |
 | `ambient_start`, `ambient_stop`, `ambient_next`, `ambient_configure` | Ambient |
-| `assist_activate`, `assist_cancel`, `assist_set_wake_word`, `assist_set_muted` | Assist |
+| `assist_activate`, `assist_toggle`, `assist_finish`, `assist_cancel`, `assist_set_wake_word`, `assist_set_muted` | Assist (`assist_toggle`, `assist_finish` and `mode` need Assist 0.5: else `unsupported`) |
 | `interrupt_begin` (`owner` is always `home_assistant`, `reason`; result `{"interruption_id"}`), `interrupt_end` (`interruption_id`; `id` is the request id) | the interruption manager |
 
-A command for a component that is not on the bus fails with `unsupported`.
+A command for a component that is not on the bus fails with `unsupported`. The bridge checks
+`ambient_configure` against the keys and values of section 3 (the Ambient 0.5 keys included) and
+refuses any other key or value with `invalid_request`; Assist's `prepare` is not a bridge command.
 
 A `home_assistant` interruption ends only by `interrupt_end` or the 6 hour expiry. A dropped
 WebSocket does not end it: a network fault must not resume a film.
@@ -299,7 +338,8 @@ session bus is trusted as the logged-in user, as for the bridge's existing Statu
 
 Actions (domain `bigscreen_bridge`, each targets one or more Bigscreen devices):
 `show_overlay`, `open_experience`, `expand_overlay`, `minimize_overlay`, `dismiss_overlay`,
-`start_ambient`, `stop_ambient`, `configure_ambient`, `activate_assistant`, `launch_application`
+`start_ambient`, `stop_ambient`, `configure_ambient` (the keys of section 3), `activate_assistant`
+(`mode` optional), `toggle_assistant`, `finish_assistant`, `cancel_assistant`, `launch_application`
 (the bridge's fixed application list only; this is the existing `focus`).
 
 For camera content the integration turns `camera_entity` into `sources`, in this order: the HLS
@@ -317,11 +357,18 @@ sent to that television since it was loaded, or one listed in the integration op
 a signed URL for any camera in the house.
 
 Entities, created only for components present in the snapshot: `switch` Ambient enabled, Assist
-wake word; `select` Ambient source, collection, style; Assist wake word mode; `button` Ambient
-start, stop, next; Glance expand, minimize, dismiss; Assist activate; `binary_sensor` Glance
+wake word; `select` Ambient source, collection, style; Glance camera on screen (when Glance
+offers the `camera` experience); Assist wake word mode; `select` Ambient picture quality,
+burn-in protection, clock position, text colour and `number` Ambient move clock every
+(configuration, from Ambient 0.5); `sensor` Ambient pictures (diagnostic); `button` Ambient
+start, stop, next; Glance expand, minimize, dismiss; Assist activate, stop, and start or stop
+(from Assist 0.5); `binary_sensor` Glance
 active, Ambient active; `sensor` Assist state, active experience; `event` entity per component
 carrying the events of section 6. The same events are fired on the Home Assistant bus as
 `bigscreen_bridge_event`.
+
+An entity for a setting or command an installed component does not have yet (an older Ambient
+that does not report the key, an older Assist without `finish`) is unavailable, never an error.
 
 An `update` entity for the bridge itself, created only when the snapshot has the key `update`
 (section 11): Install sends `update_install` with `even_if_playing: true`, Check for updates sends

@@ -62,13 +62,14 @@ async def test_fake_serves_until_stopped(private_bus, connection, kind):
         "screensaver": "org.freedesktop.ScreenSaver",
         "player": "org.mpris.MediaPlayer2.Other",
     }
-    for _ in range(100):
-        if await name_owner(connection, names[kind]):
-            break
-        await asyncio.sleep(0.02)
-    assert await name_owner(connection, names[kind]) and "serving" in out.getvalue()
-    stop.set()
-    await task
+    try:
+        async with asyncio.timeout(2):
+            while "serving" not in out.getvalue():
+                await asyncio.sleep(0.02)
+        assert await name_owner(connection, names[kind])
+    finally:
+        stop.set()
+        await task
 
 
 def test_run_fake_reports_a_taken_name(private_bus, monkeypatch, capsys):

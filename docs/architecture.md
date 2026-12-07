@@ -4,7 +4,11 @@ Audited on 2026-12-05 against the `main` branch of every repository in the
 `Plasma-Bigscreen-Suite` organization and against the reference television (KDE neon 24.04,
 KWin 6.8.2 on Wayland, Qt 6.11.1, LayerShellQt 6.8.2, PipeWire, AMD Radeon 680M, 3840x2160).
 
-## 1. Repository inventory
+This document records the architecture and reference television at the date above. For the
+subsequent source inventory, component revisions and validation results, see the
+[engineering audit](../AUDIT.md).
+
+## 1. Historical repository inventory
 
 | Repository | What it is | State at audit |
 | --- | --- | --- |

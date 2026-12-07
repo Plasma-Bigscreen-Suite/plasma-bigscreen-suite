@@ -182,8 +182,15 @@ Since Ambient 0.5, `configure` also accepts, and `get_state` reports:
 - `relocate_minutes`: 1..60;
 
 and `get_state` adds `pictures` (`{"total", "eligible", "too_small", "unknown_size",
-"showing_all"}`: the cached pictures and how many are sharp enough for `min_resolution`). The
-contract-test kit does not check these keys yet. A client tells an older Ambient by the
+"showing_all"}`: the cached pictures and how many are sharp enough for `min_resolution`).
+
+The Ambient release after 0.5.0 adds `picture_shape` (`any`, `panorama`: all pictures, or
+panoramas only) to `configure` and `get_state`, the `style` value `panorama` (pan panoramas
+only; `style` is then `kenburns`, `pan`, `crossfade`, `still` or `panorama`), and
+`pictures.not_panorama`. The counts are exclusive, in this order: `unknown_size`,
+`not_panorama`, `too_small`. A client offers `panorama` only to an Ambient that reports
+`picture_shape`; an older Ambient refuses either with `invalid_request`. The contract-test kit
+does not check these keys yet. A client tells an older Ambient by the
 missing keys. `music_players`, `ignored_inhibitors` and `idle_source` are set on the television
 only.
 
@@ -359,7 +366,7 @@ a signed URL for any camera in the house.
 Entities, created only for components present in the snapshot: `switch` Ambient enabled, Assist
 wake word; `select` Ambient source, collection, style; Glance camera on screen (when Glance
 offers the `camera` experience); Assist wake word mode; `select` Ambient picture quality,
-burn-in protection, clock position, text colour and `number` Ambient move clock every
+pictures to show (when Ambient reports `picture_shape`), burn-in protection, clock position, text colour and `number` Ambient move clock every
 (configuration, from Ambient 0.5); `sensor` Ambient pictures (diagnostic); `button` Ambient
 start, stop, next; Glance expand, minimize, dismiss; Assist activate, stop, and start or stop
 (from Assist 0.5); `binary_sensor` Glance

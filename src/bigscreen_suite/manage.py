@@ -69,7 +69,9 @@ def uninstall(ctx: Context, only: str | None) -> int:
         for app in reversed(chosen.apps):
             if app.installed(ctx) is None:
                 continue
-            code = code or (1 if app.uninstall(ctx) else 0)
+            if app.uninstall(ctx):
+                code = 1
+                continue
             if app.key in ours:
                 ours.remove(app.key)
         state.write(ctx.paths.state / "install.json", {**record, "apps": ours})
@@ -89,7 +91,7 @@ def uninstall(ctx: Context, only: str | None) -> int:
             said = "removed" if result == 0 else f"its uninstaller failed (exit status {result})"
             ctx.out(f"{component.repo}: {said}")
             code = code or (1 if result else 0)
-    if only is None:
+    if only is None and code == 0:
         _remove_suite(ctx)
     ctx.out("Settings in ~/.config (and the applications' data in ~/.var/app) were kept.")
     return code

@@ -166,6 +166,9 @@ the `flatpak remote-modify` that fixes it); VacuumTube without Flathub's system-
 refused for another VacuumTube version, not built yet, or with its timer off; an application
 behind its tested release. It only reads; exit status 1 when it found a problem.
 
+If an uninstaller fails, the suite keeps its command and records so you can retry
+with the same command after correcting the failure. Other selected uninstallers still run.
+
 `uninstall` removes the applications the suite installed (`flatpak uninstall --user`;
 VacuumTube's release `install.sh --remove`, which leaves Flathub's system-wide VacuumTube), runs
 each component's own uninstaller (`install.sh --uninstall` inside the installed release,

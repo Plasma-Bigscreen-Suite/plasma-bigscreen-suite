@@ -448,14 +448,16 @@ def test_a_plain_uninstall_leaves_applications_the_suite_did_not_install(tmp_pat
 
 def test_an_application_that_cannot_be_removed(tmp_path, release_server):
     tv = television(tmp_path, release_server)
-    install.install(tv.ctx, "stremio-tv", True, None)
+    install.install(tv.ctx, "stremio-tv,couchside", True, None)
     tv.ctx.system.environ["STUB_FLATPAK_FAIL"] = "uninstall"
     assert manage.uninstall(tv.ctx, None) == 1
-    assert "stremio-tv: flatpak uninstall failed (exit status 1)" in tv.text
-    tv = television(tmp_path / "again", release_server)
-    install.install(tv.ctx, "stremio-tv", True, None)
-    assert manage.uninstall(tv.ctx, "stremio-tv,couchside") == 0
-    assert state.read(tv.ctx.paths.state / "install.json")["apps"] == []
+    for app in ("couchside", "stremio-tv"):
+        assert f"{app}: flatpak uninstall failed (exit status 1)" in tv.text
+    assert state.read(tv.ctx.paths.state / "install.json")["apps"] == ["couchside", "stremio-tv"]
+    del tv.ctx.system.environ["STUB_FLATPAK_FAIL"]
+    assert manage.uninstall(tv.ctx, None) == 0
+    assert flatpak_state(tv.env)["user"] == {}
+    assert not tv.ctx.paths.suite.exists()
 
 
 # Bigscreen Remote: what it needs from root is printed, and doctor says whether it was done.

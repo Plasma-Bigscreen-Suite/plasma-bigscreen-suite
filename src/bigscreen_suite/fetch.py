@@ -9,6 +9,7 @@ https:// too.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import os
 import re
 import ssl
@@ -83,19 +84,22 @@ class Fetcher:
         part = dest.with_name(dest.name + ".part")
         try:
             with self._open(url) as response, part.open("wb") as out:
+                expected = response.length
                 size = 0
                 while chunk := response.read(1 << 16):
                     size += len(chunk)
                     if size > LIMIT:
                         raise FetchError(f"{url} is larger than {LIMIT} bytes")
                     out.write(chunk)
+                if expected is not None and size != expected:
+                    raise FetchError(f"incomplete download from {url}: expected {expected} bytes, got {size}")
+            os.replace(part, dest)
         except FetchError:
             part.unlink(missing_ok=True)
             raise
-        except OSError as error:
+        except (OSError, http.client.HTTPException) as error:
             part.unlink(missing_ok=True)
             raise FetchError(f"cannot download {url}: {error}") from None
-        os.replace(part, dest)
 
     def pinned(self, url: str, dest: Path, digest: str) -> Path:
         """Download `url` to `dest` and check it against `digest`, a checksum recorded elsewhere

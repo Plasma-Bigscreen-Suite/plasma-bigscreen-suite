@@ -27,6 +27,10 @@ class FetchError(Exception):
     """A download failed; nothing from it was used."""
 
 
+class NotFound(FetchError):
+    """The server returned HTTP 404."""
+
+
 class IntegrityError(FetchError):
     """A download does not match its checksum, or is not listed in SHA256SUMS."""
 
@@ -62,7 +66,8 @@ class Fetcher:
         try:
             return self._opener.open(request, timeout=self.timeout)
         except (urllib.error.URLError, OSError, ValueError) as error:
-            raise FetchError(f"cannot download {url}: {getattr(error, 'reason', error)}") from None
+            kind = NotFound if isinstance(error, urllib.error.HTTPError) and error.code == 404 else FetchError
+            raise kind(f"cannot download {url}: {getattr(error, 'reason', error)}") from None
 
     def latest_tag(self, releases: str) -> str:
         """The tag of the latest release, from where `<releases>/latest` redirects to."""

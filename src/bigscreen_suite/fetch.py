@@ -9,6 +9,7 @@ https:// too.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import os
 import re
 import ssl
@@ -25,6 +26,10 @@ USER_AGENT = "bigscreen-suite"
 
 class FetchError(Exception):
     """A download failed; nothing from it was used."""
+
+
+class NotFound(FetchError):
+    """The server returned HTTP 404."""
 
 
 class IntegrityError(FetchError):
@@ -62,7 +67,8 @@ class Fetcher:
         try:
             return self._opener.open(request, timeout=self.timeout)
         except (urllib.error.URLError, OSError, ValueError) as error:
-            raise FetchError(f"cannot download {url}: {getattr(error, 'reason', error)}") from None
+            kind = NotFound if isinstance(error, urllib.error.HTTPError) and error.code == 404 else FetchError
+            raise kind(f"cannot download {url}: {getattr(error, 'reason', error)}") from None
 
     def latest_tag(self, releases: str) -> str:
         """The tag of the latest release, from where `<releases>/latest` redirects to."""
@@ -78,19 +84,22 @@ class Fetcher:
         part = dest.with_name(dest.name + ".part")
         try:
             with self._open(url) as response, part.open("wb") as out:
+                expected = response.length
                 size = 0
                 while chunk := response.read(1 << 16):
                     size += len(chunk)
                     if size > LIMIT:
                         raise FetchError(f"{url} is larger than {LIMIT} bytes")
                     out.write(chunk)
+                if expected is not None and size != expected:
+                    raise FetchError(f"incomplete download from {url}: expected {expected} bytes, got {size}")
+            os.replace(part, dest)
         except FetchError:
             part.unlink(missing_ok=True)
             raise
-        except OSError as error:
+        except (OSError, http.client.HTTPException) as error:
             part.unlink(missing_ok=True)
             raise FetchError(f"cannot download {url}: {error}") from None
-        os.replace(part, dest)
 
     def pinned(self, url: str, dest: Path, digest: str) -> Path:
         """Download `url` to `dest` and check it against `digest`, a checksum recorded elsewhere

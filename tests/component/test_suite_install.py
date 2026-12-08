@@ -113,6 +113,18 @@ def test_the_suite_timer_that_cannot_be_enabled_is_reported(tmp_path, release_se
     assert "bigscreen-suite-update.timer could not be enabled" in tv.text
 
 
+@pytest.mark.parametrize("verb", ["disable", "daemon-reload"])
+def test_changed_timer_settings_can_be_retried_after_systemctl_fails(tmp_path, release_server, verb):
+    tv = television(tmp_path, release_server)
+    assert install.install(tv.ctx, "glance", True, None) == 0
+    tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"] = verb
+    assert install.install(tv.ctx, "glance", False, None) == 1
+    assert verb in tv.text
+    del tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"]
+    assert install.install(tv.ctx, "glance", False, None) == 0
+    assert tv.ctx.system.unit("bigscreen-suite-update.timer").file == "disabled"
+
+
 @pytest.mark.parametrize(
     ("only", "apps", "message"),
     [("tv", None, "unknown component or application 'tv'"), (None, "bridge", "bridge is not an application")],

@@ -67,6 +67,18 @@ def test_downloads_have_a_size_limit_and_leave_nothing_behind(tmp_path, release_
         fetcher.download(url, tmp_path / "missing-folder" / "big.bin")
 
 
+@pytest.mark.parametrize("headers", [{"Content-Length": "30"}, {"Transfer-Encoding": "chunked"}])
+def test_interrupted_download_preserves_destination(tmp_path, release_server, fetcher, monkeypatch, headers):
+    dest = tmp_path / "bundle"
+    dest.write_bytes(b"previous release")
+    # The server closes before the promised body or final HTTP chunk arrives.
+    monkeypatch.setattr(release_server, "answer", lambda path: (200, headers, b"3\r\nabc\r\n"))
+    with pytest.raises(fetch.FetchError):
+        fetcher.download(f"{release_server.url}/bundle", dest)
+    assert dest.read_bytes() == b"previous release"
+    assert not (tmp_path / "bundle.part").exists()
+
+
 def test_system_reports_programs_that_cannot_run(tmp_path):
     system = System({"PATH": str(tmp_path)})
     assert system.systemctl("daemon-reload") == 127

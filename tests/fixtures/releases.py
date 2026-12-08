@@ -114,9 +114,10 @@ class ReleaseServer:
                 else:
                     status, headers, body = server.answer(self.path)
                 self.send_response(status)
+                if "Transfer-Encoding" not in headers:
+                    headers.setdefault("Content-Length", str(len(body)))
                 for name, value in headers.items():
                     self.send_header(name, value)
-                self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
 

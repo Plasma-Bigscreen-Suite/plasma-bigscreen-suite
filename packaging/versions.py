@@ -72,7 +72,7 @@ def assets(fetcher: fetch.Fetcher, where: str, version: str, repository: version
     with tempfile.TemporaryDirectory() as folder:
         try:
             fetcher.download(f"{where}/download/v{version}/SHA256SUMS", Path(folder) / "SHA256SUMS")
-        except fetch.FetchError:
+        except fetch.NotFound:
             for asset in names.values():
                 fetcher.download(f"{where}/download/v{version}/{asset}", Path(folder) / asset)
             found = {asset: Path(folder) / asset for asset in names.values()}

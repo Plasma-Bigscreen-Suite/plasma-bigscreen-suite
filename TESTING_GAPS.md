@@ -61,3 +61,9 @@ add_subdirectory("${AUDIT_SOURCE_DIR}/tests" tests)
 ```
 
 Configure it with `cmake -S /harness -B /tmp/qt-build -DAUDIT_SOURCE_DIR=/tmp/combined`, then run `cmake --build /tmp/qt-build -j4` and `ctest --test-dir /tmp/qt-build --output-on-failure`. The combined source copy applied the origin fix, the recorder getter fix and the HTTP fixture fix; all 14 targets passed after the final redirect regression. No default branch was merged, test skipped, coverage gate lowered or production release created.
+
+## Third-pass dependency, packaging and merged-code checks
+
+Merged umbrella main at 6b98c9b passed 682 tests with 100% combined line coverage under Python 3.12.16 in an isolated Linux ARM64 container as an unprivileged user. The configured coverage threshold stayed unchanged. Stremio dependency PR #55 passed 83 unit and 472 browser/component tests and its hosted checks. VacuumTube packaging-CI PR #7 passed its real node-gyp header extraction and Electron build matrix on Linux, Windows and macOS.
+
+[DEPENDENCY_REVIEW.md](DEPENDENCY_REVIEW.md) records the rejected tar override and actual consumer failure. [HARDWARE_VALIDATION.md](HARDWARE_VALIDATION.md) separates virtual/stub evidence from pending physical tests. [LICENSE_REVIEW.md](LICENSE_REVIEW.md) records installed-notice checks and remaining distribution evidence.

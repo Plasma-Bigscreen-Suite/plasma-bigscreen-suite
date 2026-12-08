@@ -1,4 +1,6 @@
-# Living Room Suite engineering audit
+# V E L U N E engineering audit
+
+The intended independent brand is **V E L U N E**. Current public READMEs use **Velune**. This supersedes the earlier Living Room Suite name; existing `LRS-xx` finding IDs remain stable so open PR references keep working.
 
 The first inspection covers all twelve accessible organization repositories at the revisions in [REPOSITORY_ASSESSMENT.md](REPOSITORY_ASSESSMENT.md). The audit is open. Repository inventory is complete. Exhaustive source, native packaging, accessibility, advisory and hardware validation are outstanding. There was no production HA or television access.
 
@@ -22,4 +24,10 @@ Still to validate are interrupted component download or activation under disk ex
 
 ## Merge order
 
-Review the release-pin and uninstall fixes first. The remaining fixes can be reviewed independently. The fake-readiness fix helps future CI stability without changing production contracts. Merge the documentation when maintainers agree with its evidence and scope. Reviewers retain control of merges and releases.
+Review Stremio TV #54 (unverified unattended updates), umbrella #12 (release-pin integrity), #11 (uninstall recovery), #16 (launcher preservation) and #17 (interrupted downloads) first. These are independent PRs; #12 and #17 both edit fetch.py, so rerun their combined tests after either lands. The remaining fixes can be reviewed independently. The fake-readiness fix helps future CI stability without changing production contracts. Merge the documentation when maintainers agree with its evidence and scope. Reviewers retain control of merges and releases.
+
+## Existing PR review, 8 December 2026
+
+The organization has 15 open PRs: 13 audit drafts (including this report) and two earlier Flimmer feature PRs. The audit PR diffs and latest head-commit CI runs were inspected again. All 13 audit heads had successful CI, including the three previously recorded as awaiting CI. Both Flimmer heads had successful Build runs. This is hosted evidence from those commits, not a new local execution or hardware certification. Full source and hardware audit work remains open.
+
+GitHub reports the seven umbrella PRs as mergeable but behind main, which now includes commit 23beaa6, Adopt Velune project branding. This report branch incorporates that commit. The eight other PRs have no overlapping change with this documentation update. Existing fixes remain in their original PRs. Audit PRs remain drafts for human review; the inspected shared auto-merge job is restricted to Dependabot and its audit-PR runs were skipped. See [AUDIT_TRACKER.md](AUDIT_TRACKER.md) for the findings and current CI links.

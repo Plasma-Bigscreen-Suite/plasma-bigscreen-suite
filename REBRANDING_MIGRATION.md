@@ -1,6 +1,8 @@
-# Living Room Suite migration
+# V E L U N E migration
 
-The organization profile and the umbrella, Bridge, Remote, Glance, Ambient, Assist and HA README introductions already identify the independent Living Room Suite. Preserve the explanation that KDE Plasma Bigscreen is the upstream platform. Keep VacuumTube, Stremio, Couchside, Flimmer and their authors' attribution. The fork repository named filmmer contains the application Flimmer.
+The intended independent brand is **V E L U N E**, replacing the earlier Living Room Suite proposal. On 8 December 2026, the default-branch organization profile and the umbrella, Bridge, Remote, Glance, Ambient, Assist and HA README introductions already use **Velune**. The umbrella adopted that copy in commit 23beaa6. This audit uses the requested spaced brand in its titles and preserves existing `LRS-xx` finding IDs for open-PR traceability.
+
+The README changes establish display branding only. They do not establish that desktop entries, AppStream metadata, settings, generated installers or released artifacts have been migrated. Inventory those surfaces before marking the migration complete. Preserve the explanation that KDE Plasma Bigscreen is the upstream platform. Keep VacuumTube, Stremio, Couchside, Flimmer and their authors' attribution. The fork repository named filmmer contains the application Flimmer.
 
 | Surface | Examples inspected | Migration policy |
 |---|---|---|

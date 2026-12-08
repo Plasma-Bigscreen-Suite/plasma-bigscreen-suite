@@ -28,3 +28,7 @@ The existing docs/architecture.md records a dated reference television inspectio
 The release API returned no published release for Flimmer or the profile. VacuumTube has v100.0.0 and v100.0.1 for the bridge overlay. While the checkouts were under test, the release feed listed Bridge v0.7.1, Ambient v0.6.1 and Assist v0.8.1 beyond the originally fetched tag inventory. This illustrates why a claim about compatibility needs the exact version pair and revision.
 
 The fetched default-head workflows reported success for Flimmer, Stremio, VacuumTube, Remote, Couchside, HA, Assist, Ambient and Bridge. Glance's unit setup job failed at its inspected head, and the umbrella's report job failed at its inspected head. The profile had no run. These historical results are distinct from current audit-branch CI.
+
+## Branding follow-up, 8 December 2026
+
+The source assessment above retains its original revisions. A subsequent README-only inspection of all twelve default branches confirmed Velune display branding in the profile and seven core-project introductions. Stremio TV, VacuumTube, Couchside and Flimmer retain their application names. The umbrella default branch is now at 23beaa6; its only change after the assessed 16ce267 is README branding. The central audit incorporates that change. This follow-up does not claim a repeated full source or dependency audit of the other repositories.

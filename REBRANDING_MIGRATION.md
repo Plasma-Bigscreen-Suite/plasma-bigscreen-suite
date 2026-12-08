@@ -1,0 +1,17 @@
+# V E L U N E migration
+
+The intended independent brand is **V E L U N E**, replacing the earlier Living Room Suite proposal. On 8 December 2026, the default-branch organization profile and the umbrella, Bridge, Remote, Glance, Ambient, Assist and HA README introductions already use **Velune**. The umbrella adopted that copy in commit 23beaa6. This audit uses the requested spaced brand in its titles and preserves existing `LRS-xx` finding IDs for open-PR traceability.
+
+The README changes establish display branding only. They do not establish that desktop entries, AppStream metadata, settings, generated installers or released artifacts have been migrated. Inventory those surfaces before marking the migration complete. Preserve the explanation that KDE Plasma Bigscreen is the upstream platform. Keep VacuumTube, Stremio, Couchside, Flimmer and their authors' attribution. The fork repository named filmmer contains the application Flimmer.
+
+| Surface | Examples inspected | Migration policy |
+|---|---|---|
+| Display copy | Installer plan in src/bigscreen_suite/install.py, update unit Description, desktop Name, AppStream names, settings labels, README titles, issue templates and screenshots | Update product-owned display text first. Preserve legitimate KDE technology names and original license notices. |
+| Discovery and desktop activation | .desktop basenames, Flatpak application IDs, bigscreen URI scheme, org.bigscreen service names, MPRIS identities | Keep stable during display renaming. For any required replacement, ship a provider that accepts both identifiers and map them to one running instance. |
+| Python and user data | Package and import names, executable entry points, ~/.config paths, XDG data, release state and current symlinks | Keep old entry points usable. If a path must move, explicitly detect both formats and an interrupted migration, preserve permissions and data and record a rollback point. |
+| System services | User unit names, timer targets, updater commands and environment variable names | Maintain one updater and one active service. Use appropriate unit aliases during transition. Validate old timer/new service and old CLI/new provider before removing aliases. |
+| Distribution and automation | Organization URLs, Pages Flatpak refs, signing keys, release downloads, HACS repository, reusable workflows, versions.toml, CLI installer links and self-update | Continue servicing old URLs and preserve trust anchors. GitHub repository redirects alone do not migrate Pages origins or old signed Flatpak remotes. A maintainer owns redirect and signing-key continuity. |
+
+Before any identifier change, inventory consumers with git grep across all pinned revisions, including packaging and generated release assets. Create additive provider PRs, test an old client with the new provider, then update consumers. Keep the old download and update path alive until a real existing installation has updated through it, rebooted and recovered from an interrupted update. Owner approval is required for organization/repository renames and publishing releases. No rename is necessary for an independent public display name.
+
+The second-pass fixes retain all existing technical identifiers and historical finding IDs. Credential-origin checks, active-token revocation and uninstall failure handling require no naming migration or synchronized component release. None of the new PRs renames an organization, repository, D-Bus interface, unit, package or storage path.

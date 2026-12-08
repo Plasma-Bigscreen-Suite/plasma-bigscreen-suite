@@ -100,11 +100,14 @@ def install_units(ctx: Context, auto_update: bool) -> bool:
     (ctx.paths.units / SERVICE).write_text(
         service.replace("@PROGRAM@", str(ctx.paths.program)), encoding="utf-8"
     )
-    ctx.system.systemctl("daemon-reload")
-    if auto_update:
-        return ctx.system.systemctl("enable", "--now", TIMER) == 0
-    ctx.system.systemctl("disable", "--now", TIMER)
-    return True
+    reloaded = ctx.system.systemctl("daemon-reload") == 0
+    if not reloaded:
+        ctx.out("Could not reload the user units; retry systemctl --user daemon-reload and the install.")
+    action = "enable" if auto_update else "disable"
+    changed = ctx.system.systemctl(action, "--now", TIMER) == 0
+    if not changed:
+        ctx.out(f"{TIMER} could not be {action}d; see: systemctl --user status {TIMER}")
+    return reloaded and changed
 
 
 def next_steps(ctx: Context, installed: list[str]) -> None:
@@ -162,7 +165,5 @@ def install(
     ctx.out("")
     for repo, result in results.items():
         ctx.out(f"{repo}: {result}")
-    if not units:
-        ctx.out(f"{TIMER} could not be enabled; see: systemctl --user status {TIMER}")
     next_steps(ctx, [repo for repo, result in results.items() if result in ("installed", "kept")])
     return 0 if units and "failed" not in results.values() else 1

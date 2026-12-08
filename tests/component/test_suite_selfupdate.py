@@ -95,6 +95,17 @@ def test_placing_the_running_release_again_only_checks_it(tmp_path, release_serv
     assert "is not the suite's link; left as it is" in tv.text
 
 
+def test_placing_a_release_preserves_an_existing_launcher_symlink(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    installed_at(tv, "1.0.0")
+    tv.ctx.paths.bin.mkdir(parents=True)
+    target = tmp_path / "custom-launcher"
+    tv.ctx.paths.launcher.symlink_to(target)
+    assert selfupdate.place(tv.ctx, Path("/nonexistent"), "1.0.0")
+    assert tv.ctx.paths.launcher.readlink() == target
+    assert "is not the suite's link" in tv.text
+
+
 def test_install_with_its_own_program_places_it_first(tmp_path, release_server):
     tv = television(tmp_path, release_server)
     source = tmp_path / "p.pyz"

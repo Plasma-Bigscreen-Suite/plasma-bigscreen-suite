@@ -32,3 +32,22 @@ The fetched default-head workflows reported success for Flimmer, Stremio, Vacuum
 ## Branding follow-up, 8 December 2026
 
 The source assessment above retains its original revisions. A subsequent README-only inspection of all twelve default branches confirmed Velune display branding in the profile and seven core-project introductions. Stremio TV, VacuumTube, Couchside and Flimmer retain their application names. The umbrella default branch is now at 23beaa6; its only change after the assessed 16ce267 is README branding. The central audit incorporates that change. This follow-up does not claim a repeated full source or dependency audit of the other repositories.
+
+## Second-pass source scopes, 8 December 2026
+
+These are the default revisions refreshed for this pass. The scopes below identify what was actually read; they do not claim exhaustive renewed inspection of every file or dependency. No additional finding in a limited scope is not a security certification.
+
+| Repository | Default revision | Second-pass scope | New confirmed findings |
+|---|---|---|---|
+| .github | 926dd8d | Profile, naming transition, contribution and testing claims | None in this documentation pass |
+| plasma-bigscreen-suite | 23beaa6 | Installer state, fetch, uninstall, self-update and existing audit PR overlap | Existing findings remain; exhaustive own-removal and concurrent-updater fault coverage remains open |
+| bigscreen-bridge | c8e5fa6 | Pairing storage/reload, authorization, WebSocket command and push paths, updater extraction and recovery | LRS-26 |
+| ha-bigscreen-bridge | 59d0766 | Client handshake, pending commands, pairing errors, update entity and reconnect boundary | None newly reproduced; malformed reply coverage remains a follow-up |
+| bigscreen-remote | e0dfcd6 | Installer/uninstaller, self-update delegation, input-handler handoff and unit ownership | LRS-21 |
+| plasma-glance | b936d21 | Installer/uninstaller, staged activation, updater and trusted HTTP redirect/size handling | LRS-23 |
+| plasma-ambient | 0096402 | Installer/uninstaller, staged updater, HTTP redirect policy, file replacement and limits | LRS-24 |
+| plasma-assist | ececc35 | Uninstaller, release activation, staged/offline updates and GitHub download adapter | LRS-22 |
+| couchside | 61f06a4 | Guest/admin endpoint gates, body and image limits, guest offer handling and pairing-log tail | No new reproduced finding; existing guest-recency PR remains necessary |
+| stremio-tv | 429bc54 | Standalone updater and existing checksum PR, web UI HTML insertion and native/browser boundary | No additional reproduced finding; native renderer validation remains open |
+| VacuumTube | 914bc61 | Overlay update/rollback scripts, control socket ownership, permissions, limits and upstream Electron settings | No additional reproduced finding; do not classify upstream settings alone as a verified exploit |
+| filmmer | 6998bda | HTTP authentication and origins, stream relay/recorder, supported Qt build and real HTTP test fixtures | LRS-25, LRS-27, LRS-28 |

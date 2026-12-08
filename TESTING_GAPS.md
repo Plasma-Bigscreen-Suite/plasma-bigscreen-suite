@@ -26,3 +26,38 @@ The umbrella fake startup test sampled a D-Bus name and a buffered readiness mes
 On the timer-control branch, both injected systemctl failures reproduced before the fix. All 16 suite installer component tests passed afterward. On the launcher branch, the original installer replaced a dangling user-owned symlink. All 14 self-update component tests passed after the fix. The Assist integration suite separately passed 21 tests, including HA unavailability and voice interruption recovery on a private bus.
 
 The new Assist installer fixture passed both pip/venv and uv installation on the managed proxy. With the wakeword extra installed, all 1,033 executed Python tests passed and one skipped. The stricter local combined line-and-branch threshold remained at 99.93% (three uncovered branches). An additional 22 Assist contract checks passed on private buses. The release download fix passed all 675 umbrella tests with 100% combined line coverage, including normal and interrupted responses from a loopback TLS server.
+
+## Second-pass failure injection and native tests
+
+All new reproductions ran in disposable Linux ARM64 containers. The Python environment used Python 3.12.16; native tests used Debian 13, Qt 6.8.2 and GCC 14.2. No host session bus, display, microphone, input device or production service was exposed to the containers.
+
+| New behavior | Before repair | After repair | Remaining validation |
+|---|---|---|---|
+| Remote uninstall after failed timer/service stop | Both new cases returned success and removed installed files | `PYTHONPATH=src python -m pytest -q -p no:cacheprovider tests/component/test_install.py`: 57 passed as UID 1000, zero skips | Actual input/CEC device release under a user systemd manager |
+| Assist uninstall after failed timer/service stop | Both new cases returned success | `PYTHONPATH=src python -m pytest -q tests/component/test_install.py`: 55 passed | Actual microphone process and user systemd shutdown |
+| Glance uninstall and retry | New timer/service Qt Test rows returned 0 instead of 1 | Full existing installer test binary: 28 Qt Test results passed, zero failures/skips | Full native rendering, installed service and packaging |
+| Ambient uninstall and retry | New timer/service Qt Test rows returned 0 instead of 1 | Full existing installer test binary: 27 Qt Test results passed, zero failures/skips | Full native idle/rendering, installed service and packaging |
+| Bridge active-client revocation | A revoked connection received a successful command result and an unsolicited state frame | Pairing module: 13 passed. Installed package plus MQTT extra, `python -m pytest -q tests/unit tests/component`: 905 passed | Hosted real-HA integration and supported deployment combinations |
+| Flimmer fallback credentials and redirect credentials | Real HTTP challenges received credentials at another origin | New origin test plus all 14 CTest targets passed with the three Flimmer fixes applied together | Supported full application/Flatpak builds and deployment-specific authentication |
+| Flimmer recorder build | QPointer instantiated a cast to incomplete QNetworkReply in generated meta-object code | Moving recording() to the implementation allowed all 13 original test targets to compile | Other supported compilers and Qt versions |
+| Flimmer HTTP fixtures | Three existing auth scenarios failed across two targets on Qt 6.8.2; capitalized-only negative checks could miss lowercase headers | Proxy test alone: 18 passed. Combined Flimmer tree: all 14 targets passed, zero failures/skips | Hosted distro and architecture matrix |
+
+The initial Bridge broad run had four environment failures: no curl, no MQTT extra, and no installed package metadata. Correcting the disposable environment, without changing those tests, produced the 905-test pass. These were not counted as product findings.
+
+The native installer binaries were compiled directly from their existing Qt Test source and StubHome helpers in a temporary CMake harness linking Qt6::Core and Qt6::Test. The harness supplied GLANCE_SOURCE_DIR=/work or AMBIENT_SOURCE_DIR="/work" as required. The commands were `cmake -S /harness -B /tmp/build -DINSTALLER_TEST=/work/tests/component/<test source>`, `cmake --build /tmp/build -j4`, and `/tmp/build/installer`. This executes the real shell installer against fake releases and systemctl; it does not build or launch a real overlay.
+
+For Flimmer the temporary harness compiled the repository's existing tests/CMakeLists.txt without pulling the app's KDE/QML runtime into the test build:
+
+```cmake
+cmake_minimum_required(VERSION 3.21)
+project(velune_audit_tests LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Sql Qml Test)
+enable_testing()
+set(PROJECT_SOURCE_DIR "${AUDIT_SOURCE_DIR}")
+add_subdirectory("${AUDIT_SOURCE_DIR}/tests" tests)
+```
+
+Configure it with `cmake -S /harness -B /tmp/qt-build -DAUDIT_SOURCE_DIR=/tmp/combined`, then run `cmake --build /tmp/qt-build -j4` and `ctest --test-dir /tmp/qt-build --output-on-failure`. The combined source copy applied the origin fix, the recorder getter fix and the HTTP fixture fix; all 14 targets passed after the final redirect regression. No default branch was merged, test skipped, coverage gate lowered or production release created.

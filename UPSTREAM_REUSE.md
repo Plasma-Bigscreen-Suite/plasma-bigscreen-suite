@@ -13,3 +13,7 @@ Inspected KDE libraries/bigscreen-ui at ef7d939b8de6485ae2a64a7bce21182cd7991df6
 | Bridge, HA, umbrella, profile | Backend, platform-native HA entities, CLI and documentation. | No graphical toolkit dependency is justified for these interfaces. |
 
 For a pilot, verify all actions using only arrows, OK and Back, a visible focus indicator under dark and light themes, accessible names/roles, large font settings, translated text expansion, 1080p and 4K with overscan. Run a Wayland session and a screen reader. There is no recorded pass for these checks in this audit. A minimal focus-return or key-repeat defect reproducible in an upstream example is a candidate for KDE. Suite-specific interruption policy stays in the bridge.
+
+## Newly confirmed Flimmer fixes
+
+The HTTP-origin credential boundary and the incomplete QNetworkReply getter are candidates for review by Flimmer's upstream maintainers after the fork PRs are reviewed. They correct shared Qt networking/build behavior and do not require Bigscreen UI changes. The HTTP fixture repair preserves actual credential-value and playback assertions across Qt versions. No upstream PR, message or new maintenance obligation has been created by this audit.

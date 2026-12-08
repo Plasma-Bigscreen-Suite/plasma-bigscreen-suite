@@ -10,3 +10,9 @@
 ## Maintenance burden
 
 There are five independently updating TV services, an umbrella updater, a separately versioned HA integration, and four applications with different distribution models. Linux/Qt updates, a moving CI dependency and two architectures make maintenance a recurring assignment. A practical planning estimate is one maintainer-day to review these small fixes and several engineer-days for the first supported-image and hardware pass. This excludes any toolkit migration, Electron toolchain major upgrade and exhaustive source review. Ongoing effort depends on release cadence and who owns physical regression testing.
+
+## Second-pass review order and remaining effort
+
+Review Bridge #27 and Flimmer #7 as security fixes, alongside the earlier checksum PRs. Remote #15, Assist #19, Glance #12 and Ambient #15 share the uninstall failure pattern but can release independently. For Flimmer's complete Qt 6.8.2 test suite, land its build correction (#8) and header fixture correction (#9) before repeating the origin-security suite (#7); the production fixes themselves have no cross-release dependency.
+
+Eight additional PRs increase the review queue without introducing a shared runtime or dependency migration. Allow roughly one to two maintainer-days for review/revalidation of this batch, plus several engineer-days for the first supported-image and physical regression pass. This is a planning estimate, not measured effort. Exhaustive source review, dependency/toolchain remediation, distribution packaging and hardware coverage are still substantial work. Rights-holder licensing decisions and ownership of recurring hardware testing remain outstanding.

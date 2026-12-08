@@ -1,6 +1,6 @@
-# Living Room Suite
+# Velune
 
-> **Independent project:** Living Room Suite is part of the [Living Room Suite](https://github.com/Plasma-Bigscreen-Suite), an unofficial, independent project for Linux television setups. It is not affiliated with or endorsed by KDE. Existing repository, release, package, command and service identifiers remain unchanged during the naming transition.
+> **Independent project:** [Velune](https://github.com/Plasma-Bigscreen-Suite) is an unofficial, independent project for Linux television setups. It is not affiliated with or endorsed by KDE. Existing repository, release, package, command and service identifiers remain unchanged during the naming transition.
 
 Umbrella repository for the KDE Plasma Bigscreen ecosystem in this organization: the shared
 interface contracts, the architecture and decisions, the compatibility matrix, the installer and

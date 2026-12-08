@@ -22,3 +22,9 @@ The revision column identifies the default-branch checkout inspected on 7 Decemb
 At this revision the umbrella pins Bridge 0.4.1, Remote 0.6.0, Glance 0.3.0, Ambient 0.2.0, Assist 0.3.0 and HA 0.7.0. It also records Stremio 0.8.1, Couchside 0.10.0 and VacuumTube 100.0.0. Flimmer is commented out. The application section explicitly disclaims cross execution. Couchside's ref identifies a signing key and a moving repository. That key establishes signer identity, not installation of the exact version in the table.
 
 The existing docs/architecture.md records a dated reference television inspection. Claims about no VacuumTube CI/releases and HA entity/test absence should only be read as historical. The live assessment above is tied to source revisions. Full per-dependency provenance, artifact reproduction and physical validation remain open.
+
+## Release and build history
+
+The release API returned no published release for Flimmer or the profile. VacuumTube has v100.0.0 and v100.0.1 for the bridge overlay. While the checkouts were under test, the release feed listed Bridge v0.7.1, Ambient v0.6.1 and Assist v0.8.1 beyond the originally fetched tag inventory. This illustrates why a claim about compatibility needs the exact version pair and revision.
+
+The fetched default-head workflows reported success for Flimmer, Stremio, VacuumTube, Remote, Couchside, HA, Assist, Ambient and Bridge. Glance's unit setup job failed at its inspected head, and the umbrella's report job failed at its inspected head. The profile had no run. These historical results are distinct from current audit-branch CI.

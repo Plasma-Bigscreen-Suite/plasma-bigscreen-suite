@@ -17,3 +17,17 @@ For a pilot, verify all actions using only arrows, OK and Back, a visible focus 
 ## Newly confirmed Flimmer fixes
 
 The HTTP-origin credential boundary and the incomplete QNetworkReply getter are candidates for review by Flimmer's upstream maintainers after the fork PRs are reviewed. They correct shared Qt networking/build behavior and do not require Bigscreen UI changes. The HTTP fixture repair preserves actual credential-value and playback assertions across Qt versions. No upstream PR, message or new maintenance obligation has been created by this audit.
+
+## LRS-12 first implementation PR
+
+[Glance #13](https://github.com/Plasma-Bigscreen-Suite/plasma-glance/pull/13) pilots Qt Quick
+Controls Basic TextField in the existing text-entry page. This uses Qt's placeholder/editor and
+accessible editable-text interface while keeping the tested controller's key routing, Save/Cancel,
+focus return and on-screen-keyboard policy. QuickControls2 is declared explicitly at configure
+and link time. It introduces no KDE Frameworks dependency, consistent with Glance's build rules.
+The existing TV focus outline and layout remain application-owned.
+
+This deliberately starts with one ordinary editor, not a new shared settings service. Offscreen
+editor tests and accessibility interface assertions are part of the PR; physical remote,
+screen-reader and deployed input-method checks remain required before extending it to the other
+settings surfaces. LRS-12 remains open until broader adoption and runtime parity are validated.

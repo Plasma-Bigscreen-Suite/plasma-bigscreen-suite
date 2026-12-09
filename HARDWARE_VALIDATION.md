@@ -83,3 +83,13 @@ All synthetic Glance overlays were dismissed. Original Stremio playback state wa
 ### PC suspend remains blocked on a wake path
 
 The account cannot write the RTC wake alarm. The network device reports wakeup disabled, and no usable Wake-on-LAN capability was available through the unprivileged ethtool query. No PC suspend was attempted because automatic recovery could not be established. Repeated PC suspend and receiver/adapter unplug tests remain pending; the owner's authorization is retained, but a working wake mechanism or someone available to wake the PC is still required. The Remote #16 fix has automated before/after evidence and passing CI, not a claimed repeated physical-suspend pass.
+
+## Installed Flatpak decode and notice inspection
+
+The installed Stremio TV 0.10.2 bundle (commit ac95176e2f14b791652898b5e798ab225c54ca843aa2bbfab173a71187f7ceeb) uses org.kde.Platform/x86_64/6.10. Its own FFmpeg also decoded the synthetic H.264 (48 frames) and HEVC Main10 (24 frames) clips through forced VA-API hardware output and hwdownload with zero errors. The sandbox's radeonsi driver identified Mesa 26.2.7 and VA-API 1.22, distinct from the host driver. The temporary source directory was granted read-only for each invocation; no persistent Flatpak permission override was written. This verifies the packaged FFmpeg decode path, not the application's selection of a libmpv decoder or visible HDMI/HDR output.
+
+The installed 0.10.2 bundle has no /app/share/licenses/stremio-tv directory. It predates the merged #56 notice changes; passing source/package CI does not retroactively add notices to an old installed artifact. The new license packaging still needs verification after an ordinary release reaches this host. The source grant and full corresponding-source inventory remain separate questions.
+
+A minimal live Bridge check returned HTTP 200 for /health and HTTP 401 for an unauthenticated /ws request. The listener is on all IPv4 interfaces; this confirms authentication rejection, not encrypted transport or a production network exposure assessment. LRS-15 remains open.
+
+The owner subsequently requested skipping PC suspend for now. That choice supersedes the earlier request for someone available to wake the PC; continue other checks without attempting PC suspend.

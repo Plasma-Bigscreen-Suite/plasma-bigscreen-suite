@@ -28,3 +28,7 @@ The manifest builds FFmpeg with --enable-gpl and --enable-version3. FFmpeg's own
 For a finished release, inventory the actual bundled libraries, Qt/Chromium runtime, fonts and other assets; retain their copyright/license notices; and associate the exact source and build modifications with the distributed binaries. The manifest pins and source repository links are useful inputs, but this pass has not verified a complete corresponding-source artifact or all notices inside the final runtime. Root MIT text alone does not close that work.
 
 LRS-13 stays open while Remote's license is undecided. No license was invented for Remote or the organization profile, and no upstream copyright or license was removed to make a check pass.
+
+## Installed release boundary
+
+Live inspection found Stremio TV 0.10.2, bundle commit ac95176e2f14b791652898b5e798ab225c54ca843aa2bbfab173a71187f7ceeb, without the new /app/share/licenses/stremio-tv directory. This is an older installed artifact, not evidence that merged #56's package-file comparisons failed. Recheck the installed notices after an ordinary release includes that change. No manual release or application replacement was performed by this audit.

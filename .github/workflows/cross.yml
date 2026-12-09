@@ -1,7 +1,8 @@
 # The cross-repository tests (tests/cross): the real bridge and components, built at the releases
 # of versions.toml (or at `refs`), run together on private buses in the image the components build
 # in (ubuntu 24.04 with the KDE neon user archive). Called by ci.yml on every change and by
-# versions.yml before it proposes a new tested set.
+# versions.yml before it proposes a new tested set. Ref overrides also exercise independent
+# single-component advances and peers left behind, using a bounded, deduplicated matrix.
 name: Cross-repository tests
 
 on:
@@ -21,7 +22,29 @@ on:
 permissions: {}
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Plan independent update combinations
+        id: plan
+        env:
+          BIGSCREEN_CROSS_REFS: ${{ inputs.refs }}
+        run: echo "matrix=$(python3 packaging/compatibility.py)" >> "$GITHUB_OUTPUT"
+
   cross:
+    name: Cross (${{ matrix.id }})
+    needs: plan
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     container:
@@ -33,7 +56,7 @@ jobs:
     env:
       # Parsed with a strict name=ref pattern in Python (tests/cross/support/builds.py), never
       # expanded in a shell.
-      BIGSCREEN_CROSS_REFS: ${{ inputs.refs }}
+      BIGSCREEN_CROSS_REFS: ${{ matrix.refs }}
       XDG_RUNTIME_DIR: /tmp/xdg-runtime
     steps:
       - name: Tools the checkout needs
@@ -55,7 +78,7 @@ jobs:
       - uses: shreyasajj/ci/actions/test-level@latest
         with:
           level: integration
-          id: cross
+          id: cross-${{ matrix.id }}
           command: >-
             /opt/cross-venv/bin/python -m pytest tests/cross -p no:cacheprovider
             --junitxml="$CI_RESULTS_DIR/cross.xml" --cov --cov-report=xml:"$CI_COVERAGE_DIR/cross.xml"

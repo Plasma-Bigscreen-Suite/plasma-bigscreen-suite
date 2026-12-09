@@ -39,7 +39,7 @@ def built():
 
 def pytest_terminal_summary(terminalreporter):
     for name, item in BUILT.items():
-        terminalreporter.write_line(f"cross: built {name} {item.ref} at {item.commit[:12]}")
+        terminalreporter.write_line(f"cross: built {name} {item.ref} at {item.commit}")
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)

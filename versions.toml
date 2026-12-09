@@ -1,7 +1,8 @@
 # The tested set: one release of each repository, the releases the cross-repository tests
 # (tests/cross) last passed against together. A fresh install by `get.sh` starts from these
 # releases; from then on every component follows its own latest release through its own updater
-# (docs/updates.md). The cross tests build exactly these tags.
+# (docs/updates.md). Ordinary cross CI builds these tags; proposed changes also run selected
+# mixed-version combinations (docs/updates.md, Compatibility checks).
 #
 # Changed only by the `versions` workflow (.github/workflows/versions.yml): when every repository
 # has a newer release, it runs the cross tests against the new set and, when they pass, opens a

@@ -1,6 +1,6 @@
 # Hardware validation plan and evidence
 
-Status on 8 December 2026: no non-production hardware target has been specified for this pass. No physical test below is marked passed. The existing automated tests and the new installer failure injections use isolated sessions, fake devices or software rendering. They remain useful evidence without establishing behavior on a television, receiver, microphone or GPU.
+Initial status on 8 December 2026: no hardware target had been specified. The owner subsequently supplied a live TV host; the non-disruptive results below supersede that initial access blocker. The interactive lab cases remain pending. The existing automated tests and the new installer failure injections use isolated sessions, fake devices or software rendering. They remain useful evidence without establishing behavior on a television, receiver, microphone or GPU.
 
 ## Evidence boundary
 
@@ -35,4 +35,32 @@ Use a non-production login and test hardware, with synthetic media and a test HA
 
 For each case record: date, source revisions, hardware/software matrix, exact commands or remote actions, expected outcome, observed outcome, log excerpts with secrets removed, and pass/fail/blocker. Repeat recovery tests through a second failure/reconnect rather than stopping at the first success. A green CI job or a screenshot alone must not be substituted for the observed physical outcome.
 
-Do not run the installer, microphone capture, input grabs, power actions, suspend or reboot against a production installation as part of this audit. The physical pass remains pending until a lab target is supplied. This does not block merging independent, verified code fixes under the owner's CI-based merge authorization.
+Do not run the installer, microphone capture, input grabs, power actions, suspend or reboot against a production installation as part of this audit. The live host is reachable; destructive recovery and interruption tests still need a suitable test window. This does not block merging independent, verified code fixes under the owner's CI-based merge authorization.
+
+## Live host inspection, 8 December 2026
+
+The owner supplied SSH access and turned on the TV after initial connection timeouts. The system is KDE neon 24.04 on x86-64, kernel 7.0.0-42-generic, Plasma/KWin 6.8.2 and Python 3.12.3. The GPU is an AMD Radeon 680M using Mesa radeonsi 25.3.6; PipeWire is 1.6.0. No network addresses, account credentials, tokens or household media content are included here.
+
+| Check | Observed result | Scope |
+|---|---|---|
+| Service readiness | Bridge, Remote, Glance, Ambient and Assist active; each owns its expected D-Bus name | Running snapshot, not recovery certification |
+| Component reads | Glance 0.5.4, Ambient 0.6.2 and Assist 0.8.3 answer get_state successfully with idle state and advertised capabilities | Read-only application contract calls; no activation/dismissal |
+| Remote/CEC | CecConnected=true, TvPower=on and ActiveSource=self; sole CEC-device holder reported by fuser is cec-client, parented by Remote | Confirms ownership/connection at inspection, not hotplug or power-cycle recovery |
+| Sleep inhibitor | systemd-inhibit lists Remote's sleep delay inhibitor | Confirms current lock, not reacquisition on repeated suspend |
+| Input access | Remote has input and uinput descriptors; XING WEI receiver and Pulse-Eight CEC adapter device links present | No input grab, synthetic key injection or physical unplug was performed by this audit |
+| H.264 GPU decode | Generated two seconds of 640x360, 24 fps synthetic video. Forced VA-API hardware output, downloaded NV12 frames and decoded to null: 48 frames, zero errors, exit 0 | Actual hardware decode on this host; no display, sound or application playback claim |
+| HEVC Main10 GPU decode | Generated one second of 320x180 10-bit video. Forced VA-API output, downloaded P010 frames and decoded to null: 24 frames, zero errors, exit 0 | Actual 10-bit hardware decode; does not establish HDR display, high-resolution performance or passthrough |
+| Audio enumeration | HDMI 5.1 output and USB capture/input devices visible in PipeWire, with an existing media stream | No capture, volume/routing change, audible test or restoration test |
+| Storage | About 363 GiB available on the installation filesystem | Snapshot only; no disk-exhaustion injection |
+
+The generated clips lived in temporary directories removed after each test. The decode commands explicitly required VA-API frames and hwdownload, so a successful software-only decode could not satisfy these checks. They used the host FFmpeg, not the separate Flatpak runtimes. Physical focus, HDMI output correctness, actual app decoder selection and both shipped architectures remain unverified.
+
+### Operational observations
+
+Assist and Glance updater services were in configured five-minute retry states after DNS failures, and the Stremio updater retained a failed result after the same DNS failure. Earlier logs show successful updates. github.com and api.github.com subsequently resolved. No updater was restarted or installed version changed manually; this is not yet a reproduced application defect. Couchside has two historical failed launch units (exit 134 and exit 1), while current Couchside Flatpak processes exist; the short logs do not establish a root cause.
+
+The live session had an active media stream. No suspend, reboot, power command, overlay activation, input grab or microphone recording was performed. Availability for interruption tests was requested separately. These tests do not change the pending results in the interactive matrix above.
+
+### New source finding exposed by the hardware review
+
+LRS-30: SleepWatcher awaited the entire CEC resume callback before retaking its delay inhibitor or processing another PrepareForSleep event. A blocked recovery therefore left no delay lock and prevented preparation for a second suspend. Two isolated regression tests failed on current main. [Remote PR #16](https://github.com/Plasma-Bigscreen-Suite/bigscreen-remote/pull/16) immediately retakes the inhibitor, supervises recovery separately, and cancels/joins stale recovery on a subsequent sleep event or shutdown. The full isolated Linux ARM64 Python 3.12.16 suite passed 901 tests without skips and retained 100% line coverage. Required hosted checks also passed and PR #16 merged. This follows [systemd's documented delay-inhibitor lifecycle](https://github.com/systemd/systemd/blob/main/docs/INHIBITOR_LOCKS.md). Repeated physical suspend remains a separate validation case.

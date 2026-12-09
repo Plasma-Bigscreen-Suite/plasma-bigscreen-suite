@@ -389,15 +389,19 @@ Since the next release of Assist (not yet checked by the contract-test kit):
   its hourly forecast (`weather.get_forecasts`) and sends the current conditions and the next six
   hours. Video cards are not supplied with data.
 - Voice timers (since the Assist release with voice timers; not yet checked by the contract-test
-  kit). On every Home Assistant connection Assist sends the integration's
+  kit). Once per Home Assistant connection Assist sends the integration's
   `bigscreen_bridge/timers/subscribe` (section 7), with `bridge_id` when the bridge's `Status()`
   gives `snapshot.device_id`, and puts the returned `device_id` into every `assist_pipeline/run`.
-  Any refusal means no timers: runs go without `device_id`, as before. A timer `started` or
-  `updated` while a turn is being answered offers Glance's `timer` card (`ends_at`, `duration`
-  at most 86400, `label` the timer's name) through `expand`, as any card. A countdown Assist
-  opened follows its timer: paused, cancelled or finished, it is dismissed; with a new end it is
-  opened again. Closing it never touches the timer. Assist does not announce a finished timer
-  (section 7 does). The device id is not in `get_state`.
+  Any refusal (`unknown_command`, `not_found`, anything else) means no timers until the next
+  connection: runs go without `device_id` and nothing changes. A running timer `started` or
+  `updated` while a turn is being answered (`processing` or `responding`, before its
+  `intent-end`) makes that answer offer Glance's `timer` card (`interactive`; `ends_at`,
+  `duration` at most 86400, `label` the timer's name) through `expand`, as any card; the offer is
+  withdrawn while the timer is not running. A countdown Assist opened follows its timer, also
+  after later turns: paused, cancelled or finished, it is dismissed (if it is the card of the
+  answer on screen, that answer comes back); with a new end it is opened again. Closing it never
+  touches the timer. Assist never announces a finished timer (the integration does, section 7).
+  The device id is not in `get_state`.
 
 `set_wake_word` with `enabled: true` and `mode: "off"` is `invalid_request`; `enabled: false`
 keeps the stored mode; a mode this installation cannot provide is `unsupported`.

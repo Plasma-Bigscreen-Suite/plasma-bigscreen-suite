@@ -20,6 +20,8 @@ subsequent source inventory, component revisions and validation results, see the
 | `VacuumTube` | Fork of `shy1132/VacuumTube` (Electron, YouTube TV). Fork-owned control hook on a Unix socket, installed as an overlay on the Flathub build. | No CI, no releases, manual rebuild after every Flathub update. |
 | `filmmer` | Mirror of `jclsn/flimmer` (Qt IPTV player). `main` has no fork code; the control hook is an open pull request that needs rebasing onto upstream's refactor. | Upstream's workflow; work happens as upstream pull requests. |
 
+Couchside's guest-portal integration is between Couchside and an external portal. It is not a
+suite contract and is not described in [contracts.md](contracts.md).
 
 
 What each repository exposes, what is reusable, what is missing and what is wrong today is in

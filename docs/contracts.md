@@ -418,6 +418,9 @@ envelope. It accepts only `get_state`, `focus`, `play`, `pause`, `stop`, `seek`,
 `mute`, `unmute`, `update_check` and `update_install` (section 11), with the arguments and
 validation of the same WebSocket commands. The
 session bus is trusted as the logged-in user, as for the bridge's existing Status interface.
+`focus` cannot bring back "the previous application": it takes the bridge's fixed application
+list and launches an application that has no window. That is why the remote does this itself,
+through KWin (section 8).
 
 ## 7. Home Assistant integration additions
 
@@ -470,7 +473,7 @@ argument is replaced by a new UUID on every press (the same one in every argumen
 which gives each request its id; nothing else is substituted.
 
 State conditions: `[state.NAME]` with `service`, `path`, `interface`, `property`; and on a button
-an ordered `when = [ { state = "NAME", equals = "value" | in = [...], tap = ..., hold = ..., repeat = ..., double = ... } ]`
+an ordered `when = [ { state = "NAME", equals = "value" | in = [...], tap = ..., hold = ..., repeat = ..., double = ... | normal = true } ]`
 list tried before the existing `apps` / `global` / `default` bindings. Values are compared as exact text (booleans as
 `true`/`false`, integers in decimal; other types match nothing), and reading a state never starts
 its service. A condition whose service
@@ -497,13 +500,40 @@ Since the next release of the remote:
   Glance `open` with `experience` `tv-controls`. D-Bus activation starts Glance when it is not
   running.
 
-Back routing (since the next release of the remote; a preset set, off until the user assigns
-it): an ordered `when` list on the Back button. The first match wins and a press runs one action:
+Also since the next release of the remote:
 
-1. Glance `State` in `interactive`, `fullscreen`: the key passes to Glance as an ordinary Back
-   (section 2, Input).
-2. Assist `Presented` = `true`: Assist `back` (section 4).
-3. Otherwise: the key as normal, to the application in front.
+- A `when` entry may say `normal = true` instead of an action: while it holds, the key does what
+  it does with no button on it (passed on, pressed and released as on the remote), and the
+  entries after it are not tried. It takes no `tap`, `hold`, `repeat`, `press` or `release`.
+  What a press does is decided as the key goes down; a key passed on is released exactly once.
+- One built-in state needs no `[state.NAME]` table: `previous_app`. It is `true` while the home
+  screen (Plasma's desktop window) is in front and the application that was in front before it
+  (a normal window the task bar shows) is still open, else `false`. The remote keeps that window
+  in memory only, from its own KWin script, and forgets it when the window closes, when the
+  session locks, when KWin restarts and when the daemon restarts. Until KWin has reported, the
+  state is unknown and matches nothing. A `[state.previous_app]` table in the file comes first.
+- Action `{ focus = "previous" }`: KWin activates the remembered window. Without KWin it does
+  nothing and logs a warning.
+- Presets "Assistant: back" (Assist `Execute` `back`) and "Go back to the previous app"
+  (`{ focus = "previous" }`).
+
+Back routing (since the next release of the remote): an ordered `when` list at the front of the
+Back button's list. The first match wins and a press runs one action:
+
+1. Glance `State` in `interactive`, `fullscreen`: `normal = true`, so Glance gets an ordinary
+   Back (section 2, Input) and nothing else happens.
+2. Assist `Presented` = `true`: Assist `back` (section 4); the key is not passed on.
+3. `previous_app` = `true`: `{ focus = "previous" }`; the key is not passed on.
+4. Otherwise: the key as normal, to the window in front.
+
+It is off until the user turns it on. The settings app turns the whole routing on or off in one
+step ("Back closes the assistant"): it writes or removes exactly these three entries and the
+`[state.glance]` (Glance `State`) and `[state.assist_presented]` (Assist `Presented`) tables;
+entries written by hand keep their order after them. It refuses, and says why, rather than guess:
+when one of those tables in the file names another property, when Back already has its own entry
+for `glance`, `assist_presented` or `previous_app`, or when the three entries were changed by
+hand. A Glance or Assist that is absent, or an Assist without `Presented`, is a state that is not
+known, so its row does not apply.
 
 This is why the Back press that closes a card (a Glance surface) cannot also dismiss Assist or
 reach the application underneath: each further step needs a further press.

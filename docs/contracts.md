@@ -295,21 +295,41 @@ Since the next release of Assist (not yet checked by the contract-test kit):
   A further follow-up needs a new utterance and a new decision. The microphone is closed while
   Home Assistant processes and speaks. With `press`, the turn ends and the next press of the
   button answers, in the same conversation.
-- `back` (none) → `{"action": "collapsed" | "dismissed" | "none"}`. `collapsed`: an expanded
-  card that Assist opened was closed, and the compact overlay with the original question and
-  answer shows again; nothing is run again. `dismissed`: the compact overlay was in front; the
-  turn is cancelled, the microphone closed, the speech stopped and the overlay removed. Keyboard
-  focus never left the application underneath, because the Assist overlay takes none. `none`:
-  nothing of Assist was on screen. One `back` does exactly one of these. `back` is listed in
-  `capabilities` always. A client tells an Assist without it by its absence from
-  `capabilities`, and by the missing `presented` key.
-- Property `Presented` (`b`, read-only, with `PropertiesChanged`): true while anything of Assist
-  is on screen (a turn, an answer still shown, a question waiting, or an expanded card it
-  opened). It exists so the remote can route Back with a state condition (section 8).
-  `get_state` adds `presented` (bool, the same value) and `expanded` (`null` or the Glance
-  experience id of the card Assist opened).
-- Expanded cards (weather, timer, video) are Glance experiences that Assist opens with Glance's
-  `open` (section 2). Assist never draws them itself. Closing a timer card never stops the timer.
+- `back` (none) → `{"action": "collapsed" | "dismissed" | "none"}`. `collapsed`: a card that
+  Assist opened was open; Assist dismisses it on Glance, and the compact overlay shows the same
+  question and answer again for the time it takes to read them. Nothing is asked or spoken again.
+  `dismissed`: something else of Assist was on screen; the turn is cancelled, the microphone
+  closed, the speech stopped, the conversation ended and the overlay removed. Keyboard focus
+  never left the application underneath, because the Assist overlay takes none. `none`: nothing
+  of Assist was on screen. One `back` does exactly one of these. A card that Glance closes itself
+  (its own Back, while it has the keyboard) ends in the same state as `collapsed`: Assist sees it
+  gone through Glance's `StateChanged` and `get_state`.
+- `expand` (none) → `{"experience": s}`: opens the card of the answer on screen as a Glance
+  experience, with Glance's `open` (section 2). A card opens only on `expand`, never by itself.
+  Errors: `not_found` when nothing on screen has a card, or when the exchange ended or moved on
+  while Glance opened it; `busy` when Glance queued the card behind something it shows; Glance's
+  own error code when it refused `open` (`timeout` when it did not answer within 5 s,
+  `internal` when its reply was not a section 1 reply); and
+  `unavailable` when Glance is not on the bus or answered with a code outside section 1's list.
+  In the `not_found` and `busy` cases the card Glance opened is dismissed again.
+- `back` and `expand` are listed in `capabilities` always. A client tells an Assist without them
+  by their absence from `capabilities`, and by the missing `presented` key.
+- Read-only properties, each with `PropertiesChanged`: `Presented` (`b`): true while anything of
+  Assist is on screen (a turn, an answer still shown, a question waiting for a press, the compact
+  overlay brought back by `back`, or a card it opened); it exists so the remote can route Back
+  with a state condition (section 8). `Expandable` (`b`): the answer on screen has a card, Glance
+  offers that experience, and no card is open. `Expanded` (`s`): the Glance experience id of the
+  open card, `""` when none. `get_state` adds `presented` (bool), `expanded` (the experience id
+  or `null`) and `expandable` (the experience id `expand` would open, or `null`).
+- Cards are Glance experiences that Assist opens with Glance's `open` (section 2), only when
+  Glance is on the bus and lists the experience in `experiences`. Assist never draws them itself.
+  A card belongs to its answer: once that turn is over, cancelled, dismissed or followed by
+  another, it is no longer offered, and a card that is already open stays on Glance as Glance's
+  own. Closing a timer card never stops the timer.
+- What is built today: the weather card (Glance's `weather`). Home Assistant's `intent-end`
+  carries no forecast, so Assist asks Home Assistant separately for the weather entity's state and
+  its hourly forecast (`weather.get_forecasts`) and sends the current conditions and the next six
+  hours. Timer and video cards are not supplied with data yet.
 
 `set_wake_word` with `enabled: true` and `mode: "off"` is `invalid_request`; `enabled: false`
 keeps the stored mode; a mode this installation cannot provide is `unsupported`.
@@ -516,6 +536,8 @@ Also since the next release of the remote:
   nothing and logs a warning.
 - Presets "Assistant: back" (Assist `Execute` `back`) and "Go back to the previous app"
   (`{ focus = "previous" }`).
+- No preset opens an Assist card. A button can call Assist's `expand` with a `dbus` action, for
+  example in a `when` entry on a `[state.NAME]` table for Assist's `Expandable` property.
 
 Back routing (since the next release of the remote): an ordered `when` list at the front of the
 Back button's list. The first match wins and a press runs one action:

@@ -71,3 +71,7 @@ Merged umbrella main at 6b98c9b passed 682 tests with 100% combined line coverag
 ## Live hardware evidence and repeated-suspend regression
 
 [HARDWARE_VALIDATION.md](HARDWARE_VALIDATION.md) now records actual host GPU decode, D-Bus readiness, device ownership and inhibitor inspection. Remote #16 adds two tests that fail when resume recovery blocks the next suspend and inhibitor acquisition; all 901 tests pass after repair at unchanged 100% coverage. Interactive suspend/wake, media restoration, focus and microphone tests remain pending a suitable interruption window. No live installed source was replaced by this audit.
+
+## Controlled live tests after owner authorization
+
+Passive/fullscreen Glance state and hold cleanup, real Stremio pause/resume, overlapping interruption ownership, TV CEC standby/wake and local microphone open/close all produced the expected observations. Original paused playback and TV power on were restored. These results supersede the earlier lack of an interruption window. PC suspend remains pending a reliable wake path; physical focus, audible output, hotplug, lock, crash recovery and the second architecture remain open. [HARDWARE_VALIDATION.md](HARDWARE_VALIDATION.md) records the exact evidence boundaries.

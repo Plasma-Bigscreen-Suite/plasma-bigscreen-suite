@@ -6,6 +6,21 @@ Umbrella repository for the KDE Plasma Bigscreen ecosystem in this organization:
 interface contracts, the architecture and decisions, the compatibility matrix, the installer and
 the cross-repository tests. It holds no application source code.
 
+## What it looks like
+
+| | |
+| --- | --- |
+| [**Plasma Assist**](https://github.com/Plasma-Bigscreen-Suite/plasma-assist)<br>Voice assistant: the question and the spoken answer in a panel at the edge of the screen.<br>[![Plasma Assist](docs/screenshots/plasma-assist.png)](docs/screenshots/plasma-assist.png) | [**Plasma Glance**](https://github.com/Plasma-Bigscreen-Suite/plasma-glance)<br>Quick menu, cameras, cards and notifications over whatever is playing.<br>[![Plasma Glance](docs/screenshots/plasma-glance.png)](docs/screenshots/plasma-glance.png) |
+| [**Plasma Ambient**](https://github.com/Plasma-Bigscreen-Suite/plasma-ambient)<br>Screensaver and photo frame with the time, the date and the music playing.<br>[![Plasma Ambient](docs/screenshots/plasma-ambient.png)](docs/screenshots/plasma-ambient.png) | [**Bigscreen Remote**](https://github.com/Plasma-Bigscreen-Suite/bigscreen-remote)<br>What each remote button does on a press, a double press and a hold.<br>[![Bigscreen Remote](docs/screenshots/bigscreen-remote.png)](docs/screenshots/bigscreen-remote.png) |
+| [**Couchside**](https://github.com/Plasma-Bigscreen-Suite/couchside)<br>Music on the television with lyrics, and a QR code for guests to add songs.<br>[![Couchside](docs/screenshots/couchside.png)](docs/screenshots/couchside.png) | [**Stremio TV**](https://github.com/Plasma-Bigscreen-Suite/stremio-tv)<br>A film and series front end for the remote.<br>[![Stremio TV](docs/screenshots/stremio-tv.png)](docs/screenshots/stremio-tv.png) |
+| [**VacuumTube**](https://github.com/Plasma-Bigscreen-Suite/VacuumTube)<br>Its settings overlay (shown over a stand-in page).<br>[![VacuumTube](docs/screenshots/vacuumtube.png)](docs/screenshots/vacuumtube.png) | [**filmmer**](https://github.com/Plasma-Bigscreen-Suite/filmmer)<br>Live TV with a programme guide.<br>[![filmmer](docs/screenshots/filmmer.png)](docs/screenshots/filmmer.png) |
+| [**bigscreen-bridge**](https://github.com/Plasma-Bigscreen-Suite/bigscreen-bridge)<br>Bridge Status on the television: the service, Home Assistant, display, volume, focused app.<br>[![bigscreen-bridge](docs/screenshots/bigscreen-bridge.png)](docs/screenshots/bigscreen-bridge.png) | [**ha-bigscreen-bridge**](https://github.com/Plasma-Bigscreen-Suite/ha-bigscreen-bridge)<br>The television as a device in Home Assistant.<br>[![ha-bigscreen-bridge](docs/screenshots/ha-bigscreen-bridge.png)](docs/screenshots/ha-bigscreen-bridge.png) |
+| **The installer**<br>One line installs the tested set.<br>[![The output of bigscreen-suite install](docs/screenshots/installer.png)](docs/screenshots/installer.png) |  |
+
+The pictures are rendered off screen from each repository with stand-in content: every film and
+piece of music named is in the public domain, the artwork is drawn for the pictures, and the
+names, addresses and codes are invented.
+
 ## Install
 
 On the television, as its desktop user (no root), one line installs the core set (the bridge,

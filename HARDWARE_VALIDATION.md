@@ -59,8 +59,27 @@ The generated clips lived in temporary directories removed after each test. The 
 
 Assist and Glance updater services were in configured five-minute retry states after DNS failures, and the Stremio updater retained a failed result after the same DNS failure. Earlier logs show successful updates. github.com and api.github.com subsequently resolved. No updater was restarted or installed version changed manually; this is not yet a reproduced application defect. Couchside has two historical failed launch units (exit 134 and exit 1), while current Couchside Flatpak processes exist; the short logs do not establish a root cause.
 
-The live session had an active media stream. No suspend, reboot, power command, overlay activation, input grab or microphone recording was performed. Availability for interruption tests was requested separately. These tests do not change the pending results in the interactive matrix above.
+The live session had an active media stream. No suspend, reboot, power command, overlay activation, input grab or microphone recording was performed. This describes the initial non-disruptive pass. The owner subsequently authorized controlled interruption tests; the results below extend this evidence.
 
 ### New source finding exposed by the hardware review
 
 LRS-30: SleepWatcher awaited the entire CEC resume callback before retaking its delay inhibitor or processing another PrepareForSleep event. A blocked recovery therefore left no delay lock and prevented preparation for a second suspend. Two isolated regression tests failed on current main. [Remote PR #16](https://github.com/Plasma-Bigscreen-Suite/bigscreen-remote/pull/16) immediately retakes the inhibitor, supervises recovery separately, and cancels/joins stale recovery on a subsequent sleep event or shutdown. The full isolated Linux ARM64 Python 3.12.16 suite passed 901 tests without skips and retained 100% line coverage. Required hosted checks also passed and PR #16 merged. This follows [systemd's documented delay-inhibitor lifecycle](https://github.com/systemd/systemd/blob/main/docs/INHIBITOR_LOCKS.md). Repeated physical suspend remains a separate validation case.
+
+## Controlled interruption pass, 8 December 2026
+
+The owner explicitly authorized interrupting playback. Each operation used a bounded synthetic overlay or the already-loaded player and restored the original paused playback state. D-Bus Execute requests used unique IDs: initial trials reused an ID and received cached replies; those trials were discarded rather than counted as physical evidence. The normal installed Glance updater also advanced 0.5.4 to 0.5.5 during inspection; the successful overlay/media cases below used 0.5.5. The audit did not initiate that update.
+
+| Case | Action and observed result | Remaining limit |
+|---|---|---|
+| Passive overlay | Synthetic notification entered passive state, held no media interruption, then explicit dismissal returned to idle | State/ownership evidence; no screenshot or physical remote focus assessment |
+| Fullscreen overlay | Synthetic notification entered fullscreen, held a Glance interruption and returned to idle with no hold after dismissal | Physical stacking and keyboard focus still need visual/remote validation |
+| Real media restoration | Started the already-loaded Stremio player from its initial Paused state. Fullscreen Glance with pause_media=true produced Paused; dismissal returned it to Playing. Cleanup restored Paused after checking the same track identity | Confirms real player/bridge interaction; no audible quality, crash or device-reconnect claim |
+| Overlapping owners | While Glance held the player paused, created a second controlled Assist-owner interruption through Bridge. Dismissing Glance left the player Paused. Ending the final hold returned it to Playing; cleanup restored Paused and left zero audit holds | Exercises Bridge ownership, not an actual voice turn or speech/HA pipeline |
+| TV standby/wake | Remote's Standby changed reported TvPower from on to standby while CEC stayed connected. PowerOn restored on and ActiveSource=self after the TV's reporting delay | One TV cycle, not PC suspend. A temporary user timer provided a fallback PowerOn; it finished successfully and both transient units are inactive |
+| Microphone open/close | Assist.Local.TestMicrophone(true) returned testing=true and produced 11 Level signals during a 1.5-second window. TestMicrophone(false) returned testing=false and produced zero further signals during the next second. Streaming=false before, during and after | No audio was saved or sent to HA; microphone unplug, wake words, speech and acoustics remain untested |
+
+All synthetic Glance overlays were dismissed. Original Stremio playback state was restored, the TV reported on, the main services remained active, and no audit interruption was left behind. No permanent settings, credentials or volume changes were made.
+
+### PC suspend remains blocked on a wake path
+
+The account cannot write the RTC wake alarm. The network device reports wakeup disabled, and no usable Wake-on-LAN capability was available through the unprivileged ethtool query. No PC suspend was attempted because automatic recovery could not be established. Repeated PC suspend and receiver/adapter unplug tests remain pending; the owner's authorization is retained, but a working wake mechanism or someone available to wake the PC is still required. The Remote #16 fix has automated before/after evidence and passing CI, not a claimed repeated physical-suspend pass.

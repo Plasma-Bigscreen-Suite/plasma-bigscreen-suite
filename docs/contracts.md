@@ -149,15 +149,16 @@ older Glance by their absence from `experiences`; an older Glance answers `open`
 
 - `timer`: `params` `{"ends_at", "duration", "label"}`. `ends_at` is the end in UTC seconds (a
   number), `duration` whole seconds 1..86400, `label` an optional title (1..200). It shows a large
-  countdown that follows the clock. Presentations `interactive` and `fullscreen`. It needs no
-  network. Dismissing it changes nothing outside Glance: the timer itself is not stopped.
+  countdown that follows the clock. It needs no network. Dismissing it changes nothing outside
+  Glance: the timer itself is not stopped.
 - `weather`: `params` `{"title", "current", "hours"}`. `title` is optional (1..200). `current` is
   `{"condition", "temperature", "unit"}`: `condition` one of Home Assistant's weather condition
   ids, `[a-z-]{1,32}`; `temperature` a finite number; `unit` 1..16 characters. `hours` is a list
   of 0..8 `{"time", "condition", "temperature"}`, `time` as `HH:MM`, the other two as in
-  `current`.
-- Both have the media interruption policy `never` and are refused while the session is locked
-  (`locked`), as text content is (section 9).
+  `current`; it may be omitted, which is the same as an empty list.
+- Both support the presentations `interactive` and `fullscreen`. Both have the media
+  interruption policy `never` and are refused while the session is locked (`locked`), as text
+  content is (section 9).
 
 Since the next release of Glance, the `tv-controls` experience is the quick menu: a translucent
 panel at the side of the screen, one page of wide tiles in two columns, no scrolling. Every
@@ -219,13 +220,11 @@ only.
 Since the next release of Ambient, `configure` also accepts, and `get_state` reports, `scenery`:
 `photos` (default) or `motion`. `motion` streams licensed moving footage: `current.kind` is then
 `video` and `current.attribution` credits the footage. Browsing, previewing or enabling it stores
-nothing persistently. `get_state` adds `motion` (`{"available": bool, "scene": id or null,
+nothing persistently. `get_state` adds `footage` (`{"available": bool, "scene": id or null,
 "offline": [ids]}`: whether moving footage is available, the scene shown, the scenes that have an
-offline copy). This `motion` object is not the `configure` key `motion` (`full`, `reduced`,
-`none`), which keeps its meaning. Offline copies are made only by an explicit action in the
-settings window (`org.bigscreen.Ambient.Local`, section 10), never by `configure`. With `motion`,
-Ambient falls back to photos when the network is unavailable or the stream cannot be decoded
-smoothly. A client offers `motion` only to an Ambient that reports `scenery`; an older Ambient
+offline copy). Offline copies are made only by an explicit action in the settings window
+(`org.bigscreen.Ambient.Local`, section 10), never by `configure`. With `motion`, Ambient falls
+back to photos when the network is unavailable or the stream cannot be decoded smoothly. A client offers `motion` only to an Ambient that reports `scenery`; an older Ambient
 refuses the key with `invalid_request`. The contract-test kit does not check these keys yet.
 
 `albums` and `tags` match ANY of the listed ids; `people_match` applies to people only.
@@ -249,7 +248,7 @@ most recent activation ended; set before `State` returns to `idle`).
 | Command | Arguments | Result |
 | --- | --- | --- |
 | `activate` | `source` optional `remote` \| `wake_word` \| `home_assistant` \| `cli` | `{}`; `unavailable` without microphone or Home Assistant |
-| `cancel` | none | `{}` |
+| `cancel` | none | `{}`; `{"action": "dismissed"}` while a question asked back waits for a press (`follow_up` `press`): the question and its conversation are dismissed |
 | `set_wake_word` | `enabled` bool, `mode` optional | new `wake_word` object |
 | `set_muted` | `muted` bool | `{"muted"}` |
 | `get_state` | none | above |

@@ -67,3 +67,7 @@ Configure it with `cmake -S /harness -B /tmp/qt-build -DAUDIT_SOURCE_DIR=/tmp/co
 Merged umbrella main at 6b98c9b passed 682 tests with 100% combined line coverage under Python 3.12.16 in an isolated Linux ARM64 container as an unprivileged user. The configured coverage threshold stayed unchanged. Stremio dependency PR #55 passed 83 unit and 472 browser/component tests and its hosted checks. VacuumTube packaging-CI PR #7 passed its real node-gyp header extraction and Electron build matrix on Linux, Windows and macOS.
 
 [DEPENDENCY_REVIEW.md](DEPENDENCY_REVIEW.md) records the rejected tar override and actual consumer failure. [HARDWARE_VALIDATION.md](HARDWARE_VALIDATION.md) separates virtual/stub evidence from pending physical tests. [LICENSE_REVIEW.md](LICENSE_REVIEW.md) records installed-notice checks and remaining distribution evidence.
+
+## Live hardware evidence and repeated-suspend regression
+
+[HARDWARE_VALIDATION.md](HARDWARE_VALIDATION.md) now records actual host GPU decode, D-Bus readiness, device ownership and inhibitor inspection. Remote #16 adds two tests that fail when resume recovery blocks the next suspend and inhibitor acquisition; all 901 tests pass after repair at unchanged 100% coverage. Interactive suspend/wake, media restoration, focus and microphone tests remain pending a suitable interruption window. No live installed source was replaced by this audit.

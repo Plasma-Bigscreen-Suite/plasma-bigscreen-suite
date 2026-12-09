@@ -147,24 +147,40 @@ Since the next release of Glance, the registry also has `timer` and `weather`. A
 older Glance by their absence from `experiences`; an older Glance answers `open` for them with
 `not_found`. The contract-test kit does not check them yet.
 
-- `timer`: `params` `{"ends_at", "duration", "label"}`. `ends_at` is the end in UTC seconds (a
-  number), `duration` whole seconds 1..86400, `label` an optional title (1..200). It shows a large
-  countdown that follows the clock. It needs no network. Dismissing it changes nothing outside
-  Glance: the timer itself is not stopped.
-- `weather`: `params` `{"title", "current", "hours"}`. `title` is optional (1..200). `current` is
-  `{"condition", "temperature", "unit"}`: `condition` one of Home Assistant's weather condition
-  ids, `[a-z-]{1,32}`; `temperature` a finite number; `unit` 1..16 characters. `hours` is a list
-  of 0..8 `{"time", "condition", "temperature"}`, `time` as `HH:MM`, the other two as in
-  `current`; it may be omitted, which is the same as an empty list.
-- Both support the presentations `interactive` and `fullscreen`. Both have the media
+- `timer`: `params` `{"ends_at", "duration", "label"}`. `ends_at` (required) is the end in UTC
+  seconds, a number 0..253402300799; `duration` (required) whole seconds 1..86400; `label` an
+  optional title (1..200). It shows a large countdown that follows the clock. It needs no network.
+  Dismissing it changes nothing outside Glance: the timer itself is not stopped.
+- `weather`: `params` `{"title", "current", "hours"}`. `title` is optional (1..200). `current`
+  (required) is `{"condition", "temperature", "unit"}`: `condition` one of Home Assistant's
+  weather condition ids, `[a-z-]{1,32}`; `temperature` a finite number; `unit` 1..16 characters.
+  `hours` is a list of 0..8 `{"time", "condition", "temperature"}`, `time` as `HH:MM`, the other
+  two as in `current`; it may be omitted, which is the same as an empty list. The hours use the
+  unit of `current`. A condition id Glance does not know is shown with a generic icon and its own
+  name.
+- Both support the presentations `interactive` (a card centred over the application, half the
+  width of the screen) and `fullscreen`; `open` still defaults to `fullscreen`. An unknown key, a
+  value out of range or a boolean where a number belongs is `invalid_request`. Both have the media
   interruption policy `never` and are refused while the session is locked (`locked`), as text
   content is (section 9).
 
 Since the next release of Glance, the `tv-controls` experience is the quick menu: a translucent
-panel at the side of the screen, one page of wide tiles in two columns, no scrolling. Every
-top-level action is reachable with the D-pad at 1280x720 and at 1920x1080, inside the
-overscan-safe margin. Opening it focuses a useful tile. Back closes it, and focus returns to the
-application that had it before. Its id stays `tv-controls` and it still takes no params.
+panel on the left edge (Assist uses the right edge), wide tiles in two columns. Its first level
+is one page without scrolling: every top-level action is reachable with the D-pad at 1280x720 and
+at 1920x1080, inside the overscan-safe margin. A group tile opens a second level in the same
+panel; a second level longer than the panel moves with the focus. Opening it focuses the first
+tile that does something. Back goes up from a second level and closes the menu from the first;
+focus then returns to the application that had it before. Its id stays `tv-controls` and it
+still takes no params.
+
+Since the next release of Glance, an `open` (or a `show` of `experience` content) without a `key`
+whose experience and params equal those of the active or a queued overlay answers with that
+overlay's `overlay_id` and opens nothing new, so a button pressed twice opens one quick menu. A
+`show` with a `key` still replaces in place.
+
+A presentation that an experience does not list in `presentations` is refused with
+`invalid_request`. The top-level `experience` in `get_state` names only an experience shown
+`fullscreen`; a client recognises an `interactive` experience it opened by `active.overlay_id`.
 
 Input: passive overlays take no keyboard focus and have an empty input region. Interactive and
 fullscreen take exclusive keyboard focus; Back (Escape, `Back`, `BrowserBack`) minimizes an
@@ -321,8 +337,13 @@ Since the next release of Assist (not yet checked by the contract-test kit):
   offers that experience, and no card is open. `Expanded` (`s`): the Glance experience id of the
   open card, `""` when none. `get_state` adds `presented` (bool), `expanded` (the experience id
   or `null`) and `expandable` (the experience id `expand` would open, or `null`).
-- Cards are Glance experiences that Assist opens with Glance's `open` (section 2), only when
-  Glance is on the bus and lists the experience in `experiences`. Assist never draws them itself.
+- Cards are Glance experiences that Assist opens with Glance's `open` (section 2) and
+  `"presentation": "interactive"`, every card, never fullscreen. A card is offered only when
+  Glance is on the bus, accepts `open`, and lists the experience in `experiences` with
+  `interactive` in its `presentations`; an entry without a `presentations` list is offered
+  anyway, and an empty list is not. A refusal (for example `invalid_request` for the
+  presentation) is passed through by `expand`, and the compact answer stays. Assist tells that its
+  card is shown by Glance's `active.overlay_id`, not by `experience`. Assist never draws a card.
   A card belongs to its answer: once that turn is over, cancelled, dismissed or followed by
   another, it is no longer offered, and a card that is already open stays on Glance as Glance's
   own. Closing a timer card never stops the timer.
@@ -569,7 +590,7 @@ reach the application underneath: each further step needs a further press.
 | Glance interactive / fullscreen | layer-shell `overlay` | exclusive |
 | Assist | layer-shell `overlay`, empty input region | none |
 | Assist compact panel (next release) | layer-shell `overlay`, empty input region, anchored to the right edge | none |
-| Assist card (next release) | a Glance interactive / fullscreen surface, opened with `open` | exclusive, by Glance's rules |
+| Assist card (next release) | a Glance `interactive` surface, opened with `open` | exclusive, by Glance's rules |
 
 Measured on KWin 6.8.2: an `overlay` layer surface without keyboard interactivity leaves the
 active window unchanged; with exclusive interactivity it becomes the active window. Only the

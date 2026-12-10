@@ -14,7 +14,7 @@ This inventory records the declarations found in the source trees. A project lic
 | VacuumTube | Root MIT license, upstream copyright 2025-2026 shy | Preserve upstream authorship and fork attribution; no license change |
 | filmmer | Per-file SPDX expressions and LICENSES texts for GPL-2.0-only, GPL-3.0-only, LicenseRef-KDE-Accepted-GPL, BSD-2-Clause, MIT, CC0-1.0 and CC-BY-SA-4.0 | Keep the existing REUSE/per-file system; do not replace it with a blanket license |
 | stremio-tv | package.json and AppStream both declare MIT; no original root license file | PR #56 supplies the declared text and ships application, Nayuki and Inter notices. Finished-bundle/source compliance remains a separate check. |
-| bigscreen-remote | No root license or package license declaration found | Owner's grant is needed before choosing a license; no default has been applied |
+| bigscreen-remote | Root MIT license and package declaration, added by [PR #23](https://github.com/Plasma-Bigscreen-Suite/bigscreen-remote/pull/23) (merged 10 December 2026) | The owner chose MIT on 9 December 2026; before that no license was declared |
 | .github | Profile documentation has no explicit license declaration | Documentation license remains unspecified; this does not change the licenses of the linked projects |
 
 ## Stremio notice remediation
@@ -27,7 +27,7 @@ The manifest builds FFmpeg with --enable-gpl and --enable-version3. FFmpeg's own
 
 For a finished release, inventory the actual bundled libraries, Qt/Chromium runtime, fonts and other assets; retain their copyright/license notices; and associate the exact source and build modifications with the distributed binaries. The manifest pins and source repository links are useful inputs, but this pass has not verified a complete corresponding-source artifact or all notices inside the final runtime. Root MIT text alone does not close that work.
 
-LRS-13 stays open while Remote's license is undecided. No license was invented for Remote or the organization profile, and no upstream copyright or license was removed to make a check pass.
+LRS-13 is resolved: the owner chose MIT for Remote and the license text merged. Stremio's finished-bundle notices and corresponding-source inventory above remain a separate check. No license was invented for the organization profile, and no upstream copyright or license was removed to make a check pass.
 
 ## Installed release boundary
 

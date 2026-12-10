@@ -75,3 +75,11 @@ Merged umbrella main at 6b98c9b passed 682 tests with 100% combined line coverag
 ## Controlled live tests after owner authorization
 
 Passive/fullscreen Glance state and hold cleanup, real Stremio pause/resume, overlapping interruption ownership, TV CEC standby/wake and local microphone open/close all produced the expected observations. Original paused playback and TV power on were restored. These results supersede the earlier lack of an interruption window. PC suspend remains pending a reliable wake path; physical focus, audible output, hotplug, lock, crash recovery and the second architecture remain open. [HARDWARE_VALIDATION.md](HARDWARE_VALIDATION.md) records the exact evidence boundaries.
+
+## After the verification-round merges, 10 December 2026
+
+| Item | Evidence | Remaining validation |
+|---|---|---|
+| Pinned TLS between the integration and the bridge (LRS-15, R6-02) | Real TLS handshakes against stand-in bridges on 127.0.0.1 in both repositories, and the bridge's integration suite against the integration's main and the pinning branch, in [bigscreen-bridge #34](https://github.com/Plasma-Bigscreen-Suite/bigscreen-bridge/pull/34) and [ha-bigscreen-bridge #26](https://github.com/Plasma-Bigscreen-Suite/ha-bigscreen-bridge/pull/26) | A real Home Assistant interface, the owner's television and a released bridge; the trust-on-first-use upgrade of an existing entry has run only against stand-ins |
+| Couchside token binding dialog (R6-D4) | Real `Shell.qml` and controller, offscreen, with simulated key presses | A real television screen and remote, a real Music Assistant server and real mDNS |
+| Remote installer test depends on the host (Low) | `tests/component/test_install.py::test_install_warns_when_the_app_cannot_run` fails on a machine that has /usr/bin/qml6 and passes in CI | Make the test independent of a qml6 installed on the host |

@@ -214,12 +214,26 @@ class FlatpakRef(App):
         return INSTALLED
 
     def check(self, text: str, pin: Repository) -> dict[str, str]:
-        """The .flatpakref's fields, when it names this application and carries the pinned key."""
-        fields = {}
+        """The .flatpakref's fields, when it names this application and carries the pinned key.
+
+        Only its [Flatpak Ref] group counts, the one Flatpak reads; a key given twice is refused,
+        as Flatpak would use the last one.
+        """
+        fields: dict[str, str] = {}
+        group = ""
         for line in text.splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if line.startswith("["):
+                group = line
+                continue
             key, equals, value = line.partition("=")
-            if equals:
-                fields.setdefault(key.strip(), value.strip())
+            if not equals or group != "[Flatpak Ref]":
+                continue
+            if key.strip() in fields:
+                raise IntegrityError(f"{pin.source} names {key.strip()} more than once")
+            fields[key.strip()] = value.strip()
         if fields.get("Name") != self.app_id:
             raise IntegrityError(f"{pin.source} is not for {self.app_id}")
         if not fields.get("Url", "").startswith("https://"):

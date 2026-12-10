@@ -104,3 +104,24 @@ Each component's settings window shows its last update too. The records `status`
 (only a release that failed), `~/.local/state/vacuumtube-bridge/installed` and `refused`, and
 `~/.local/share/bigscreen-suite/state/update.json`. Bigscreen Remote writes no record; its log is
 `journalctl --user -u bigscreen-remote-update.service`.
+
+## Compatibility checks
+
+Independent component updates can temporarily produce mixed releases. The cross workflow checks
+these bounded combinations whenever refs propose newer core components: the current tested set,
+the full proposed set, each changed component advanced alone, and each changed component left at
+its tested release while the others advance. Duplicate sets are removed: one changed component
+runs two sets; all five changed components run at most twelve. Jobs use at most two concurrent
+runners and do not cancel other combinations when one fails.
+
+The daily tested-set workflow invokes this matrix before proposing pins. Its proposal depends on
+all combinations passing; ordinary CI repeats the current tested set. A manual CI dispatch can
+supply refs to test selected release tags or branches. Each job logs the full resolved commits and
+uses a separate test/coverage artifact ID. Inputs are strictly parsed as repository=ref in Python,
+never executed as shell commands. None of these jobs installs into a real television or session.
+
+This covers the real Bridge, Remote, Glance, Ambient and Assist peers on isolated buses. It does
+not claim every possible subset, Home Assistant version or independently updated Flatpak runtime
+is tested. Applications in versions.toml remain installation pins, not cross-tested media players.
+A failure blocks the tested-set proposal; it does not stop an already-installed component's own
+updater. No installed configuration or updater policy changes in this work.

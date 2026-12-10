@@ -17,3 +17,27 @@ For a pilot, verify all actions using only arrows, OK and Back, a visible focus 
 ## Newly confirmed Flimmer fixes
 
 The HTTP-origin credential boundary and the incomplete QNetworkReply getter are candidates for review by Flimmer's upstream maintainers after the fork PRs are reviewed. They correct shared Qt networking/build behavior and do not require Bigscreen UI changes. The HTTP fixture repair preserves actual credential-value and playback assertions across Qt versions. No upstream PR, message or new maintenance obligation has been created by this audit.
+
+## LRS-12 implementation across all five applications
+
+The first Glance pilot is now accompanied by implementation PRs for all four other repositories.
+Use the existing Qt platform controls rather than adding a shared runtime service or imposing a
+new toolkit on an application that already uses Qt Quick Controls.
+
+| Application | Implementation PR | Reuse and regression evidence |
+|---|---|---|
+| Glance | [#13](https://github.com/Plasma-Bigscreen-Suite/plasma-glance/pull/13) | Standard TextField replaces raw editor/placeholder; accessible role/name and existing keyboard tests. 45 target Qt Test results passed; required CI passed. |
+| Ambient | [#16](https://github.com/Plasma-Bigscreen-Suite/plasma-ambient/pull/16) | Same standard editor, field labels and secret masking; 47 settings-controller/window results passed. |
+| Assist | [#20](https://github.com/Plasma-Bigscreen-Suite/plasma-assist/pull/20) | Same standard editor with retained font, focus/OSK policy and password state; all 14 settings-view results passed. |
+| Remote | [#17](https://github.com/Plasma-Bigscreen-Suite/bigscreen-remote/pull/17) | Keep existing TextField, label it and replace the hand-built Save rectangle/mouse handling with Qt Button; eight Qt results and 901 Python tests at 100% coverage passed. A required UI CI job is added. |
+| Couchside | [#37](https://github.com/Plasma-Bigscreen-Suite/couchside/pull/37) | Keep Qt TextField and share its repeated keyboard/Enter policy between settings and search; stable field labels and secret accessibility; all 85 QML component tests passed. The verification round found it breaks Settings on current main; it needs a rebase and accessible names on two fields before merge (AUDIT_TRACKER.md, LRS-12). |
+
+New label regressions failed on the old editors before repair. Native tests ran offscreen with
+private buses/home/XDG paths on the supplied TV development stack; Couchside used a separate
+Python/PySide environment and fake controller. No installed service, configuration, secret or
+playback state changed in this pass. Each PR carries its own hosted CI and packaging evidence.
+
+Application controllers still own validation and domain-specific navigation. Physical remote,
+deployed input-method and screen-reader checks remain necessary before declaring full runtime
+and accessibility parity. LRS-12 stays open while implementation PRs and rollout validation remain
+outstanding; a passing source test is not a physical remote/screen-reader pass.

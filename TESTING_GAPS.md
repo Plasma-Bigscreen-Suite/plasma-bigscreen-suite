@@ -83,3 +83,7 @@ Passive/fullscreen Glance state and hold cleanup, real Stremio pause/resume, ove
 | Pinned TLS between the integration and the bridge (LRS-15, R6-02) | Real TLS handshakes against stand-in bridges on 127.0.0.1 in both repositories, and the bridge's integration suite against the integration's main and the pinning branch, in [bigscreen-bridge #34](https://github.com/Plasma-Bigscreen-Suite/bigscreen-bridge/pull/34) and [ha-bigscreen-bridge #26](https://github.com/Plasma-Bigscreen-Suite/ha-bigscreen-bridge/pull/26) | A real Home Assistant interface, the owner's television and a released bridge; the trust-on-first-use upgrade of an existing entry has run only against stand-ins |
 | Couchside token binding dialog (R6-D4) | Real `Shell.qml` and controller, offscreen, with simulated key presses | A real television screen and remote, a real Music Assistant server and real mDNS |
 | Remote installer test depends on the host (Low) | `tests/component/test_install.py::test_install_warns_when_the_app_cannot_run` fails on a machine that has /usr/bin/qml6 and passes in CI | Make the test independent of a qml6 installed on the host |
+
+## Bigscreen UI adoption
+
+The regression list for screens that adopt KDE's Bigscreen UI library, the offscreen picture comparison that guards their look, and the checks that need the live session and a real remote are in [BIGSCREEN_UI_TESTING.md](BIGSCREEN_UI_TESTING.md). The row "Profile, localization and accessibility" above is narrowed there for the two adopted screens (T40, H8). The library itself has no tests upstream.

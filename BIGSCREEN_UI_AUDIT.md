@@ -1,0 +1,218 @@
+# Bigscreen UI adoption: upstream audit
+
+This is the audit of KDE's Bigscreen UI library that the adoption plan rests on. It records what the library is, what was read, what was run and what is still assumed. The plan is in [BIGSCREEN_UI_MIGRATION_PLAN.md](BIGSCREEN_UI_MIGRATION_PLAN.md), the per-component decisions in [BIGSCREEN_UI_COMPONENT_MATRIX.md](BIGSCREEN_UI_COMPONENT_MATRIX.md), the dependency decision in [BIGSCREEN_UI_DEPENDENCIES.md](BIGSCREEN_UI_DEPENDENCIES.md), the tests in [BIGSCREEN_UI_TESTING.md](BIGSCREEN_UI_TESTING.md), progress in [BIGSCREEN_UI_MIGRATION_TRACKER.md](BIGSCREEN_UI_MIGRATION_TRACKER.md) and proposals for upstream in [BIGSCREEN_UI_UPSTREAM_OPPORTUNITIES.md](BIGSCREEN_UI_UPSTREAM_OPPORTUNITIES.md). It continues the first look in [UPSTREAM_REUSE.md](UPSTREAM_REUSE.md) and item 4 of [MAINTAINABILITY_ROADMAP.md](MAINTAINABILITY_ROADMAP.md).
+
+## What was audited
+
+| Item | Value |
+|---|---|
+| Library | Bigscreen UI, `https://invent.kde.org/libraries/bigscreen-ui` (mirror `https://github.com/KDE/bigscreen-ui`) |
+| Audited commit | `ef7d939b8de6485ae2a64a7bce21182cd7991df6` (7 December 2026), HEAD of `master` on both addresses on 10 December 2026 |
+| Tags | `v0.1.0` only (`2ab509c`, 1 November 2026). `CMakeLists.txt` says `project(bigscreen-ui VERSION 0.1.0)` |
+| History | 90 commits since 10 October 2026, one main author. The last commit that changes code is `27d9d97` (2 December 2026); the five after it are translation syncs |
+| QML module | `org.kde.bigscreen.ui`, version 1.0 (`src/CMakeLists.txt`), one plugin `libbigscreenuiplugin.so` with the QML compiled in |
+| Licence | LGPL-2.0-or-later for all C++ and 51 QML files; `BusyIndicator.qml` and `ItemDelegate.qml` are `LGPL-2.1-only OR LGPL-3.0-only OR LicenseRef-KDE-Accepted-LGPL`; the example pictures are CC-BY-SA-4.0 and are not installed unless `BUILD_EXAMPLES=ON` |
+
+How it was audited: every file under `src/` and the gallery in `examples/` was read at that commit; the library was built and loaded on the suite's test television (below); the consumers named below were read on their default branches. Only APIs seen in the source are used in these documents.
+
+## Build requirements
+
+From `CMakeLists.txt` and `src/CMakeLists.txt` at the audited commit:
+
+| Requirement | Value |
+|---|---|
+| CMake | 3.30 or newer |
+| C++ | C++20 |
+| Qt | 6.11.0 or newer: Core, Qml, Quick, QuickControls2. The sources include no private Qt header and link no private Qt module. The QML is compiled ahead of time into the plugin, and that generated code refers to two private Qt symbols (`QQmlPrivate::AOTCompiledContext::mark`), measured on a build inside the KDE 6.11 Flatpak Sdk and recorded in the Couchside evaluation; see [BIGSCREEN_UI_DEPENDENCIES.md](BIGSCREEN_UI_DEPENDENCIES.md), Qt ABI |
+| KDE Frameworks | 6.14.0 or newer: ECM (build), Kirigami, I18n, ColorScheme, CoreAddons. `KF6::ColorScheme` is the only one linked; KConfig comes with it |
+| Build tools | gettext (`msgfmt`, `msgmerge`): `ki18n_install(po)` runs at configure time and KF6I18n's CMake files refuse to configure without them |
+| Run time (QML imports) | `QtQuick`, `QtQuick.Templates`, `QtQuick.Layouts`, `QtQuick.Effects`, `org.kde.kirigami`, `org.kde.coreaddons` |
+| Options | `BUILD_EXAMPLES` (off by default) builds `bigscreen-ui-demo` |
+| Tests | None. There is no test directory and no `add_test`; upstream CI runs REUSE, a build, qmllint and yamllint |
+
+The README also lists qqc2-desktop-style. Nothing in `src/` imports `QtQuick.Controls` or a style: every control is built on `QtQuick.Templates` (commit `b3ed562`, "Use QQC2 Templates directly instead of relying on theme"), so the look does not depend on the application's Qt Quick Controls style. The gallery sets `QT_QUICK_CONTROLS_STYLE=org.kde.desktop` for its own controls.
+
+`SafeArea` (Qt Quick 6.9) is used in nine files (`Page`, `ApplicationWindow`, `Toast`, `NavigationBar`, `ListView`, `GridView`, `ContentRail`, `RailView`, `PlayerOverlay`). `Rectangle.border.pixelAligned` is used in `ProgressBar`.
+
+## Release and API stability
+
+There is one tag, 0.1.0, and no statement about API stability. Between 0.1.0 and the audited commit, public behaviour changed four times in a month (`MediaCard` children and colour, `StackView` pops on Back, `ListView` margins, rail scrolling). Treat the API as unstable: pin one commit for the whole suite, and move the pin deliberately with the tests in [BIGSCREEN_UI_TESTING.md](BIGSCREEN_UI_TESTING.md).
+
+Packaging seen on 10 December 2026 (Repology): Alpine 3.25 and edge, Fedora Rawhide, Void and openmamba carry 0.1.0; the AUR carries a git snapshot; KDE neon carries it in the testing and unstable editions. The neon user edition, which the televisions run, did not offer it on the test television before its update of 10 December (`apt-cache search bigscreen` listed no such package). To be re-checked after that update; see [BIGSCREEN_UI_DEPENDENCIES.md](BIGSCREEN_UI_DEPENDENCIES.md).
+
+## `org.kde.bigscreen` and `org.kde.bigscreen.ui` are different modules
+
+| | `org.kde.bigscreen` | `org.kde.bigscreen.ui` |
+|---|---|---|
+| Where it lives | Inside `plasma/plasma-bigscreen`, `components/bigscreenplugin` | Its own repository, `libraries/bigscreen-ui` |
+| Shipped by | The `plasma-bigscreen` package (on the test television: `/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/bigscreen`, package version 6.8.2) | Its own package where a distribution has one; otherwise built from source |
+| Module version | 254.0, the number KDE gives modules that are private to Plasma | 1.0 |
+| Licence | GPL-2.0-or-later build files, mixed LGPL QML | LGPL-2.0-or-later |
+| Types | `AbstractDelegate`, `Button`, `ButtonDelegate`, `ComboBoxDelegate`, `DelegateBackground`, `Dialog`, `DialogButtonBox`, `ItemDelegate`, `PopupBackground`, `ScrollablePage`, `SidebarOverlay`, `SidebarOverlayHeader`, `SwitchDelegate`, `TextDelegate`, `TextField`, `Units`, `NavigationSoundEffects`, `NavigationRumble`, a `BackHandler` and a `Global` C++ type | The 47 QML types and 4 C++ types listed below |
+| Used by | The Plasma Bigscreen shell, its settings app, home screen, and web-app viewer | Applications |
+
+Verified by reading both trees:
+
+- Plasma Bigscreen itself does not use the new library. On `master` (`17c93d4`, version 6.8.80) no QML file imports `org.kde.bigscreen.ui` and 73 import `org.kde.bigscreen`; on `Plasma/6.8` (`3ef6d4a`, version 6.8.4) the counts are 0 and 72. Neither branch's CMake or CI files mention the library.
+- The new library started as a copy of the shell's controls. Thirteen file names are shared; diffing the installed 6.8.2 files against the audited commit shows `DelegateBackground.qml` differing by 15 lines (a `checked` tint and a settable `borderHighlightWidth` were added) and the others by 20 to 170 lines.
+- Dropped on the way: `SidebarOverlay` (replaced by `ContextDrawer`), `AbstractDelegate`, the navigation sound and rumble singletons, and the shell-only `Global` type.
+- The applications that use the new library today: Plank Player (`KDE/plank-player`, 14 files), Aura Browser (`KDE/aura-browser`, 11 files), Discover's Bigscreen interface (`KDE/discover`, `discover/bigscreen`, 17 files), and Flimmer. All three KDE applications find it with `ecm_find_qmlmodule(org.kde.bigscreen.ui 1.0)`, a run-time requirement only; Plank Player's CI builds the library from `@same`.
+
+What this means for the suite: `org.kde.bigscreen` is a private part of the shell with no promise of stability, present only where Plasma Bigscreen is installed. One suite screen imports it today (Bridge Status, `components/Card.qml`); that import is to be replaced. Having the shell installed does not provide `org.kde.bigscreen.ui`.
+
+## Public types at the audited commit
+
+File paths are under `src/` of the library. "Base" is what the type extends; `T.` is `QtQuick.Templates`.
+
+### C++ (attached types and one singleton)
+
+| Type | File | API | Behaviour read in the source |
+|---|---|---|---|
+| `BackHandler` (attached) | `backhandler.h`, `backhandler.cpp` | `enabled: bool` (true), `accepted: bool` (true), signal `activated()` | One event filter per window. On a key press of Escape or `Qt.Key_Back`, or the mouse Back button (acts on release), it walks from the window's active focus item up through its parents and calls `activated()` on each enabled, visible handler attached to one of those items, stopping at the first whose `accepted` is true. Auto-repeat presses are swallowed without emitting. Nothing happens when the window is not active. Attached to a `Popup` it uses the popup's content item's parent; attached to a `Window` it uses the window's content item. `Qt.Key_Backspace` is not handled |
+| `EnterKeyHandler` (attached) | `enterkeyhandler.h`, `enterkeyhandler.cpp` | `enabled: bool` (true) | Event filter on the item. Return or Enter pressed sets the item's `down` property; on release it invokes the item's `click()`. If the item's `pressAndHold()` signal has a connection, holding for the platform's press-and-hold interval invokes `pressAndHold()` and the release then does not click. Auto-repeat is swallowed. Losing focus cancels. So the item must be an `AbstractButton` or have `down`, `click()` and optionally `pressAndHold()`. `Qt.Key_Select` is not handled |
+| `KeyNavigationGroup` (attached) | `keynavigationgroup.h`, `keynavigationgroup.cpp` | `orientation: Qt.Orientations` (`Qt.Horizontal`), `enabled: bool` (true) | Event filter on the item. An arrow key along the orientation moves focus to the next or previous item in the focus chain if it is inside the group and lies in the direction of the key; hidden and disabled items are skipped; Left and Right swap in right-to-left layouts; keys with modifiers are ignored. It never wraps |
+| `ColorSchemeManager` (singleton) | `colorschememanager.h`, `colorschememanager.cpp` | `model` (KColorSchemeManager's), `currentIndex: int` | On creation, outside a Plasma session (`XDG_CURRENT_DESKTOP` without `KDE`) and with no saved choice, it switches the whole application to the `BreezeDark` scheme. It reads and writes the `UiSettings` group of the application's own KConfig file. `ApplicationWindow` creates it |
+
+### Window, pages, units
+
+| Type | File | Base | Properties, signals, functions | Notes |
+|---|---|---|---|---|
+| `ApplicationWindow` | `qml/ApplicationWindow.qml` | `T.ApplicationWindow` | `pageStack` (read-only), `initialPage`, `navigationBar: Item`, `sidebar: Item`, `quitDialog: T.Popup`; `showPage(page)` | Sets the window colour from the Kirigami theme, always creates a `QuitDialog` and the `ColorSchemeManager`; Back on the navigation opens the quit dialog. Up goes to the navigation bar, Left to the sidebar |
+| `Page` | `qml/Page.qml` | `T.Page` | `contentMargins` (`left`, `right`, `top`, `bottom`, read-only) | Title shown as a 48 px light heading; publishes its margins through `SafeArea.additionalMargins` |
+| `ScrollablePage` | `qml/ScrollablePage.qml` | `Page` | default `content`, `flickable`; `ensureVisible(item)`, `scrollToTop()`, `scrollTo(contentY)` | Scrolls so the focused item is visible (watches the window's active focus item); content fades at top and bottom; padding of two grid units |
+| `Units` (singleton) | `qml/Units.qml` | `QtObject` | `horizontalPadding`, `verticalPadding`, `verticalSpacing`, `horizontalSpacing`, font pixel sizes `small` 14, `default` 18, `heading` 22, `section` 30, `title` 48, `display` 72, `horizontalScreenMargin`, `verticalScreenMargin`, `horizontalScreenMarginFor(width)`, `verticalScreenMarginFor(height)`, `cardCornerRadius`, `focusBorderWidth` 4, `focusScale` 1.07 | Paddings and margins are multiples of `Kirigami.Units.gridUnit`; font sizes are fixed pixel values and do not scale with the screen height |
+
+### Controls
+
+| Type | File | Base | Own properties | Notes |
+|---|---|---|---|---|
+| `Label` | `qml/controls/Label.qml` | `T.Label` | `type`: `Label.Body`, `Small`, `Heading`, `Section`, `Title`, `Display` | Colour from the Kirigami theme; the three largest types are light weight |
+| `Button` | `qml/controls/Button.qml` | `T.Button` | none | `DelegateBackground`; icon by `icon.name`; `EnterKeyHandler`; takes focus when pressed; `flat` removes the raised background |
+| `RoundButton` | `qml/controls/RoundButton.qml` | `T.Button` | none | Circular, icon only |
+| `Chip` | `qml/controls/Chip.qml` | `T.Button` | none | `checked` is drawn as selected |
+| `ChipBar` | `qml/controls/ChipBar.qml` | `ListView` | `selectedIndex`, signal `activated(index)` | `model` is a list of strings |
+| `Badge` | `qml/controls/Badge.qml` | `Label` | none | |
+| `TextField` | `qml/controls/TextField.qml` | `T.TextField` | none | Own placeholder text item; 18 px font; one grid unit of padding |
+| `SwitchIndicator` | `qml/controls/SwitchIndicator.qml` | `Item` | `checked`, `highlighted` | Drawing only |
+| `ProgressBar` | `qml/controls/ProgressBar.qml` | `T.ProgressBar` | `separatorColor`, `grooveHeight` (read-only) | |
+| `SeekBar` | `qml/controls/SeekBar.qml` | `T.Slider` | `separatorColor` (read-only) | |
+| `BusyIndicator` | `qml/controls/BusyIndicator.qml` | `T.BusyIndicator` | none | |
+| `PlaceholderMessage` | `qml/controls/PlaceholderMessage.qml` | `FocusScope` | `iconName`, `text`, `explanation`, `helpfulAction: T.Action` | |
+
+### Delegates
+
+| Type | File | Base | Own properties and signals | Notes |
+|---|---|---|---|---|
+| `ItemDelegate` | `qml/delegates/ItemDelegate.qml` | `T.ItemDelegate` | `raisedBackground: bool` | Base of the others. `Qt.StrongFocus`, hover on, `DelegateBackground` with the alternate colour, 3 px top and bottom insets, side insets unless in a vertical list or table, `Layout.fillWidth: true`. No `EnterKeyHandler` of its own |
+| `ButtonDelegate` | `qml/delegates/ButtonDelegate.qml` | `ItemDelegate` | `description`, `descriptionItem`, `textFont`, `smallDescription`, `textItem`, `leading`, `leadingPadding`, `trailing`, `trailingPadding` | `EnterKeyHandler`; takes focus when pressed unless `focusPolicy` leaves out click focus |
+| `SwitchDelegate` | `qml/delegates/SwitchDelegate.qml` | `T.SwitchDelegate` | as `ButtonDelegate` without `textFont`, plus `raisedBackground` | Switch drawn at the right; `toggled()` from the base |
+| `ComboBoxDelegate` | `qml/delegates/ComboBoxDelegate.qml` | `ItemDelegate` | `model`, `currentIndex`, `currentValue`, `currentText`, `displayText`, `count`, `textRole`, `valueRole`, `highlightedIndex`, `indexOfValue(value)`, signals `activated(index)`, `dialogOpened()`, and the leading/trailing/description properties | Opens a `Dialog` with the choices as `ButtonDelegate`s |
+| `TextDelegate` | `qml/delegates/TextDelegate.qml` | `ItemDelegate` | as `ButtonDelegate` without `textFont` | `Qt.NoFocus`: arrow keys skip it |
+| `AboutDelegate` | `qml/delegates/AboutDelegate.qml` | `ButtonDelegate` | `aboutData` | Needs `KAboutData` set by a C++ host and a `pageStack` on the window |
+| `ColorSchemeDelegate` | `qml/delegates/ColorSchemeDelegate.qml` | `ComboBoxDelegate` | none | Drives `ColorSchemeManager` |
+
+### Navigation
+
+| Type | File | Base | Own properties and signals |
+|---|---|---|---|
+| `StackView` | `qml/navigation/StackView.qml` | `T.StackView` | none. Back pops when `depth > 1` and the view is not busy; every transition is a cross-fade over `Kirigami.Units.longDuration` |
+| `NavigationBar` | `qml/navigation/NavigationBar.qml` | `FocusScope` | `actions: list<T.Action>`, `currentIndex`, `leading`, `trailing`, `topPadding`, `bottomPadding`, signal `activated(index)` |
+| `NavigationTab` | `qml/navigation/NavigationTab.qml` | `T.AbstractButton` | `selected`, `iconOnly` (read-only) |
+| `Sidebar` | `qml/navigation/Sidebar.qml` | `FocusScope` | `mode` (`Sidebar.Rail`, `Expanded`, `Hidden`), `actions`, `currentIndex`, `title`, `iconName`, `footer`, `expandedWidth`, read-only `expanded`, `overlaying`, `collapsedWidth`, signals `activated(index)`, `dismissRequested()` |
+
+### Overlays
+
+| Type | File | Base | Own properties and functions | Notes |
+|---|---|---|---|---|
+| `Dialog` | `qml/overlays/Dialog.qml` | `T.Dialog` | `openFocusItem` (the footer by default) | Modal, centred in the overlay, 40 to 70 % of the width, no standard buttons by default; Back rejects and closes; opening moves focus to `openFocusItem`. It does not give focus back on closing: callers do that (`onAboutToHide` in the gallery, `onClosed` in Plank Player) |
+| `DialogButtonBox` | `qml/overlays/DialogButtonBox.qml` | `T.DialogButtonBox` | `dialog` (required) | Buttons get icons by role; Left and Right move between them |
+| `QuitDialog` | `qml/overlays/QuitDialog.qml` | `Dialog` | none | Calls `Qt.quit()` |
+| `ContextDrawer` | `qml/overlays/ContextDrawer.qml` | `T.Popup` | `openFocusItem`, `header`, `content` | Modal panel sliding in from the right over 400 ms; Back closes |
+| `ContextDrawerHeader` | `qml/overlays/ContextDrawerHeader.qml` | `ColumnLayout` | `title`, `subtitle`, `iconSource` | |
+| `Toast` | `qml/overlays/Toast.qml` | `T.Control` | `text`, `iconName`, `timeout` (2500), `show(text, iconName)` | Anchors itself to the bottom centre of its parent |
+
+### Views, media, utilities
+
+| Type | File | Base | Own properties and functions |
+|---|---|---|---|
+| `ListView` | `qml/views/ListView.qml` | `ListView` | `rowWidth` (read-only). Margins from `SafeArea`, edge fade while it can scroll, highlight range, first row made current on focus |
+| `GridView` | `qml/views/GridView.qml` | `GridView` | `columnSpacing`, `rowSpacing`, `scrollToCurrent()`, `scrollToCurrentInstant()` |
+| `MediaGrid` | `qml/media/MediaGrid.qml` | `GridView` (the library's) | `minimumCardWidth`, `artworkAspectRatio`, `labelHeight`, read-only `columns`, `cardWidth`, `artworkHeight` |
+| `MediaCard` | `qml/media/MediaCard.qml` | `T.ItemDelegate` | `source`, `subtitle`, `progress`, `watched`, `artworkWidth`, `artworkHeight`, `placeholderIconName`, `artworkColor`, default `artworkContent`, `artworkItem`, `hasLabels` |
+| `ContentRail` | `qml/media/ContentRail.qml` | `FocusScope` | `title`, `leftPadding`, `rightPadding`, `model`, `delegate`, `currentIndex`, `currentItem`, `count`, `spacing`, `view` |
+| `RailView` | `qml/media/RailView.qml` | `ListView` | default `rails`, `scrollToCurrent()` |
+| `HeroBanner` | `qml/media/HeroBanner.qml` | `ColumnLayout` | `overline`, `title`, `metadata`, `badges`, `description`, `titlePixelSize`, `actionsVisible`, default `actions`, `actionRow` |
+| `PlayerOverlay` | `qml/media/PlayerOverlay.qml` | `FocusScope` | `overline`, `title`, `metadata`, `position`, `duration`, `playing`, `busy`, `hasPrevious`, `hasNext`, `seekStep`, `autoHideDelay`, `actions`, read-only `shown`, `show()`, `hide()`, signals `playPauseRequested()`, `seekRequested(position)`, `previousRequested()`, `nextRequested()` |
+| `BackdropImage` | `qml/media/BackdropImage.qml` | `Item` | `source`, `fadeColor`, `artworkOpacity`, `useAmbientFallback` |
+| `AmbientBackground` | `qml/media/AmbientBackground.qml` | `Item` | `color`, `tint`, `intensity` |
+| `AboutPage` | `qml/pages/AboutPage.qml` | `ScrollablePage` | `aboutData`, `getInvolvedUrl`, `donateUrl`, `showLibraries` |
+| `DelegateBackground` | `qml/utils/DelegateBackground.qml` | `Item` | `control`, `raisedBackground`, `radius`, `highlighted`, `borderHighlighted`, `translucentHighlight`, `alternateBackgroundColor`, `borderHighlightWidth`, `checked` |
+| `PopupBackground` | `qml/utils/PopupBackground.qml` | `Item` | none |
+| `EdgeFadeEffect` | `qml/utils/EdgeFadeEffect.qml` | `MultiEffect` | `topFadeLength`, `bottomFadeLength` |
+
+Six more files (`qml/private/`) are internal and must not be used: `AboutTextDialog`, `SidebarBackground`, `SidebarEntry`, `SidebarEntryView`, `SidebarHeader`, `SidebarScrim`. Properties and functions whose names start with two underscores are internal too.
+
+## Cross-cutting behaviour
+
+**Focus.** The library is focus-driven: a control looks focused when it has `activeFocus`, `EnterKeyHandler` and `KeyNavigationGroup` act on the item with active focus, and `BackHandler` starts from it. Controls take focus when pressed with a pointer. There is no notion of a selection held outside Qt's focus system.
+
+**Back.** Escape, `Qt.Key_Back` and the mouse Back button, through `BackHandler`, innermost handler first. `Dialog`, `ContextDrawer`, `StackView` and `ApplicationWindow` attach handlers of their own.
+
+**OK.** Return and Enter through `EnterKeyHandler`, acting on release, ignoring auto-repeat, with press-and-hold. `Qt.Key_Select` is not handled anywhere in the library.
+
+**Theming.** Colours come from `Kirigami.Theme` (several controls set the `Button`, `View` or `Window` colour set and stop inheriting). There is no theming hook of the library's own; an application changes the look of one control by replacing its `background` and `contentItem`, as with any Qt Quick Templates control. This is what makes it possible to keep the suite's own look on top of upstream behaviour.
+
+**Sizing.** Spacing follows `Kirigami.Units.gridUnit` (18 px on the test television, where `Units.horizontalPadding` reads 18). Font sizes are fixed pixels. The suite's screens scale everything from the window height (for example `height / 1080` or `height / 28`); upstream does not.
+
+**Animation.** Durations come from `Kirigami.Units` (`shortDuration`, `longDuration`, `veryLongDuration`), so they follow the desktop's animation speed setting; `ContextDrawer` uses a fixed 400 ms.
+
+**Effects.** `DelegateBackground`, `PopupBackground`, `EdgeFadeEffect` and `AmbientBackground` use `QtQuick.Effects.MultiEffect`, which draws nothing with the software renderer (`QT_QUICK_BACKEND=software`). Tests that use the software renderer exercise behaviour but not these effects.
+
+**Accessibility.** Roles and names come mostly from the Templates base types (a `T.Button` is a button whose name is its `text`). The library adds: heading roles on page titles, placeholders, rails and hero titles; `PageTab` on navigation tabs; `AlertMessage` on `Toast`; a combined name on `MediaCard`; and it hides inner labels that would repeat the control's name. No screen-reader pass was made in this audit.
+
+**Translation.** User-visible strings of the library are in four files (`QuitDialog`, `AboutDelegate`, `ColorSchemeDelegate`, `AboutPage`), through `i18nd("bigscreen-ui", ...)`, with 20 translations. These calls need KDE's localized QML context, which a C++ host installs with `KLocalization::setupLocalizedContext(&engine)`. The strings in `PlayerOverlay` ("Play", "Pause", "Previous", "Next", "Playback position") are not translatable.
+
+## Built and loaded on the test television
+
+Two runs are recorded. Neither is a physical-remote or screen-reader pass.
+
+### Run 1: before the television's update (historical)
+
+10 December 2026, KDE neon 24.04 user edition, Qt 6.11.1, KDE Frameworks 6.31.0, Plasma Bigscreen 6.8.2, CMake 3.30.5, GCC 13.3.0, x86_64. No root.
+
+The KDE Frameworks development packages and gettext were not installed. They were downloaded with `apt-get download` at the versions of the installed libraries, unpacked with `dpkg -x` into a private directory, and completed with links to the installed libraries, `libexec/kf6` helpers and Qt metatype files that the CMake files refer to. With that directory as `CMAKE_PREFIX_PATH`, the audited commit configured, built (`-j4`) and installed into a private prefix. The exact commands are in [BIGSCREEN_UI_DEPENDENCIES.md](BIGSCREEN_UI_DEPENDENCIES.md).
+
+Results with `QT_QPA_PLATFORM=offscreen` under `dbus-run-session`, private `HOME` and XDG directories:
+
+| Check | Result |
+|---|---|
+| `qml6 Trivial.qml` without the prefix on the import path | Fails: `module "org.kde.bigscreen.ui" is not installed`, "Did not load any objects" |
+| The same with `QML_IMPORT_PATH=<prefix>/lib/x86_64-linux-gnu/qml`, and with `qml6 -I <that directory>` | Loads; `Units.horizontalPadding` is 18 and a `Button` has an implicit size of 94 by 41 |
+| Qt Quick Test: Return on a focused `ButtonDelegate` clicks it; Down inside a `KeyNavigationGroup` moves to a `SwitchDelegate`, Return toggles it; Down again skips a `TextDelegate` | 5 of 5 passed |
+| Qt Quick Test: Escape and `Qt.Key_Back` emit `BackHandler.activated` once each on the focus scope | Passed |
+| Qt Quick Test: Escape closes an open `Dialog` and the handler behind it is not called | Passed |
+| `ApplicationWindow`, `QuitDialog` and `ColorSchemeDelegate` in plain `qml6` | They load, with `ReferenceError: i18nd is not defined` and empty texts |
+| Plugin dependencies (`ldd`, `readelf -d`) | Needs Qt 6 Core, Gui, Qml, Quick and KF6 ColorScheme and ConfigCore; all resolve to the system's libraries. Symbol versions were not inspected in this run |
+
+### Run 2: after the television's update
+
+Pending. The television is being updated to Qt 6.12, KDE Frameworks 6.32 and Plasma Bigscreen 6.8.4. The build, the import proof and the Qt Quick Test above are to be repeated against the updated system and recorded here; until then nothing in run 1 is a statement about the current system.
+
+## Findings that shape the plan
+
+1. **The library assumes Qt's focus system.** Remote Settings, Bridge Status and Couchside navigate that way. The settings windows of Glance, Ambient and Assist do not: their C++ controllers take every key and tell the view what is selected. Upstream's key, focus and Back handling cannot be used there without moving tested decisions out of C++.
+2. **Upstream's default look is not the suite's.** Colours from the desktop theme, fixed font sizes, raised backgrounds with shadows, edge fades on lists. The owner's rule is to keep the present look, so upstream types are used as the behavioural base with the suite's own `background` and `contentItem`, or not at all. [BIGSCREEN_UI_COMPONENT_MATRIX.md](BIGSCREEN_UI_COMPONENT_MATRIX.md) says which for each component.
+3. **`Qt.Key_Select` and `Qt.Key_Backspace` are not handled upstream.** Suite screens handle Select as OK (Remote Settings, Bridge Status, Couchside) and Backspace as Back (Bridge Status). Those handlers stay beside the upstream ones.
+4. **Four types need a KDE C++ host.** `QuitDialog`, `AboutDelegate`, `ColorSchemeDelegate` and `AboutPage` call `i18nd`; `ApplicationWindow` always creates a `QuitDialog`. Screens run by plain `qml6` (Remote Settings, Bridge Status) must not use these five.
+5. **`ApplicationWindow` changes the colour scheme** outside Plasma and creates a settings file group. Not wanted in screens that keep their own colours.
+6. **The floor rises.** The library needs Qt 6.11 and KDE Frameworks 6.14 with Kirigami. Remote Settings needs only Qt Quick and Controls today; Glance, Ambient and Assist build for Qt 6.8 (Assist's overlay 6.4) with a written rule of no KDE Frameworks.
+7. **Flimmer's reference is stale.** See [BIGSCREEN_UI_DEPENDENCIES.md](BIGSCREEN_UI_DEPENDENCIES.md).
+8. **`org.kde.bigscreen` is private to the shell** and Bridge Status depends on it.
+
+## Not verified
+
+- ARM64: nothing was built or run on it.
+- A physical remote, HDMI-CEC, the on-screen keyboard and a screen reader with any upstream control.
+- Rendering of `MultiEffect` shadows and fades on the television's GPU inside a suite screen.
+- Whether the neon user edition will carry a `bigscreen-ui` package, and when.
+- Upstream's intentions for API stability; nobody upstream was contacted.

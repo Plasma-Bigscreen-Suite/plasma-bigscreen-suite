@@ -16,3 +16,7 @@ There are five independently updating TV services, an umbrella updater, a separa
 Review Bridge #27 and Flimmer #7 as security fixes, alongside the earlier checksum PRs. Remote #15, Assist #19, Glance #12 and Ambient #15 share the uninstall failure pattern but can release independently. For Flimmer's complete Qt 6.8.2 test suite, land its build correction (#8) and header fixture correction (#9) before repeating the origin-security suite (#7); the production fixes themselves have no cross-release dependency.
 
 Eight additional PRs increase the review queue without introducing a shared runtime or dependency migration. Allow roughly one to two maintainer-days for review/revalidation of this batch, plus several engineer-days for the first supported-image and physical regression pass. This is a planning estimate, not measured effort. Exhaustive source review, dependency/toolchain remediation, distribution packaging and hardware coverage are still substantial work. Rights-holder licensing decisions and ownership of recurring hardware testing remain outstanding.
+
+## Bigscreen UI adoption
+
+Item 4 above now has a plan: [BIGSCREEN_UI_MIGRATION_PLAN.md](BIGSCREEN_UI_MIGRATION_PLAN.md). It names Remote Settings as the page to test on a real remote, lists the checks ([BIGSCREEN_UI_TESTING.md](BIGSCREEN_UI_TESTING.md), H1 to H10) and keeps the present look. The repeated settings window of Glance, Ambient and Assist described under "Maintenance burden" is not reduced by the library; see the plan, step 5 and decision D2.

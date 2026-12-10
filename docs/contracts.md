@@ -143,6 +143,81 @@ required params, supported presentations, whether it needs keyboard input, its m
 policy (`never`, `optional` default-off, `optional` default-on), its audio policy, its dismissal
 behaviour, and whether it is refused while the session is locked.
 
+Since the next release of Glance, the registry also has `timer` and `weather`. A client tells an
+older Glance by their absence from `experiences`; an older Glance answers `open` for them with
+`not_found`. The contract-test kit does not check them yet.
+
+- `timer`: `params` `{"ends_at", "duration", "label"}`. `ends_at` (required) is the end in UTC
+  seconds, a number 0..253402300799; `duration` (required) whole seconds 1..86400; `label` an
+  optional title (1..200). It shows a large countdown that follows the clock. It needs no network.
+  Dismissing it changes nothing outside Glance: the timer itself is not stopped.
+- `weather`: `params` `{"title", "current", "hours"}`. `title` is optional (1..200). `current`
+  (required) is `{"condition", "temperature", "unit"}`: `condition` one of Home Assistant's
+  weather condition ids, `[a-z-]{1,32}`; `temperature` a finite number; `unit` 1..16 characters.
+  `hours` is a list of 0..8 `{"time", "condition", "temperature"}`, `time` as `HH:MM`, the other
+  two as in `current`; it may be omitted, which is the same as an empty list. The hours use the
+  unit of `current`. A condition id Glance does not know is shown with a generic icon and its own
+  name.
+- Both support the presentations `interactive` (a card centred over the application, half the
+  width of the screen) and `fullscreen`; `open` still defaults to `fullscreen`. An unknown key, a
+  value out of range or a boolean where a number belongs is `invalid_request`. Both have the media
+  interruption policy `never` and are refused while the session is locked (`locked`), as text
+  content is (section 9).
+
+Since the next release of Glance, the `tv-controls` experience is the quick menu: a translucent
+panel on the left edge (Assist uses the right edge), wide tiles in two columns. Its first level
+is one page without scrolling: every top-level action is reachable with the D-pad at 1280x720 and
+at 1920x1080, inside the overscan-safe margin. A group tile opens a second level in the same
+panel; a second level longer than the panel moves with the focus. Opening it focuses the first
+tile that does something. Back goes up from a second level and closes the menu from the first;
+focus then returns to the application that had it before. Its id stays `tv-controls` and it
+still takes no params.
+
+Since the next release of Glance, an `open` (or a `show` of `experience` content) without a `key`
+whose experience and params equal those of the active or a queued overlay answers with that
+overlay's `overlay_id` and opens nothing new, so a button pressed twice opens one quick menu. A
+`show` with a `key` still replaces in place.
+
+A presentation that an experience does not list in `presentations` is refused with
+`invalid_request`. The top-level `experience` in `get_state` names only an experience shown
+`fullscreen`; a client recognises an `interactive` experience it opened by `active.overlay_id`.
+
+Since the next release of Glance (not yet checked by the contract-test kit), `get_state` adds
+`features`, `["key_targets", "overlay_events"]`, by which a client tells this Glance from an
+older one (the key is missing there), and:
+
+- Camera content defaults to `aspect` `"auto"`: the card takes the shape of the camera's picture
+  and shows all of it, covering the area of a 16:9 card of `width`, inside the overscan-safe
+  margin, never above twice the picture's size, with the name in a strip below. Until the first
+  picture it is the 16:9 card. An explicit `"16:9"`, `"4:3"` or `"1:1"` keeps a fixed card with
+  the picture fitted inside.
+- `duration` 0 keeps an overlay until it is dismissed (`active.expires_at` is `null`): by
+  `dismiss`, by Back while it has the keyboard, by a session lock, or by its camera giving up. A
+  single-camera overlay whose sources all keep failing with no picture for 120 s gives up and is
+  dismissed with the reason `error`, also with `duration` 0; a picture resets that clock.
+- `expand`, `minimize` and `dismiss` take `key` (`[a-z0-9_.-]{1,64}`, the `key` of a `show`)
+  instead of `overlay_id`; both together are `invalid_request`. A key that no overlay has, shown
+  or queued, is `not_found`. `dismiss` by key also removes a queued overlay; `expand` and
+  `minimize` of a queued one are `not_found`. `dismiss` with `all` ignores `key`.
+- Signal `OverlayEvent(s event)`: a compact JSON object, emitted after the change and before the
+  `StateChanged()` (and `PropertiesChanged`) of the same change. Several events of one change come
+  in this order: what left the screen, what changed on it, what came on it, then removals from the
+  queue. Every field is always present: `event`, `overlay_id`, `key` (or `null`),
+  `content_type`, `presentation` (after the event; for `dismissed` the last one), `camera` (the
+  entity of a single camera, else `null`), `cameras` (every camera entity, `[]` if none),
+  `experience` (or `null`), `reason`. `event` is `shown` (on screen, new or from the queue),
+  `updated` (a `show` with its `key` replaced the content in place, same `overlay_id`),
+  `expanded`, `minimized`, `hidden` (a higher priority overlay took the screen; it waits at the
+  head of the queue and comes back with `shown`) or `dismissed` (gone, from the screen or the
+  queue). `reason` is `null` except for `dismissed` and `hidden`: `timeout` (its duration ran
+  out), `user` (Back, or a command from any D-Bus client other than the bridge, and the answer to
+  a request a person made on the television), `command` (a command from the bridge), `locked`,
+  `error` (its camera gave up), `preempted` (only with `hidden`). Nothing is dismissed by
+  replacement: a keyed `show` gives `updated`, a higher priority gives `hidden`.
+- `last_dismissed`: `null`, or the last `dismissed` event with `at` (UTC seconds, a whole
+  number), so a client that connects later can tell why the last overlay went. It is kept in
+  memory only.
+
 Input: passive overlays take no keyboard focus and have an empty input region. Interactive and
 fullscreen take exclusive keyboard focus; Back (Escape, `Back`, `BrowserBack`) minimizes an
 expanded overlay or dismisses a directly opened experience.
@@ -194,6 +269,17 @@ does not check these keys yet. A client tells an older Ambient by the
 missing keys. `music_players`, `ignored_inhibitors` and `idle_source` are set on the television
 only.
 
+Since the next release of Ambient, `configure` also accepts, and `get_state` reports, `scenery`:
+`photos` (default) or `motion`. `motion` streams licensed moving footage: `current.kind` is then
+`video` and `current.attribution` credits the footage. Browsing, previewing or enabling it stores
+nothing persistently. `get_state` adds `footage` (`{"available": bool, "scene": id or null,
+"offline": [ids]}`: whether moving footage is available, the scene shown, the scenes that have an
+offline copy). Offline copies are made only by an explicit action in the settings window
+(`org.bigscreen.Ambient.Local`, section 10), never by `configure`. With `motion`, Ambient falls
+back to photos when the network is unavailable or the stream cannot be decoded smoothly. A
+client offers `motion` only to an Ambient that reports `scenery`; an older Ambient refuses the key
+with `invalid_request`. The contract-test kit does not check these keys yet.
+
 `albums` and `tags` match ANY of the listed ids; `people_match` applies to people only.
 
 `configure` cannot set the Immich URL or API key: those are entered on the television. A local
@@ -215,7 +301,7 @@ most recent activation ended; set before `State` returns to `idle`).
 | Command | Arguments | Result |
 | --- | --- | --- |
 | `activate` | `source` optional `remote` \| `wake_word` \| `home_assistant` \| `cli` | `{}`; `unavailable` without microphone or Home Assistant |
-| `cancel` | none | `{}` |
+| `cancel` | none | `{}`; `{"action": "dismissed"}` while a question asked back waits for a press (`follow_up` `press`): the question and its conversation are dismissed |
 | `set_wake_word` | `enabled` bool, `mode` optional | new `wake_word` object |
 | `set_muted` | `muted` bool | `{"muted"}` |
 | `get_state` | none | above |
@@ -235,12 +321,96 @@ leaves the bus. `prepare` opens the microphone and keeps up to 3 s in memory for
 remote's press or hold starts; the bridge does not forward it. The settings `max_hold` and
 `microphone` are in the local interface only (section 10).
 
+Since the next release of Assist (not yet checked by the contract-test kit):
+
+- `toggle` → `{"action": "activate" | "send" | "restart" | "cancel"}`. `activate` when idle.
+  `send` while the person's own turn listens: what was heard is sent at once. `restart` anywhere
+  else in a turn (`processing`, `responding`, `executing`, `error`, or a follow-up turn
+  listening): the old turn stops, its speech is silenced, its conversation is forgotten, and a
+  fresh turn listens on the same press, from a microphone stream opened afresh. The new turn
+  counts as started with `source` `remote`. `cancel` only when no turn could start (for example
+  muted): the old turn stops and nothing listens. After a restart nothing of the old turn
+  (transcript, answer, speech, follow-up) has any effect; its `last_outcome` is `error` when it
+  was in `error`, else `cancelled`. Push-to-talk (`prepare`, `activate` with `mode: "hold"`,
+  `finish`) is unchanged.
+- Follow-up questions. Whether Home Assistant asks a question back is its own structured
+  decision, `continue_conversation: true` in `intent-end`. It is never inferred from the text,
+  and it counts only in a turn in which words were understood. The setting `follow_up` (local
+  interface, section 10) is `auto` (the default; a settings file that says `press` keeps it) or
+  `press`. With `auto`, exactly one follow-up turn listens, in the same conversation, once the
+  question has been spoken to its end (with speech off, after the time it takes to read). It
+  listens for at most 15 s (less when `listen_timeout` is lower), ends early at the end of
+  speech, and ends silently when nobody speaks: nothing is sent and `last_outcome` is `done`. It
+  never opens after the answer could not be played, while muted, locked, without a microphone or
+  with Home Assistant disconnected, after `cancel`, after the conversation window has expired, or
+  in an exchange not started at the television. The `activate` sources `remote`, `wake_word` and
+  `cli` qualify, and so does Home Assistant's own wake word detection; `home_assistant` does not.
+  A further follow-up needs a new utterance and a new decision. The microphone is closed while
+  Home Assistant processes and speaks. With `press`, the turn ends and the next press of the
+  button answers, in the same conversation.
+- `back` (none) → `{"action": "collapsed" | "dismissed" | "none"}`. `collapsed`: a card that
+  Assist opened was open; Assist dismisses it on Glance, and the compact overlay shows the same
+  question and answer again for the time it takes to read them. Nothing is asked or spoken again.
+  `dismissed`: something else of Assist was on screen; the turn is cancelled, the microphone
+  closed, the speech stopped, the conversation ended and the overlay removed. Keyboard focus
+  never left the application underneath, because the Assist overlay takes none. `none`: nothing
+  of Assist was on screen. One `back` does exactly one of these. A card that Glance closes itself
+  (its own Back, while it has the keyboard) ends in the same state as `collapsed`: Assist sees it
+  gone through Glance's `StateChanged` and `get_state`.
+- `expand` (none) → `{"experience": s}`: opens the card of the answer on screen as a Glance
+  experience, with Glance's `open` (section 2). A card opens only on `expand`, never by itself.
+  Errors: `not_found` when nothing on screen has a card, or when the exchange ended or moved on
+  while Glance opened it; `busy` when Glance queued the card behind something it shows; Glance's
+  own error code when it refused `open` (`timeout` when it did not answer within 5 s,
+  `internal` when its reply was not a section 1 reply); and
+  `unavailable` when Glance is not on the bus or answered with a code outside section 1's list.
+  In the `not_found` and `busy` cases the card Glance opened is dismissed again.
+- `back` and `expand` are listed in `capabilities` always. A client tells an Assist without them
+  by their absence from `capabilities`, and by the missing `presented` key.
+- Read-only properties, each with `PropertiesChanged`: `Presented` (`b`): true while anything of
+  Assist is on screen (a turn, an answer still shown, a question waiting for a press, the compact
+  overlay brought back by `back`, or a card it opened); it exists so the remote can route Back
+  with a state condition (section 8). `Expandable` (`b`): the answer on screen has a card, Glance
+  offers that experience, and no card is open. `Expanded` (`s`): the Glance experience id of the
+  open card, `""` when none. `get_state` adds `presented` (bool), `expanded` (the experience id
+  or `null`) and `expandable` (the experience id `expand` would open, or `null`).
+- Cards are Glance experiences that Assist opens with Glance's `open` (section 2) and
+  `"presentation": "interactive"`, every card, never fullscreen. A card is offered only when
+  Glance is on the bus, accepts `open`, and lists the experience in `experiences` with
+  `interactive` in its `presentations`; an entry without a `presentations` list is offered
+  anyway, and an empty list is not. A refusal (for example `invalid_request` for the
+  presentation) is passed through by `expand`, and the compact answer stays. Assist tells that its
+  card is shown by Glance's `active.overlay_id`, not by `experience`. Assist never draws a card.
+  A card belongs to its answer: once that turn is over, cancelled, dismissed or followed by
+  another, it is no longer offered, and a card that is already open stays on Glance as Glance's
+  own. Closing a timer card never stops the timer.
+- What is built today: the weather card (Glance's `weather`). Home Assistant's `intent-end`
+  carries no forecast, so Assist asks Home Assistant separately for the weather entity's state and
+  its hourly forecast (`weather.get_forecasts`) and sends the current conditions and the next six
+  hours. Video cards are not supplied with data.
+- Voice timers (since the Assist release with voice timers; not yet checked by the contract-test
+  kit). Once per Home Assistant connection Assist sends the integration's
+  `bigscreen_bridge/timers/subscribe` (section 7), with `bridge_id` when the bridge's `Status()`
+  gives `snapshot.device_id`, and puts the returned `device_id` into every `assist_pipeline/run`.
+  Any refusal (`unknown_command`, `not_found`, anything else) means no timers until the next
+  connection: runs go without `device_id` and nothing changes. A running timer `started` or
+  `updated` while a turn is being answered (`processing` or `responding`, before its
+  `intent-end`) makes that answer offer Glance's `timer` card (`interactive`; `ends_at`,
+  `duration` at most 86400, `label` the timer's name) through `expand`, as any card; the offer is
+  withdrawn while the timer is not running. A countdown Assist opened follows its timer, also
+  after later turns: paused, cancelled or finished, it is dismissed (if it is the card of the
+  answer on screen, that answer comes back); with a new end it is opened again. Closing it never
+  touches the timer. Assist never announces a finished timer (the integration does, section 7).
+  The device id is not in `get_state`.
+
 `set_wake_word` with `enabled: true` and `mode: "off"` is `invalid_request`; `enabled: false`
 keeps the stored mode; a mode this installation cannot provide is `unsupported`.
 
 For the overlay only (not part of the bridge contract): property `Streaming` (`b`), true whenever
 captured audio is being sent to Home Assistant; and the signals `Level(d)` 0..1 at most 25 times a
-second while listening; `Transcript(s text, b final)`; `Response(s text)`.
+second while listening; `Transcript(s text, b final)`; `Response(s text)`. Since the next
+release of Assist also the signal `Playback(s status)`: `"failed"` when the spoken answer could
+not be played (the answer text stays on screen).
 
 ## 5. Media interruptions
 
@@ -305,6 +475,8 @@ Commands (all validated by the bridge with the same rules as section 1, then for
 A command for a component that is not on the bus fails with `unsupported`. The bridge checks
 `ambient_configure` against the keys and values of section 3 (the Ambient 0.5 keys included) and
 refuses any other key or value with `invalid_request`; Assist's `prepare` is not a bridge command.
+Since the next release of the bridge, `ambient_configure` also accepts `scenery` (`photos`,
+`motion`), and `components.ambient` passes `scenery` and `footage` on unchanged.
 
 A `home_assistant` interruption ends only by `interrupt_end` or the 6 hour expiry. A dropped
 WebSocket does not end it: a network fault must not resume a film.
@@ -315,10 +487,37 @@ need no event channel of their own:
 
 `assist_activated`, `assist_completed` (`data.outcome`: `done`, `cancelled`, `error`),
 `ambient_started`, `ambient_stopped`, `overlay_shown`, `overlay_expanded`, `overlay_minimized`,
-`overlay_dismissed`, `experience_opened`, `experience_closed`, `component_available`,
-`component_unavailable`. `assist_completed.outcome` is Assist's `last_outcome` when the state has
+`overlay_dismissed`, `overlay_updated`, `overlay_hidden` (below), `experience_opened`,
+`experience_closed`, `component_available`, `component_unavailable`. `assist_completed.outcome` is Assist's `last_outcome` when the state has
 it; otherwise it is inferred from the state that was left (`error` → `error`; `responding` or
 `executing` → `done`; anything else → `cancelled`). `data` carries ids and types only, never URLs or text the user spoke.
+
+Since the next release of the bridge, `features` also lists `overlay_lifecycle`, and with it:
+
+- Every overlay event carries `overlay_id`, `key`, `content_type`, `presentation`, `camera` (the
+  entity of a single camera) and `experience`, `null` when Glance does not report one.
+  `overlay_shown` (new, or back from the queue) adds `priority` and `expires_at` (`null`: until
+  dismissed). `overlay_expanded` and `overlay_minimized` carry the new presentation.
+- `overlay_updated`: a `glance_show` with the same `key` changed `key`, `content_type`, `camera`
+  or `experience` in place; `overlay_id` stays.
+- `overlay_hidden`, `reason` `preempted`: a higher priority overlay took the screen; this one waits
+  and comes back with `overlay_shown`. Only with a Glance that has `overlay_events`.
+- `overlay_dismissed` adds `reason`: Glance's own (`timeout`, `user`, `command`, `locked`,
+  `error`, section 2), `unavailable` when Glance left the bus while showing it (sent before
+  `component_unavailable`), or `unknown` from a Glance without reasons. An overlay that came and
+  went between two reads, and a queued one that was dismissed, are reported from
+  `last_dismissed` alone, with the fields it has.
+- The bridge derives these from successive Glance states (`active`, `last_dismissed`), not from
+  `OverlayEvent`, so a state frame still comes before its events. Events go only to clients
+  connected at the time and are never replayed; a client that connects reads
+  `components.glance.active` and `components.glance.last_dismissed`.
+- `glance_expand`, `glance_minimize` and `glance_dismiss` take `key` (`[a-z0-9_.-]{1,64}`)
+  instead of `overlay_id`; with `overlay_id` or `all` as well it is `invalid_request`. A Glance
+  with `key_targets` gets the key as it is. For an older Glance the bridge looks the key up in
+  `active` and forwards that `overlay_id`; `not_found` when no overlay with that key is on screen.
+
+Voice timers need no bridge command or event. The bridge's `device_id` (`snapshot.device_id`,
+also in the local `Status()`) is what Assist passes as `bridge_id` (section 7).
 
 One event goes the other way round, for requests made on the television that only Home Assistant
 can resolve (for example the command line `plasma-glance show --camera camera.front_door`, which
@@ -340,6 +539,9 @@ envelope. It accepts only `get_state`, `focus`, `play`, `pause`, `stop`, `seek`,
 `mute`, `unmute`, `update_check` and `update_install` (section 11), with the arguments and
 validation of the same WebSocket commands. The
 session bus is trusted as the logged-in user, as for the bridge's existing Status interface.
+`focus` cannot bring back "the previous application": it takes the bridge's fixed application
+list and launches an application that has no window. That is why the remote does this itself,
+through KWin (section 8).
 
 ## 7. Home Assistant integration additions
 
@@ -381,6 +583,37 @@ An `update` entity for the bridge itself, created only when the snapshot has the
 (section 11): Install sends `update_install` with `even_if_playing: true`, Check for updates sends
 `update_check`.
 
+Since the next release of the integration:
+
+- `expand_overlay`, `minimize_overlay` and `dismiss_overlay` take `key` instead of `overlay_id`
+  (`dismiss_overlay` not with `all` either). With a bridge that lists `overlay_lifecycle` the key
+  is sent as is; otherwise the integration looks it up in `components.glance.active`. A dismiss by
+  key of an overlay that is gone does nothing. The option "Camera on screen duration" (seconds, 0
+  until dismissed; unset: Glance's default) applies to the camera select.
+- Entities: `sensor` Overlay on screen (`none`, `passive`, `interactive`, `fullscreen`; attributes
+  of the active overlay and, from a Glance that reports it, of `last_dismissed`); `button` Dismiss
+  camera and Expand camera, available only while a camera is on screen; `select` Ambient scenery
+  and diagnostic `sensor` Ambient footage, unavailable with an Ambient without `scenery`. The
+  Glance event entity also carries `overlay_updated` and `overlay_hidden`.
+- Voice timers. While its entry is loaded, the television's device registers Home Assistant's
+  timer handler, so voice timers can be set for it. Websocket command
+  `{"type": "bigscreen_bridge/timers/subscribe", "bridge_id": optional, 1..128}`: `bridge_id` is
+  the bridge's `device_id`; without it, the only television. `not_found` when no single television
+  matches; a Home Assistant without this release answers `unknown_command`. The result is `null`,
+  then at once the event `{"type": "timers", "device_id", "timers": [timer, ...]}` (again after the
+  integration reloads), then `{"type": "started" | "updated" | "cancelled" | "finished",
+  "device_id", "timer"}` per change, until unsubscribed. `device_id` is the television's Home
+  Assistant device id. A timer is `{"id", "name" (or null), "seconds_left", "total_seconds",
+  "active", "ends_at" (UTC seconds, null while paused), "language"}`. The bus event
+  `bigscreen_bridge_event` gets the types `timer_started`, `timer_updated`, `timer_cancelled` and
+  `timer_finished` (`timer_id`, `seconds_left`, `total_seconds`, `active`; never the name).
+- A finished timer is shown by the integration with `glance_show` of a `notification`: `title`
+  "Timer finished" in the timer's language, `message` the timer's name (printable characters,
+  stripped, at most 500) or else its length (`5:00`, `1:05:00`), `key` `timer.<id in lower case>`,
+  default priority. When it cannot be shown (television off, disconnected, locked) it is dropped,
+  not queued. The bridge checks it like any `glance_show`: `key` at most 64 of `[a-z0-9_.-]`,
+  `title` 1..200, `message` 1..500 without control characters.
+
 ## 8. Remote additions
 
 Action type `dbus`: `{ dbus = { service, path, interface, method, args = [...] } }`. Strings,
@@ -392,7 +625,7 @@ argument is replaced by a new UUID on every press (the same one in every argumen
 which gives each request its id; nothing else is substituted.
 
 State conditions: `[state.NAME]` with `service`, `path`, `interface`, `property`; and on a button
-an ordered `when = [ { state = "NAME", equals = "value" | in = [...], tap = ..., hold = ..., repeat = ... } ]`
+an ordered `when = [ { state = "NAME", equals = "value" | in = [...], tap = ..., hold = ..., repeat = ..., double = ..., inherit = true | normal = true } ]`
 list tried before the existing `apps` / `global` / `default` bindings. Values are compared as exact text (booleans as
 `true`/`false`, integers in decimal; other types match nothing), and reading a state never starts
 its service. A condition whose service
@@ -405,6 +638,71 @@ follows `PropertiesChanged`, which section 1 requires every component to emit fo
 Shipped presets (off until the user assigns them to a button): assistant activate / cancel; Glance
 expand, minimize, dismiss, toggle, open TV controls; Ambient start, stop.
 
+Since the next release of the remote:
+
+- Gesture `double` on a binding, also inside a `when` entry (`double = ...` beside `tap`,
+  `hold`). It runs when a second short press of the same key goes down within `timing.double_ms`
+  (default 300) of the first being let go. It runs alone: the second press runs no `tap`,
+  `press` or `hold`. A binding with `double` delays its single press by `double_ms`: then its
+  `tap` runs, or the key as normal when it has no `tap`. Another key pressed meanwhile ends the
+  wait, and the single press runs first. `repeat` cannot be combined with `double`. A binding
+  without `double` waits for nothing and is unchanged. The settings app does not offer `double`
+  on the keys that move around the screen (arrows, OK, Back).
+- The preset `glance-tv-controls` is named "Open Glance quick menu". Its request is unchanged:
+  Glance `open` with `experience` `tv-controls`. D-Bus activation starts Glance when it is not
+  running.
+
+Also since the next release of the remote:
+
+- A `when` entry may say `normal = true` instead of an action: while it holds, the key does what
+  it does with no button on it (passed on, pressed and released as on the remote), and the
+  entries after it are not tried. It takes no `tap`, `hold`, `repeat`, `press` or `release`.
+  What a press does is decided as the key goes down; a key passed on is released exactly once.
+- One built-in state needs no `[state.NAME]` table: `previous_app`. It is `true` while the home
+  screen (Plasma's desktop window) is in front and the application that was in front before it
+  (a normal window the task bar shows) is still open, else `false`. The remote keeps that window
+  in memory only, from its own KWin script, and forgets it when the window closes, when the
+  session locks, when KWin restarts and when the daemon restarts. Until KWin has reported, the
+  state is unknown and matches nothing. A `[state.previous_app]` table in the file comes first.
+- Action `{ focus = "previous" }`: KWin activates the remembered window. Without KWin it does
+  nothing and logs a warning.
+- Presets "Assistant: back" (Assist `Execute` `back`) and "Go back to the previous app"
+  (`{ focus = "previous" }`).
+- `inherit = true` on a `when` entry: while it holds, the `tap`, `hold` and `double` it sets
+  replace the button's own, and the rest of the button's binding stays (a `hold` it sets comes
+  with its own `press` and `release`; a repeating `tap` keeps repeating only with nothing added
+  beside it). Without `inherit` an entry is the button's whole binding, as before. An older
+  remote refuses a file with `inherit`.
+- Overlay actions: the settings app can give a button's press, press twice or hold "Dismiss the
+  overlay" or "Expand the overlay": one `when` entry `{ state = "glance", equals = "passive",
+  inherit = true, <gesture> = <Glance Execute dismiss or expand, no arguments> }` after any
+  written by hand, and `[state.glance]` (Glance `State`) when missing. It refuses, and says why,
+  when `[state.glance]` reads another property or the button already has its own entry for a
+  passive overlay. On arrows, OK and Back only hold can be given one.
+- No preset opens an Assist card. A button can call Assist's `expand` with a `dbus` action, for
+  example in a `when` entry on a `[state.NAME]` table for Assist's `Expandable` property.
+
+Back routing (since the next release of the remote): an ordered `when` list at the front of the
+Back button's list. The first match wins and a press runs one action:
+
+1. Glance `State` in `interactive`, `fullscreen`: `normal = true`, so Glance gets an ordinary
+   Back (section 2, Input) and nothing else happens.
+2. Assist `Presented` = `true`: Assist `back` (section 4); the key is not passed on.
+3. `previous_app` = `true`: `{ focus = "previous" }`; the key is not passed on.
+4. Otherwise: the key as normal, to the window in front.
+
+It is off until the user turns it on. The settings app turns the whole routing on or off in one
+step ("Back closes the assistant"): it writes or removes exactly these three entries and the
+`[state.glance]` (Glance `State`) and `[state.assist_presented]` (Assist `Presented`) tables;
+entries written by hand keep their order after them. It refuses, and says why, rather than guess:
+when one of those tables in the file names another property, when Back already has its own entry
+for `glance`, `assist_presented` or `previous_app`, or when the three entries were changed by
+hand. A Glance or Assist that is absent, or an Assist without `Presented`, is a state that is not
+known, so its row does not apply.
+
+This is why the Back press that closes a card (a Glance surface) cannot also dismiss Assist or
+reach the application underneath: each further step needs a further press.
+
 ## 9. Stacking and coexistence
 
 | Surface | Wayland role | Keyboard |
@@ -413,6 +711,8 @@ expand, minimize, dismiss, toggle, open TV controls; Ambient start, stop.
 | Glance passive | layer-shell `overlay`, empty input region | none |
 | Glance interactive / fullscreen | layer-shell `overlay` | exclusive |
 | Assist | layer-shell `overlay`, empty input region | none |
+| Assist compact panel (next release) | layer-shell `overlay`, empty input region, anchored to the right edge | none |
+| Assist card (next release) | a Glance `interactive` surface, opened with `open` | exclusive, by Glance's rules |
 
 Measured on KWin 6.8.2: an `overlay` layer surface without keyboard interactivity leaves the
 active window unchanged; with exclusive interactivity it becomes the active window. Only the
@@ -423,6 +723,8 @@ active window unchanged; with exclusive interactivity it becomes the active wind
   maps the surface that takes the keyboard, so the bridge can keep reporting the application
   underneath as the active one.
 - Assist stays available during a fullscreen Glance experience and never takes its focus.
+- An Assist card is a Glance experience: its focus, Back and dismissal follow Glance's rules
+  (section 2), and Glance's `State` reports it. Assist's compact panel still takes no keyboard.
 - Ambient does not start **by idle** while Glance is `interactive` or `fullscreen`, while Assist
   is not `idle`, or while a video player reports `playing`. An explicit `start` (remote, voice,
   Home Assistant, command line) overrides these; only the lock refuses it. Glance and Assist read nothing from Ambient;
@@ -431,7 +733,8 @@ active window unchanged; with exclusive interactivity it becomes the active wind
   Expanding the overlay keeps Ambient mapped; closing returns to it.
 - While the session is locked: Glance refuses camera, image, video and dashboard content and
   `tv-controls` (`locked`), and dismisses what it shows; Ambient stops; Assist refuses to listen.
-  A notification overlay that carries text is also refused. Lock state is read from
+  A notification overlay that carries text is also refused, and so are the `timer` and `weather`
+  experiences. Lock state is read from
   `org.freedesktop.ScreenSaver` `GetActive` and its `ActiveChanged` signal.
 - Every component runs alone. A missing peer disables only the actions that need it.
 

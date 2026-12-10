@@ -14,20 +14,33 @@ One revision for the whole suite:
 | Minimum Qt | 6.11.0 |
 | Minimum KDE Frameworks | 6.14.0 (Kirigami, KColorScheme, KConfig, KCoreAddons; KI18n for translations) |
 
-Until the installer reads it, this table is the central record. The first implementation step (plan, step 0) puts it in `versions.toml` as a new top-level table, which today's parser ignores (`versions.load()` reads `schema`, `organization` and `repositories` only), so televisions with an older suite release keep reading the file:
+Until the installer reads it, this table is the central record. Step 0 (plasma-bigscreen-suite #29: draft PR open, not merged, awaiting owner review) puts it in `versions.toml` as a new top-level table, which the parser on `main` ignores (`versions.load()` reads `schema`, `organization` and `repositories` only), so televisions with an older suite release keep reading the file. #29 checked that by running `main`'s `versions.load()` on the new file. The table as #29 writes it, which differs from the flat `qt` and `kf` keys this document first proposed (found in suite #29):
 
 ```toml
-# A library some screens need at run time. Not a repository the suite installs a release of:
-# `doctor` checks for it and `install` says how to get it.
+# Libraries some screens need at run time. Not repositories the suite installs a release of.
 [libraries.bigscreen-ui]
 url = "https://invent.kde.org/libraries/bigscreen-ui.git"
 commit = "ef7d939b8de6485ae2a64a7bce21182cd7991df6"
 version = "0.1.0"
-qt = "6.11.0"
-kf = "6.14.0"
+minimum = { qt = "6.11.0", kf = "6.14.0" }
+tested = { qt = "6.12.0", kf = "6.32.0", plasma_bigscreen = "6.8.4", architectures = ["x86_64"] }
 ```
 
-Moving the pin is a pull request to this repository that changes the commit, re-runs [BIGSCREEN_UI_TESTING.md](BIGSCREEN_UI_TESTING.md) for every adopted screen, and updates the tracker. No repository carries a pin of its own; Flimmer's submodule is the one exception and is covered below.
+`minimum` is the oldest Qt and KDE Frameworks the library builds and runs with; `tested` is the set the screens were last tested on. The reader validates the table strictly and accepts a file without it.
+
+Moving the pin is a pull request to this repository that changes the commit, re-runs [BIGSCREEN_UI_TESTING.md](BIGSCREEN_UI_TESTING.md) for every adopted screen, and updates the tracker.
+
+### One pin, and copies of it
+
+This document first said "no repository carries a pin of its own". The reference migration showed where that cannot hold (found in remote #24): Remote's CI has to build the library, and the script that does it, `scripts/ci-ui-setup.sh`, names the commit. The rule is now:
+
+- **`versions.toml` is the pin.** It is the only place where the commit is decided.
+- **Nothing that runs on a television names a commit**: no screen, launcher or component installer. They find whatever module is installed; `doctor` compares it with the pin.
+- **A repository that must build the library holds a copy of the commit, in one place**: the CI set-up script of a repository whose tests need the module (Remote today, Bridge next), or the Flatpak manifest of an application that bundles it (Couchside's pilot). A copy must equal the pin and carries a comment that says where the pin is. Changing a copy alone is not allowed.
+- **Keeping them in step is manual today.** Neither #24 nor #29 adds a check that compares a copy with `versions.toml`. The copies are listed in the tracker ("Copies of the pin"), and the pull request that moves the pin changes each of them in the same round, each with its own test run. An automated comparison, for instance in the suite's cross-repository tests, is proposed and not built.
+- Flimmer's submodule is the one known place with a different commit, and is covered below.
+
+Contracts section 13 and the `versions.toml` comment in #29 still say that a component repository "never carries a pin of its own". Read with the rule above that remains true, but the wording should name the copies before #29 merges; this is recorded as an open item in the tracker.
 
 ## Where the module comes from
 
@@ -39,9 +52,24 @@ In this order, on every television:
 
 The suite's installer (`get.sh`, `bigscreen-suite install`) keeps its rule: it runs nothing as root and changes nothing of Plasma or the system. It does not build or install the library. It checks for it and prints what to do, the way it prints the steps for the `input` group today (`components.py`). Concretely:
 
-- `bigscreen-suite doctor` gains one finding: for each installed component whose screen needs the module, look for `org/kde/bigscreen/ui/qmldir` in the private prefix (below) and in Qt's QML directory (`qtpaths6 --query QT_INSTALL_QML`), compare `kde-qmlmodule.version` with the pin's version, and compare the runtime Qt (`doctor.runtime_qt`, which exists) with the pin's minimum. Missing or too old is a WARNING naming the screen that will not open and the exact commands of path 1, 2 or 3. It is not a PROBLEM: every service keeps working.
-- `bigscreen-suite install` prints the same finding at the end of an install. It never fails an install for it.
-- Each component's own installer warns in the same words when its screen needs the module, exactly as `bigscreen-remote`'s `install.sh` warns today when `qml6` is missing.
+- `bigscreen-suite doctor` gains findings about the library, for each installed component whose screen needs the module. Missing or unfitting is a WARNING naming the screens that will not open, with the exact commands. It is not a PROBLEM: every service keeps working.
+- `bigscreen-suite install` prints the same findings at the end of an install. It never fails an install for them.
+- Each component's own installer warns when its screen needs the module, as `bigscreen-remote`'s `install.sh` warns when `qml6` is missing.
+
+As built in #29 and #24 (both drafts, not merged), with the corrections to the design above:
+
+- **Which screens.** A screen declares that it needs the library by its installed QML containing `import org.kde.bigscreen.ui`; there is no key in a component record, as the plan first said (found in suite #29). The suite reads `~/.local/share/bigscreen-remote/ui/` and `~/.local/share/bigscreen-bridge/releases/<release>/bigscreen-status/`. A release without the import gets no finding, and `qtpaths6` is not even asked. If a component moves its screen's files, the finding goes quiet: no false warning, but no warning either.
+- **Where `doctor` looks.** The private prefix first, then Qt's QML directory (`qtpaths6 --query QT_INSTALL_QML`, else the first `<libdir>/qt6/qml`). It does not look at `QML_IMPORT_PATH` in its own environment (found in suite #29): a module reachable only through a variable exported in some shell is "not installed" to it. Remote's `install.sh` is different on this point: it also looks along `QML_IMPORT_PATH`.
+- **What it reads.** `kde-qmlmodule.version`; the Qt the plugin was built for, as major.minor from the plugin's `.note.qt.metadata` ELF note, or as the full version from `BUILD-INFO` when the copy has one; the running Qt from where `libQt6Core.so.6` points; the KDE Frameworks libraries and Kirigami's `qmldir`.
+- **The findings**, all WARNING, subject `bigscreen-ui`, each naming the screens and saying "The services are not affected.":
+  - `<screens> will not open: KDE Bigscreen UI (org.kde.bigscreen.ui) is not installed (looked in ...)`, with the distribution-package advice and the build commands for the whole system and for the private prefix;
+  - `<screens> may not open: KDE Bigscreen UI in <folder> (<where>) was built for Qt X but this television has Qt Y; its compiled QML uses Qt's private symbols, so it must be rebuilt when Qt changes`, with the rebuild commands for that copy;
+  - `KDE Bigscreen UI in <folder> is version V, not the tested 0.1.0 (commit ef7d939); <screens> may not work as tested` (or the same for a commit read from `BUILD-INFO`);
+  - `<screens> will not open: KDE Frameworks parts that KDE Bigscreen UI needs are missing`, with one `sudo apt install` line, or "needs KDE Frameworks 6.14.0 or newer";
+  - `<screens> will not open: KDE Bigscreen UI needs Qt 6.11.0 or newer and this television has Qt X`.
+- **A component's installer does not use those words.** Remote's `install.sh` prints its own short warning and points to `doctor` rather than repeating the commands: `Warning: KDE Bigscreen UI (org.kde.bigscreen.ui) is not installed, so the Remote Settings app will show only a message. The remote itself keeps working. To see what to install, run: bigscreen-suite doctor`. It never fails for it (found in remote #24). "In the same words" in the design above, and in contracts section 13 of #29, is therefore not literally what was built; the two say the same thing at different lengths.
+- **`uninstall`.** The private prefix lives inside the suite's data folder, which `uninstall` used to delete whole. #29 makes it keep the prefix and print how to remove it (found in suite #29).
+- **Not reported**: a module without `kde-qmlmodule.version` (a distribution package may not ship one).
 
 ### Why not ship a built plugin
 
@@ -56,13 +84,17 @@ The module is a native plugin. A copy built by the suite would have to match the
 
 The private prefix has one fixed place so that launchers, `doctor` and tests agree: `${XDG_DATA_HOME:-$HOME/.local/share}/bigscreen-suite/bigscreen-ui` (its QML directory is `lib/<triplet>/qml` under it; `<triplet>` is `x86_64-linux-gnu` or `aarch64-linux-gnu` on Debian-family systems). Launchers add it to `QML_IMPORT_PATH` only when that directory exists; a television with the system module needs no environment at all. Launchers that change: `bigscreen-remote`'s settings tile and `settings_app.py`, `bigscreen-bridge`'s `bigscreen-status/run.sh`.
 
+That place is inside the suite's own data folder. `bigscreen-suite uninstall` deleted that folder whole, and so would have deleted the owner's build with it; #29 changes `uninstall` to keep the prefix (found in suite #29).
+
+As built in Remote (found in remote #24): the launcher accepts `<prefix>/lib*/*/qml` and `<prefix>/lib*/qml`, takes the first that holds `org/kde/bigscreen/ui/qmldir`, and puts it first on `QML_IMPORT_PATH`, leaving any existing value after it; with no such directory the environment is untouched. For Bridge Status, read from `run.sh` and not yet built: the screen is started with `systemd-run --user`, which does not pass the caller's environment to the unit, so the path has to be given to it with `--setenv`.
+
 When both exist, the private prefix wins (Qt searches `QML_IMPORT_PATH` first). That is deliberate: it is the pinned commit.
 
 ## Building the pinned commit
 
 ### Packages needed (KDE neon and Ubuntu names)
 
-`cmake` (3.30 or newer), `g++`, `git`, `gettext`, `kf6-extra-cmake-modules`, `qt6-base-dev`, `qt6-declarative-dev`, `kf6-kirigami-dev`, `kf6-ki18n-dev`, `kf6-kcolorscheme-dev`, `kf6-kcoreaddons-dev` (`kf6-kconfig-dev` comes with KColorScheme's). At run time: the matching libraries and `qml6-module-org-kde-kirigami`, which Plasma Bigscreen already has.
+`cmake` (3.30 or newer), `g++`, `git`, `gettext`, `kf6-extra-cmake-modules`, `qt6-base-dev`, `qt6-declarative-dev`, `kf6-kirigami-dev`, `kf6-ki18n-dev`, `kf6-kcolorscheme-dev`, `kf6-kcoreaddons-dev` (`kf6-kconfig-dev` comes with KColorScheme's). At run time, by the KDE neon package names that #29's `doctor` prints (found in suite #29): `kf6-kcolorscheme`, `kf6-kconfig`, `kf6-kcoreaddons`, `kf6-ki18n` and `kf6-kirigami`. The plugin links KColorScheme and KConfigCore directly; `doctor` also looks for the KCoreAddons and KI18n libraries and for Kirigami's `qmldir`. Plasma Bigscreen already installs all of them. An earlier version of this paragraph named `qml6-module-org-kde-kirigami` for Kirigami; #29 prints `kf6-kirigami` for KDE neon. On Fedora, as used by Remote's CI: `extra-cmake-modules`, `qt6-qtbase-devel`, `qt6-qtdeclarative-devel`, `kf6-kirigami-devel`, `kf6-ki18n-devel`, `kf6-kcolorscheme-devel`, `kf6-kcoreaddons-devel`, `kf6-kconfig-devel`.
 
 ### Path 2: for the whole system (needs root for the last step)
 
@@ -79,7 +111,9 @@ sudo cmake --install bigscreen-ui/build
 
 Keep `bigscreen-ui/build/install_manifest.txt`: these files belong to no package. Before installing a distribution package of the library later, remove them (`sudo xargs rm -f < install_manifest.txt`), or the package manager will report a conflict.
 
-Status: **done on the test television, 10 December 2026**, against Qt 6.12.0 and KDE Frameworks 6.32.0. The development packages were installed by the owner; the build was made without root in `~/src/bigscreen-suite/bsui-system-build` (`-DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF`; with the distribution's ECM, `/usr` as prefix puts the module in Qt's own QML directory without the explicit option), staged with `DESTDIR` and checked offscreen, then installed by the owner with `sudo cmake --install`. 77 files: the module in `/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/bigscreen/ui` and translations in `/usr/share/locale`; none of those paths existed before. `qml6` now finds the module with no environment, and the audit's 14 pattern tests pass against it. That build directory holds the `install_manifest.txt` and must be kept.
+These commands write no `BUILD-INFO`, and neither do the ones #29's `doctor` prints for a system install. `doctor` then knows such a copy only by the major.minor in the plugin's ELF note: it will warn after an update from Qt 6.12 to 6.13, and not after one from 6.12.0 to 6.12.1.
+
+Status: **installed on the test television, 10 December 2026**, against Qt 6.12.0 and KDE Frameworks 6.32.0. The development packages were installed by the owner; the build was made without root in `~/src/bigscreen-suite/bsui-system-build` (`-DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF`; with the distribution's ECM, `/usr` as prefix puts the module in Qt's own QML directory without the explicit option), staged with `DESTDIR` and checked offscreen, then installed by the owner with `sudo cmake --install`. 77 files: the module in `/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/bigscreen/ui` and translations in `/usr/share/locale`; none of those paths existed before. `qml6` now finds the module with no environment, and the audit's 14 pattern tests pass against it. That build directory holds the `install_manifest.txt` and must be kept.
 
 ### Path 3: private prefix, no root, development packages installed
 
@@ -90,9 +124,13 @@ cmake -S bigscreen-ui -B bigscreen-ui/build -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     -DCMAKE_SKIP_INSTALL_RPATH=ON -DBUILD_TESTING=OFF
 cmake --build bigscreen-ui/build -j4
 cmake --install bigscreen-ui/build
+printf 'commit=ef7d939b8de6485ae2a64a7bce21182cd7991df6\nqt=%s\n' "$(qtpaths6 --query QT_VERSION)" \
+    > "$prefix/lib/$(gcc -dumpmachine)/qml/org/kde/bigscreen/ui/BUILD-INFO"
 ```
 
-Status: **run on the test television, 10 December 2026**, against Qt 6.12.0 and KDE Frameworks 6.32.0, into the shared test prefix `~/src/bigscreen-suite/bsui-prefix` (76 files, 72 MB with debug information; configure 2 s, build 1 min 18 s at `-j4`). The import proof and the 14 pattern tests pass against it. It is the fallback and the copy implementers may point `QML_IMPORT_PATH` at; it wins over the system install when set.
+The last command is required, not optional (found in suite #29). It records the commit and the full Qt version beside the module's `qmldir`. Without it `doctor` knows only the major.minor from the plugin's ELF note, and a patch update of Qt cannot be seen. The commands `doctor` prints for the private prefix include it.
+
+Status: **run on the test television, 10 December 2026**, against Qt 6.12.0 and KDE Frameworks 6.32.0, into the shared test prefix `~/src/bigscreen-suite/bsui-prefix` (76 files, 72 MB with debug information; configure 2 s, build 1 min 18 s at `-j4`). The import proof and the 14 pattern tests pass against it. It is the fallback and the copy implementers may point `QML_IMPORT_PATH` at; it wins over the system install when set. That run was made before the `BUILD-INFO` line existed; whether the shared test prefix has the file was not checked for this revision.
 
 ### Path 3 without the development packages (what run 1 did; historical, not repeated after the update)
 
@@ -134,11 +172,11 @@ What was missing on neon, in the order the configure step complained: the `KF6Ki
 
 ## Qt ABI
 
-- The plugin runs on the Qt it was built with and on later Qt 6 releases, never on an earlier one. A system package or a build on the television satisfies this by construction; a build must be redone only if Qt is downgraded.
+- **The rule, as implemented in #29: a copy is right for the Qt it was built with, and any difference is a warning to rebuild** (found in suite #29). This document used to say two things at once: here, that the plugin "runs on the Qt it was built with and on later Qt 6 releases" and "must be redone only if Qt is downgraded"; and below, "rebuild whenever Qt changes". The first was a guess from Qt's general compatibility promise, which does not cover the private symbols in the next point, and it is withdrawn. A build for a newer Qt on an older one is known to fail (below); a build for an older Qt on a newer one loaded once and is not relied on.
 - The library's C++ uses public Qt API only. Its ahead-of-time compiled QML refers to private Qt symbols, which carry no compatibility promise across Qt versions: two when built for Qt 6.11 (`QQmlPrivate::AOTCompiledContext::mark`), three when built for Qt 6.12.0 (those and `QQmlPrivate::AOTLookupValidation::validateLookupSignature`), measured with `nm`. The 6.12 build also needs one symbol versioned `Qt_6.12`, so it cannot load on Qt 6.11.
-- **Rule: rebuild the module whenever Qt changes** (a private build and a `/usr` build alike; a distribution package is rebuilt by the distribution). One data point says the rule is cautious rather than always necessary: the plugin built for Qt 6.11.1 loaded under Qt 6.12.0 without a rebuild and passed its 5 tests (run 2). That is one pair of versions, forwards only, and it was not determined whether Qt ran the compiled code or fell back to the QML source embedded in the plugin. It is not a promise. `doctor` can tell when a rebuild is due, because the build records its Qt (below).
+- **Rule: rebuild the module whenever Qt changes** (a private build and a `/usr` build alike; a distribution package is rebuilt by the distribution). One data point says the rule is cautious rather than always necessary: the plugin built for Qt 6.11.1 loaded under Qt 6.12.0 without a rebuild and passed its 5 tests (run 2). That is one pair of versions, forwards only, and it was not determined whether Qt ran the compiled code or fell back to the QML source embedded in the plugin. It is not a promise. `doctor` can tell when a rebuild is due: to major.minor from the plugin itself, and exactly when the build recorded its Qt in `BUILD-INFO` (below).
 - Mixing two Qt builds in one process fails (measured in the Couchside evaluation: a module built for the system's Qt does not load under a PyPI PySide6 wheel). This is why Couchside is not in the first phases.
-- A private build writes `BUILD-INFO` beside its `qmldir` (`commit=`, `qt=`, `kf=`, `arch=`), the convention Glance and Ambient already use, so `doctor` can say "built for Qt 6.11, this television has Qt 6.12: rebuild".
+- A private build writes `BUILD-INFO` beside its `qmldir`, the convention Glance and Ambient already use, so `doctor` can say "built for Qt 6.12.0 but this television has Qt 6.12.1: rebuild". As built in #29 the file has two keys, `commit=` and `qt=`; the `kf=` and `arch=` this document first listed are not written or read (found in suite #29).
 
 ## Architectures
 
@@ -151,7 +189,8 @@ The services that must run without a display are Python daemons: `bigscreen-brid
 - The screen is a separate process from the service, started from a launcher tile. This is already so for Remote Settings (`qml6 Main.qml`) and Bridge Status (`qml6 main.qml`).
 - No service unit, `Requires=`, start-up path, self-test or Python import refers to the module, to Kirigami or to Qt Quick.
 - No service installer fails, or skips the service, because the module is missing. It warns.
-- CI keeps a job that installs and starts each service in a container without Qt Quick, Kirigami or the module, and it must stay green.
+- CI keeps a job that installs and starts each service in a container without Qt Quick, Kirigami or the module, and it must stay green. In Remote (#24) that is the unchanged `ci` job, with a unit test (`tests/unit/test_package.py`) asserting that the service names no Qt Quick, Kirigami, PySide or Bigscreen UI module.
+- The job that tests a screen is a different job in a different container. Ubuntu 24.04 has Qt 6.4 and cannot run an adopted screen's tests; Remote's `ui` job runs in `fedora:45`, pinned by digest, with the library built at the pin by `scripts/ci-ui-setup.sh` (found in remote #24).
 
 Glance, Ambient and Assist's overlays are graphical programs already and are not affected, because their screens are not being migrated (plan, decision D2).
 
@@ -159,12 +198,13 @@ Glance, Ambient and Assist's overlays are graphical programs already and are not
 
 The same behaviour for every adopted screen. Verified pieces are marked; the rest is the design implementers follow and test.
 
-1. **The screen says so, on screen.** `Main.qml` (or `main.qml`) becomes a small file that imports only `QtQuick` and `QtQuick.Window`. It shows the window and loads the real interface from a second file with a `Loader`. If the `Loader`'s status becomes `Loader.Error`, for a missing module or one whose API no longer fits, the window shows a plain message instead: what is missing (`KDE Bigscreen UI, org.kde.bigscreen.ui`), that the service itself is running, and what to run (`bigscreen-suite doctor`). OK or Back closes it. Verified in run 1: a QML file importing the absent module fails with `module "org.kde.bigscreen.ui" is not installed`; that a `Loader` reports this as `Loader.Error` is standard Qt behaviour and is to be proven in the reference migration's tests.
+1. **The screen says so, on screen.** `Main.qml` (or `main.qml`) becomes a small file that imports only `QtQuick` and `QtQuick.Window`. It shows the window and loads the real interface from a second file with a `Loader`. If the `Loader`'s status becomes `Loader.Error`, for a missing module or one whose API no longer fits, the window shows a plain message instead: what is missing (`KDE Bigscreen UI, org.kde.bigscreen.ui`), that the service itself is running, and what to run (`bigscreen-suite doctor`). OK or Back closes it. Verified in run 1: a QML file importing the absent module fails with `module "org.kde.bigscreen.ui" is not installed`. Proven in the reference migration's tests (remote #24, `tests/qml-missing`, 9 results): with the library hidden by a shadow `qmldir`, the message page is shown and focused, the pages are not loaded, one `console.error` line names the module and `bigscreen-suite doctor`, and Return, Enter, Select, Escape and Back close the window while Down does not. The wording Remote uses: title "Remote Settings cannot open"; text "It needs KDE Bigscreen UI (org.kde.bigscreen.ui), which is not installed or does not fit this version of Qt. The remote itself keeps working. To see what to install, run this in a terminal on this computer: bigscreen-suite doctor".
+   **A limit found in remote #24:** the message page covers only what the loaded file imports. Remote's `Main.qml` keeps `Backend`, which imports `org.kde.plasma.workspace.dbus`; if that module is missing the window fails entirely, as it did before the migration, and no message is shown. Each adopted screen has to say which imports stay in its entry file.
 2. **It says so in the journal.** The same sentence with the QML error text, once, through `console.error`.
 3. **It never draws a half-working copy of the interface.** There is no second, upstream-free implementation of a screen. The message is the only fallback.
 4. **Services stay up.** They are other processes (above). Remote keys, the bridge and Home Assistant keep working with the screen unavailable.
 5. **Installers and `doctor` say so before anyone opens the screen** (above), with the commands.
-6. **A self-test exists.** Each adopted screen can be loaded offscreen and exit 0 or 1 (`qml6 <SelfTest.qml>` under `QT_QPA_PLATFORM=offscreen`), following Assist's `--self-test`. Installers and `doctor` use it to tell "present" from "present and loads".
+6. **A self-test exists.** Each adopted screen can be loaded offscreen and exit 0 or 1, following Assist's `--self-test`. As built in Remote: `qml6 ui/Main.qml -- --self-test` exits 0 when the pages load and 1 when they do not (tested both ways, on the television and in CI). The design said installers and `doctor` would use it to tell "present" from "present and loads"; neither does. #29's `doctor` only reads files and Remote's `install.sh` only looks for the `qmldir`. The self-test is used by the tests and is there for a person to run.
 
 ## Licence and redistribution
 
@@ -205,6 +245,9 @@ Only rows with a recorded run count as tested.
 | The same system | 6.12.0 | 6.32.0 | 6.8.4 | `ef7d939` built for Qt 6.11.1 | the run 1 plugin, not rebuilt | Loaded; 5 of 5 passed. One observation, not a supported combination |
 | KDE Flatpak runtime 6.11 with PySide BaseApp 6.11 | 6.11.3 | 6.32.0 | n/a | `ef7d939` | built in the Sdk | Loads (Couchside evaluation, before the update) |
 | PyPI PySide6 wheel 6.11.1, 6.11.3, 6.12.1 with a module built for another Qt | wheel's | system's | n/a | `ef7d939` | | Fails by default (two Qt builds in one process); Couchside evaluation |
+| CI container `fedora:45` (Remote's `ui` job), x86_64 | 6.11.2 | 6.30 | n/a | `ef7d939` | built in the job by `scripts/ci-ui-setup.sh`, installed in the container's `/usr` | Remote Settings' tests: 46 and 9 Qt Quick Test results and 5 integration results passed, offscreen (remote #24, head `f0d7059`). The oldest Qt any suite screen has been tested on |
+| The test television, x86_64 | 6.12.0 | 6.32.0 | 6.8.4 | `ef7d939` | system install, and again the private prefix | Remote Settings' tests: the same counts against each copy, offscreen (remote #24). `doctor` from #29 run read-only against the real `/usr`: finds the system install, "built for 6.12", no problems |
+| `ubuntu:24.04` container | 6.4 | | n/a | | | Cannot be used: Qt is older than the library's minimum (remote #24) |
 | ARM64 | | | | | | Not run |
 
 ## Not verified
@@ -212,4 +255,5 @@ Only rows with a recorded run count as tested.
 - The system install in the live session with a real remote: every run was offscreen.
 - A plugin built for a newer Qt on an older one (expected to fail: it needs a `Qt_6.12` symbol), and any other pair of Qt versions than 6.11.1 to 6.12.0.
 - ARM64.
-- The `doctor` finding, the launchers' import path handling and the on-screen message: designed here, built in the plan's steps 0 and 1.
+- The `doctor` findings, Remote's launcher and installer handling and the on-screen message are now built and tested (#29, #24), in drafts that are not merged. Still not verified about them: the Qt-mismatch finding on a real Qt upgrade (it was tested with fixtures); a patch-level Qt change for a copy without `BUILD-INFO`; a distribution that packages the library; Bridge Status's launcher.
+- That every copy of the pin equals `versions.toml`: checked by reading for Remote's CI script on 10 December 2026, not by any test.

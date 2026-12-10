@@ -24,7 +24,7 @@ From `CMakeLists.txt` and `src/CMakeLists.txt` at the audited commit:
 | CMake | 3.30 or newer |
 | C++ | C++20 |
 | Qt | 6.11.0 or newer: Core, Qml, Quick, QuickControls2. The sources include no private Qt header and link no private Qt module. The QML is compiled ahead of time into the plugin, and that generated code refers to private Qt symbols: two when built for Qt 6.11 (`QQmlPrivate::AOTCompiledContext::mark`, twice), three when built for Qt 6.12.0 (the same and `QQmlPrivate::AOTLookupValidation::validateLookupSignature`), measured with `nm` on the television's builds and in the Couchside evaluation; see [BIGSCREEN_UI_DEPENDENCIES.md](BIGSCREEN_UI_DEPENDENCIES.md), Qt ABI |
-| KDE Frameworks | 6.14.0 or newer: ECM (build), Kirigami, I18n, ColorScheme, CoreAddons. `KF6::ColorScheme` is the only one linked; KConfig comes with it |
+| KDE Frameworks | 6.14.0 or newer: ECM (build), Kirigami, I18n, ColorScheme, CoreAddons. `KF6::ColorScheme` is the only one named for linking in `src/CMakeLists.txt`; the built plugin needs KColorScheme and KConfigCore directly (`readelf -d`, runs 1 and 2). At run time the QML also imports Kirigami and `org.kde.coreaddons`, and the translated types need KI18n; the suite's `doctor` (plasma-bigscreen-suite #29) therefore looks for all of KColorScheme, KConfig, KCoreAddons, KI18n and Kirigami |
 | Build tools | gettext (`msgfmt`, `msgmerge`): `ki18n_install(po)` runs at configure time and KF6I18n's CMake files refuse to configure without them |
 | Run time (QML imports) | `QtQuick`, `QtQuick.Templates`, `QtQuick.Layouts`, `QtQuick.Effects`, `org.kde.kirigami`, `org.kde.coreaddons` |
 | Options | `BUILD_EXAMPLES` (off by default) builds `bigscreen-ui-demo` |
@@ -158,7 +158,7 @@ Six more files (`qml/private/`) are internal and must not be used: `AboutTextDia
 
 **Back.** Escape, `Qt.Key_Back` and the mouse Back button, through `BackHandler`, innermost handler first. `Dialog`, `ContextDrawer`, `StackView` and `ApplicationWindow` attach handlers of their own.
 
-**OK.** Return and Enter through `EnterKeyHandler`, acting on release, ignoring auto-repeat, with press-and-hold. `Qt.Key_Select` is not handled anywhere in the library, but the controls are Qt `AbstractButton`s, and Qt itself clicks a focused button on Space and on the platform's other button-press keys. Measured in run 2 under the offscreen platform: Space and `Qt.Key_Select` each click a `ButtonDelegate` exactly once with no handler of the screen's own. Which keys count in the live Plasma session depends on its platform theme and was not measured.
+**OK.** Return and Enter through `EnterKeyHandler`, acting on release, ignoring auto-repeat, with press-and-hold. `Qt.Key_Select` is not handled anywhere in the library, but the controls are Qt `AbstractButton`s, and Qt itself clicks a focused button on Space and on the platform's other button-press keys. Measured in run 2 under the offscreen platform: Space and `Qt.Key_Select` each click a `ButtonDelegate` exactly once with no handler of the screen's own. Which keys count in the live Plasma session depends on its platform theme and was not measured. A consequence the audit did not draw, found by the reference migration (bigscreen-remote #24): an item that did not take Select before takes it once it is an adopted button. Remote Settings' rows took Return, Enter and Space; they now also act on Select.
 
 **Theming.** Colours come from `Kirigami.Theme` (several controls set the `Button`, `View` or `Window` colour set and stop inheriting). There is no theming hook of the library's own; an application changes the look of one control by replacing its `background` and `contentItem`, as with any Qt Quick Templates control. This is what makes it possible to keep the suite's own look on top of upstream behaviour.
 
@@ -171,6 +171,8 @@ Six more files (`qml/private/`) are internal and must not be used: `AboutTextDia
 **Accessibility.** Roles and names come mostly from the Templates base types (a `T.Button` is a button whose name is its `text`), which Qt fills in only while an assistive technology is active: in an offscreen test a `ButtonDelegate` with a `text` reported an empty `Accessible.name` and no role (run 2). A screen that wants to test its names sets `Accessible.role` and `Accessible.name` itself. The library adds: heading roles on page titles, placeholders, rails and hero titles; `PageTab` on navigation tabs; `AlertMessage` on `Toast`; a combined name on `MediaCard`; and it hides inner labels that would repeat the control's name. No screen-reader pass was made in this audit.
 
 **Translation.** User-visible strings of the library are in four files (`QuitDialog`, `AboutDelegate`, `ColorSchemeDelegate`, `AboutPage`), through `i18nd("bigscreen-ui", ...)`, with 20 translations. These calls need KDE's localized QML context, which a C++ host installs with `KLocalization::setupLocalizedContext(&engine)`. The strings in `PlayerOverlay` ("Play", "Pause", "Previous", "Next", "Playback position") are not translatable.
+
+The number four was checked again on 10 December 2026, because the Couchside evaluation had said twelve. At the audited commit, `git grep i18n -- '*.qml'` matches 12 of the 64 QML files. With comments removed from each file, calls remain in four: `QuitDialog` (2), `AboutDelegate` (2), `ColorSchemeDelegate` (1) and `AboutPage` (18), 23 calls, all `i18nd`, `i18ndp` or `i18ndc`. In the other eight (`ScrollablePage`, `ChipBar`, `PlaceholderMessage`, `ContentRail`, `HeroBanner`, `MediaCard`, `RailView`, `NavigationBar`) every match, 18 in all, is an `i18n(...)` usage example inside a documentation comment, and no call remains. So four files call a translation function, and a fifth type, `ApplicationWindow`, is affected because it always creates a `QuitDialog`. The evaluation has been corrected to say the same.
 
 ## Built and loaded on the test television
 
@@ -240,18 +242,29 @@ Pattern tests (`tst_patterns.qml`, the patterns the plan prescribes; files in `p
 
 Notes from this run that the brief carries: under the offscreen platform Qt Quick uses the software backend whether or not it is asked for (`qt.scenegraph.general: Loading backend software`), so the "default backend" pictures are the same bytes; Qt Quick Test's `grabImage()` under that backend crops at the item's own `x` and `y`, so compared items must be direct children of the test's root; a picture grabbed from a window's content item does not include the window's `color`.
 
-Not measured in run 2: a held key (auto-repeat) on `EnterKeyHandler` and `BackHandler`, and press-and-hold; both are read from the source only.
+Not measured in run 2: a held key (auto-repeat) on `EnterKeyHandler` and `BackHandler`, and press-and-hold; both are read from the source only. This is still so after the reference migration: Qt Quick Test cannot send auto-repeat events (bigscreen-remote #24).
 
 ## Findings that shape the plan
 
 1. **The library assumes Qt's focus system.** Remote Settings, Bridge Status and Couchside navigate that way. The settings windows of Glance, Ambient and Assist do not: their C++ controllers take every key and tell the view what is selected. Upstream's key, focus and Back handling cannot be used there without moving tested decisions out of C++.
 2. **Upstream's default look is not the suite's.** Colours from the desktop theme, fixed font sizes, raised backgrounds with shadows, edge fades on lists. The owner's rule is to keep the present look, so upstream types are used as the behavioural base with the suite's own `background` and `contentItem`, or not at all. [BIGSCREEN_UI_COMPONENT_MATRIX.md](BIGSCREEN_UI_COMPONENT_MATRIX.md) says which for each component.
 3. **`Qt.Key_Backspace` is not handled upstream, and `Qt.Key_Select` only by Qt's button base type.** On an adopted `Button` or delegate Select already clicks once (run 2, offscreen), so a handler of the screen's own for Select would click twice and must go; on anything that is not a button (Bridge Status's card) the screen's Select handler stays. Backspace as Back (Bridge Status) stays beside the upstream handler.
-4. **Four types need a KDE C++ host.** `QuitDialog`, `AboutDelegate`, `ColorSchemeDelegate` and `AboutPage` call `i18nd`; `ApplicationWindow` always creates a `QuitDialog`. Screens run by plain `qml6` (Remote Settings, Bridge Status) must not use these five.
+4. **Four types need a KDE C++ host.** `QuitDialog`, `AboutDelegate`, `ColorSchemeDelegate` and `AboutPage` call `i18nd`; `ApplicationWindow` always creates a `QuitDialog`. Screens run by plain `qml6` (Remote Settings, Bridge Status) must not use these five. The count of four was re-verified against the source (see "Translation" above).
 5. **`ApplicationWindow` changes the colour scheme** outside Plasma and creates a settings file group. Not wanted in screens that keep their own colours.
 6. **The floor rises.** The library needs Qt 6.11 and KDE Frameworks 6.14 with Kirigami. Remote Settings needs only Qt Quick and Controls today; Glance, Ambient and Assist build for Qt 6.8 (Assist's overlay 6.4) with a written rule of no KDE Frameworks.
 7. **Flimmer's reference is stale.** See [BIGSCREEN_UI_DEPENDENCIES.md](BIGSCREEN_UI_DEPENDENCIES.md).
 8. **`org.kde.bigscreen` is private to the shell** and Bridge Status depends on it.
+
+## What the first implementation pull requests added to this audit
+
+Three draft pull requests exist on 10 December 2026: plasma-bigscreen-suite #29 (the pin and the `doctor` and `install` warnings), bigscreen-remote #24 (Remote Settings, the reference migration) and stremio-tv #59 (two Back conventions). All are open, not merged and awaiting the owner's review; their results are in [BIGSCREEN_UI_MIGRATION_TRACKER.md](BIGSCREEN_UI_MIGRATION_TRACKER.md) as their authors reported them. What they establish about the library, beyond the runs above:
+
+- **The look-preserving approach holds for the types tried.** `StackView`, `BackHandler`, `ButtonDelegate` and `Button`, each with the application's own `background`, `contentItem` and transitions, gave pictures identical to the base for the 13 pages reachable at start-up, at 1280x720, 1920x1080 and 3840x2160 (39 of 39). Pages reachable only by keys were not proven identical: the harness that takes those pictures is not deterministic from run to run in either version.
+- **What had to be set that this audit did not list**: `containmentMask: background` on a `ButtonDelegate` whose background does not cover the whole delegate, or the rest of the delegate takes clicks; and the paddings of the control that a `Button` replaces (Qt Quick Controls Basic's 6 and 8 in Remote), not 0.
+- **Adoption costs lines; it does not save them.** Remote Settings' QML grew by 90 lines (1,283 to 1,373 over its five QML files; about 24 lines of custom key and pointer handling removed). Finding 2 below still stands, and what is gained is the shared convention. Nothing in this audit should be read as expecting less code.
+- **The library runs on Qt 6.11.2 with KDE Frameworks 6.30** (Fedora 45, Remote's CI container) as well as on the television's 6.12.0 and 6.32.0. Ubuntu 24.04 has Qt 6.4 and cannot build or load it.
+- **How an installed copy can be identified**: its version from `kde-qmlmodule.version`; the Qt it was built for, to major.minor, from the plugin's `.note.qt.metadata` ELF note. Neither gives the commit or the Qt patch level; the suite's private builds add a `BUILD-INFO` file for those (#29).
+- **Auto-repeat and press-and-hold on the handlers remain unmeasured.**
 
 ## Not verified
 

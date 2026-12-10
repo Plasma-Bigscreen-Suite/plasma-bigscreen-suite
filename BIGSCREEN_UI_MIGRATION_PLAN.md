@@ -28,7 +28,7 @@ Stated plainly, because the look-preservation rule limits it:
 |---|---|
 | One tested implementation of Back (Escape, the remote's Back key, the mouse Back button; nearest handler first; once per press) instead of a `Keys.onPressed` block per screen | Less drawing code: the suite's backgrounds and content items stay |
 | One implementation of OK on buttons and rows (acts on release, once, with press-and-hold available) | A shared look with other Bigscreen applications |
-| Button and list-item roles and names for assistive technology on rows that are plain items today | Removal of the duplicated settings window in Glance, Ambient and Assist (decision D2) |
+| Rows that are real buttons (Qt's button base type), with a role and name for assistive technology set on them, where they are plain items today | Removal of the duplicated settings window in Glance, Ambient and Assist (decision D2) |
 | Bridge Status stops importing the shell's private `org.kde.bigscreen` module, which has no compatibility promise and which the shell is expected to replace | Anything for the passive overlays, the screensaver, Couchside's screens, Stremio TV or VacuumTube |
 | A known, pinned, documented dependency with a check in `doctor` | |
 
@@ -41,10 +41,10 @@ Estimated removed custom code is small: tens of lines per screen (key handlers),
 | 0 | plasma-bigscreen-suite | The pin in `versions.toml`; the `doctor` finding; the install-time notice; these documents | S | Owner decision D1 |
 | 1 | bigscreen-remote | **Reference migration**: Remote Settings | M | 0 |
 | 2 | bigscreen-bridge | Bridge Status: leave the private module, adopt Back | M | 1 merged and validated on the television |
-| 3 | couchside | Two convention changes that need no import (toast role, mouse Back) | S | none; can go any time |
-| 4 | couchside | Pilot: `BackHandler` in `Main.qml` only | S | D3; 1 and 2 done |
+| 3 | stremio-tv | Two Back conventions in `ui/js/nav.js` (held Back acts once, mouse Back goes back); no library, no QML. In progress on branch `ui/back-key-conventions` | S | none |
+| 4 | couchside | Pilot approved by the owner: `BackHandler` only, attached from `Main.qml`; the library as a pinned module in the Flatpak manifest; the test wheel pinned to the shipped Qt minor. Optional convention items without an import (toast role, mouse Back) | S | 1 and 2 validated first |
 | 5 | plasma-assist, plasma-glance, plasma-ambient | Settings windows | L each | D2; not started without it |
-| n/a | stremio-tv, VacuumTube | No QML migration (web interfaces) | | |
+| n/a | VacuumTube | Nothing to migrate: the fork adds no interface of its own | | |
 | n/a | filmmer | Already uses the library; pin alignment is D4 | | |
 
 Each step is one draft pull request per repository, reviewed and validated before the next starts. Nothing is merged by the implementer.
@@ -81,8 +81,8 @@ Branch `ui/adopt-bigscreen-ui-settings`. Files under `ui/`:
 | `Main.qml` | Becomes the loader: imports `QtQuick` and `QtQuick.Window` only, keeps the window, the palette, `u`, the `--page` and `--shot` handling, and loads `App.qml`. On `Loader.Error` shows the "KDE Bigscreen UI is not installed" page drawn with plain items |
 | `App.qml` (new) | Today's content of `Main.qml`. `QQC2.StackView` becomes `BigscreenUI.StackView` with the six transitions set to today's (140 ms fade in, no exit). A `BigscreenUI.BackHandler` on the item around the view quits when the view is at depth 1 |
 | `Page.qml` | The `Keys.onPressed` block for Escape and Back goes. Frame, title, badge and hint footer unchanged |
-| `MenuPage.qml` | The row delegate's root becomes `BigscreenUI.ButtonDelegate` with today's card as `background` and today's row content as `contentItem`, insets 0, today's heights. The `Keys` handlers for Return, Enter and Space go; one for `Qt.Key_Select` is added. The plain `ListView` stays |
-| `TextPage.qml` | "Save" becomes `BigscreenUI.Button` with today's `background` and `contentItem`; Return and Enter handlers go, the Select one stays. The `QQC2.TextField` stays |
+| `MenuPage.qml` | The row delegate's root becomes `BigscreenUI.ButtonDelegate` with today's card as `background` and today's row content as `contentItem`, insets 0, today's heights. The `Keys` handlers for Return, Enter and Space go and none is added: Space and `Qt.Key_Select` come from Qt's button base type (measured). The row sets `list.currentIndex` when pressed. The plain `ListView` stays |
+| `TextPage.qml` | "Save" becomes `BigscreenUI.Button` with today's `background` and `contentItem`; the Return, Enter and Select handlers go (a Select handler beside Qt's own would click twice). The `QQC2.TextField` stays |
 | `Backend.qml` | Unchanged |
 | `scripts/test-ui.sh`, `tests/qml/` | Import path for the module; new tests listed in the testing document |
 | `install.sh`, the settings launcher | Warn when the module is absent; add the private prefix to `QML_IMPORT_PATH` when it exists |
@@ -109,13 +109,26 @@ Expected visible change: none (the background file is the same drawing; to be co
 
 After this step no suite repository imports `org.kde.bigscreen`. A check in the suite's cross-repository tests (`tests/cross`) can then forbid that import.
 
-## Step 3: couchside, without the library
+## Step 3: stremio-tv, conventions only
 
-Two small changes that follow upstream's conventions and need no import, so the wheel-based tests are unaffected: `Toast.qml` gets `Accessible.role: Accessible.AlertMessage`, and `Shell.qml` treats the mouse Back button as Back. Branch `ui/follow-bigscreen-conventions`. No visible change.
+Stremio TV's interface is a web page in Qt WebEngine; a QML library cannot be used from it, and it keeps its web interface. Two of upstream's Back conventions are followed in `ui/js/nav.js`, neither visible: a held Back acts once (today each auto-repeat is a new press and can walk the whole stack to the exit question), and the mouse Back button goes back on release. An engineer is implementing both on branch `ui/back-key-conventions`; a draft pull request follows. Tests go in the same change (`test/component/ui.test.js`; the repository gates on 100% coverage).
 
-## Step 4: couchside pilot (needs D3)
+Deliberately kept different from upstream: the quit question reads "Exit Stremio TV?" with an "Exit" button, where upstream's `QuitDialog` says "Quit ...?". **The owner likes the present wording; it stays.** Also kept: activation on key down, the application's own accent colour and type sizes.
 
-`BigscreenUI.BackHandler` attached in `Main.qml` only, the one file that is not loaded by the wheel-based tests, replacing nothing below it. Its purpose is to prove the library inside the Flatpak (bundled as a module in the manifest, built in the 6.11 Sdk, licence text included). It is deliberately tiny. If the owner prefers Couchside to stay free of the library, skip it: nothing else depends on it.
+VacuumTube: nothing to do.
+
+## Step 4: couchside pilot (approved)
+
+The owner approved a pilot that uses only upstream's non-visual `BackHandler`, attached from `Main.qml`. Couchside otherwise keeps its own components and its own look; that is the evaluation's conclusion and this plan's.
+
+- **Only `Main.qml` imports the library.** `Shell.qml` and everything under it stay free of Kirigami and of the library, so the 8 test files that load the QML with the PyPI wheel keep loading it. The consequence, stated in the evaluation: the production Back path through `Main.qml` is then not the one those tests exercise, so the pilot adds a test that runs in the Flatpak.
+- **The library is a module in Couchside's Flatpak manifest**, pinned to the suite's commit (`ef7d939b8de6485ae2a64a7bce21182cd7991df6`), built in `org.kde.Sdk//6.11`. Couchside ships on `org.kde.Platform//6.11` with `io.qt.PySide.BaseApp//6.11` (Qt 6.11.3, PySide6 6.11.3); a system-wide install in the television's `/usr` does not reach inside the Flatpak. The evaluation built and loaded it there. The bundle carries the LGPL text and names the source.
+- **`i18nd`.** Under Python there is no `KLocalizedContext`, so upstream types that call `i18nd` log `ReferenceError: i18nd is not defined`. In Couchside's runtime that was triggered only by `BigscreenUI.ApplicationWindow` (through its quit dialog). `BackHandler` calls no translation function; the pilot does not use `ApplicationWindow` and is not affected.
+- **Wheel and system Qt do not mix.** A Kirigami or Bigscreen UI built for one Qt fails to load under a PyPI PySide6 wheel by default (measured with wheels 6.11.1, 6.11.3 and 6.12.1; undefined private symbols). This is why the import stays in `Main.qml`.
+- **Test wheel.** Couchside's tests install `PySide6-Essentials>=6.8`, which resolves to 6.12.1, while the shipped Flatpak runs Qt 6.11.3. Asked whether to pin the test wheel to the shipped minor, the owner answered "This is update". The coordinator reads that as: fix the mismatch. The plan is therefore to pin the test wheel to the shipped minor (6.11.x) and to move wheel, runtime and BaseApp together when a 6.12 KDE runtime and PySide BaseApp exist on Flathub (they do not on 10 December 2026). **This is a reading of the owner's answer, to be confirmed in the pull request.**
+- Back order stays overlay, back, confirm exit. No visible change.
+
+Optional, without any import, and not urgent (the evaluation lists nothing as implement-now for Couchside): `Toast.qml` could take `Accessible.role: Accessible.AlertMessage`, and `Shell.qml` could treat the mouse Back button as Back, after a look at what the owner's air-mouse sends. With the pilot, mouse Back arrives through `BackHandler` in production anyway.
 
 ## Step 5: the three settings windows (needs D2)
 
@@ -135,7 +148,7 @@ Agreed once, used in every step. The implementer brief has the code.
 |---|---|
 | Import | `import org.kde.bigscreen.ui as BigscreenUI`, only in files below the loader |
 | Back | `BigscreenUI.BackHandler` on the scope that owns the decision; the deepest enabled handler under the focused item wins. No `Keys.onEscapePressed`, no `Keys.onBackPressed`, no window `Shortcut` for Back in adopted screens |
-| Keys upstream does not handle | `Qt.Key_Select` (OK on some remotes) keeps a one-line `Keys.onPressed` beside each adopted button or row; `Qt.Key_Backspace` likewise where a screen accepts it today |
+| Keys upstream's handlers do not cover | `Qt.Key_Select` (OK on some remotes) and Space are clicked by Qt's button base type on every adopted `Button` and delegate: add no handler for them (it would click twice), and assert "Select activates once" in tests. `Qt.Key_Backspace` keeps a one-line `Keys.onPressed` where a screen accepts it today |
 | OK | From `ButtonDelegate` or `Button` (their `EnterKeyHandler`). Screens connect `onClicked` only |
 | Initial focus | The screen sets it explicitly: the page pushed on the stack gets `forceActiveFocus()` from the stack's `onCurrentItemChanged`, as today. Nothing relies on `focus: true` alone at window level |
 | Lists and grids | Qt's `ListView` and `GridView` with the screen's own highlight policy; rows are `ButtonDelegate`s. Upstream's `ListView` and `GridView` are not used where their margins and fade would show |
@@ -149,12 +162,13 @@ Agreed once, used in every step. The implementer brief has the code.
 
 | | Decision | Recommendation | Effect of "no" |
 |---|---|---|---|
-| D1 | Install the pinned library system-wide on the test television (needs root once, and again after a Qt minor update until neon packages it), as the coordinator relayed, and let the suite only check and advise rather than build | Yes | Fall back to the private prefix under the user's data directory; launchers add an import path |
+| D1 | Install the pinned library system-wide on the test television, and let the suite only check and advise rather than build | **Decided and done** (10 December 2026, against Qt 6.12.0). Needs root again after each Qt update until neon packages it | The private prefix under the user's data directory remains the documented fallback |
 | D2 | Re-architect the Glance, Ambient and Assist settings windows to be focus-driven so they can use the library | No; leave them | Step 5 does not happen; nothing else changes |
-| D3 | Bundle the library in Couchside's Flatpak for a `BackHandler`-only pilot | Optional; not before steps 1 and 2 are validated | Couchside stays free of the library |
+| D3 | Bundle the library in Couchside's Flatpak for a `BackHandler`-only pilot from `Main.qml` | **Approved by the owner.** Still open inside it: the test wheel pin (step 4), recorded as the coordinator's reading of the owner's answer and to be confirmed in the pull request | n/a |
 | D4 | Ask Flimmer's upstream to move its submodule to the official URL and the suite's pin, or carry that in the fork | Ask upstream first; do nothing in the fork meanwhile | Flimmer keeps an older library when bundled, and meets a newer one when built against the system's |
 | D5 | Accept that Remote Settings gains run-time dependencies it does not have today (Kirigami, KColorScheme, the library) in exchange for the conventions | Yes; Plasma Bigscreen already installs Kirigami and KColorScheme | Step 1 does not happen and Bridge Status becomes the only adopter |
 | D6 | Accept the felt changes: OK acts on release, held keys act once, Back is ignored during the 140 ms page fade, mouse Back works | Yes | The adopted types would need wrapping to undo upstream behaviour, which defeats the purpose |
+| D7 | Stremio TV's quit wording | **Decided: keep "Exit Stremio TV?"**, a deliberate difference from upstream's "Quit ...?" | n/a |
 
 ## Risks
 
@@ -162,9 +176,9 @@ Agreed once, used in every step. The implementer brief has the code.
 |---|---|---|
 | A look-preserving `ButtonDelegate` differs by a pixel row (insets, implicit sizes, font rendering through a different base type) | Medium | Explicit insets, paddings and heights; picture comparison in CI; (c) process if anything remains |
 | The library changes API between the pin and a later commit (no stability promise, one tag) | Medium | One pin; moving it is a reviewed change with the full test list; the loader shows a message rather than a broken screen |
-| Qt minor update on a television invalidates a hand-built module | Medium | `BUILD-INFO` and the `doctor` finding; rebuild commands; run 2 measures whether it is needed at all |
-| The module is absent on a television after a suite update | High until distributions package it | Message page, install notice, `doctor`; services unaffected |
-| `StackView` swallowing Back during transitions feels unresponsive | Low (140 ms) | Hardware check H3; if noticed, shorten the fade (a (c) item) |
+| Qt minor update on a television invalidates a hand-built module | Medium | `BUILD-INFO` and the `doctor` finding; rebuild commands. Rule: rebuild when Qt changes. Run 2 saw the Qt 6.11.1 build still load under 6.12.0, once; the 6.12 build cannot load on 6.11 |
+| The module is absent on a television other than the test one after a suite update | High until distributions package it | Message page, install notice, `doctor`; services unaffected |
+| `StackView` swallowing Back during transitions (measured) feels unresponsive | Low (140 ms) | Hardware check H3; if noticed, shorten the fade (a (c) item) |
 | Software rendering (no GPU) draws upstream effects differently | Low; adopted types use the suite's own backgrounds | Pictures taken with both the default and the software backend in CI |
 | CI time grows by building the library | Low | Cache by commit and Qt version; about one minute at `-j4` on the television |
 | Remote Settings on Qt older than 6.11 stops opening | Certain on such systems | Stated requirement; message page; the daemon is unaffected. The test television has 6.11 or newer |
@@ -176,6 +190,6 @@ Each step is one pull request per repository and touches only that repository's 
 ## Not part of this migration
 
 - A shared settings component for Glance, Ambient and Assist (their duplication is real; the library does not solve it).
-- Any change to passive overlays, the screensaver, Couchside's screens, Stremio TV's and VacuumTube's web interfaces.
+- Any change to passive overlays, the screensaver, Couchside's components, Stremio TV's web interface beyond the two Back fixes, or VacuumTube.
 - Any restyle.
 - Submitting anything to KDE. Proposals are collected for the owner in the upstream opportunities document.

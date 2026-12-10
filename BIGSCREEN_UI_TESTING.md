@@ -23,7 +23,7 @@ Not measured in this phase: the exact number of results in Bridge Status's six f
 
 ## What run 1 proved about the library
 
-On the test television before its update (Qt 6.11.1, KDE Frameworks 6.31.0), offscreen, with a private home and bus. Historical; run 2 repeats it on the updated system.
+On the test television before its update (Qt 6.11.1, KDE Frameworks 6.31.0), offscreen, with a private home and bus. Historical; run 2 repeated it on the updated system with the same results (next section).
 
 | Check | Result |
 |---|---|
@@ -38,7 +38,28 @@ On the test television before its update (Qt 6.11.1, KDE Frameworks 6.31.0), off
 
 5 Qt Quick Test results passed, 0 failed (`qmltestrunner6 -input tst_import.qml`).
 
-Not yet proven, scheduled for run 2 and for the reference migration's tests: `Qt.Key_Select` on `EnterKeyHandler` (expected: not handled); a held Return (expected: one click); `BackHandler` on a wrapper with `StackView` popping first; `StackView` with overridden transitions; a `ButtonDelegate` with replaced `background` and `contentItem` drawing exactly the replaced items; `Loader.Error` for a missing module; the mouse Back button; pictures with and without the software backend.
+## What run 2 proved (the tested set)
+
+On the test television after its update: Qt 6.12.0, KDE Frameworks 6.32.0, library `ef7d939`, offscreen with a private home and bus, against the system install in `/usr` and again against the private prefix. Everything in the table above was repeated with the same results (5 of 5). In addition, `tst_patterns.qml` (kept with the implementer brief): 14 of 14 passed against each copy.
+
+| Check | Result |
+|---|---|
+| Initial focus on the first row of a look-preserving `ButtonDelegate` list inside a `StackView` page | Passed |
+| Return, Enter: one activation each | Passed |
+| Space and `Qt.Key_Select` with no handler of the screen's own | One activation each (Qt's own button handling). A local Select handler would make it two |
+| Click activates and focuses the row; the list follows when the row sets `currentIndex` on press | Passed |
+| Escape pops a pushed page, outer handler silent; Back at depth 1 calls the outer handler once | Passed |
+| Back during a transition | Swallowed |
+| Mouse Back button | Pops once |
+| Replaced transitions (140 ms fade in, no exit) | Work |
+| Picture of a `ButtonDelegate` with replaced `background` and `contentItem` against the same drawing from plain items, unhighlighted and highlighted | Equal |
+| Default `Accessible.name` and role of that row in an offscreen run | Empty and none: set them explicitly (T40) |
+| `Loader` on a file importing an absent module; entry file with a shadow `qmldir` | `Loader.Error`; message page shown and logged |
+| A plugin built for Qt 6.11.1 under Qt 6.12.0 | Loads, 5 of 5; one observation |
+
+Three things about the tools, found in this run: the offscreen platform always uses Qt Quick's software backend, so "default backend" pictures there are the same bytes (T34 needs a real GPU session to mean anything); Qt Quick Test's `grabImage()` crops at the item's own `x` and `y` under that backend, so items to compare must be direct children of the test's root, on whole pixels; a picture grabbed from a window's content item lacks the window's `color`.
+
+Still not proven by a run: a held Return or Back (auto-repeat; read from the source: swallowed) and press-and-hold; anything in the live session.
 
 ## Regression list
 
@@ -54,7 +75,7 @@ Every adopted screen must show each row that applies to it. "Kind" is the level 
 | T4 | A held OK (auto-repeat) activates once | `keyPress` followed by auto-repeat events (`keyPress(key, modifiers, delay)` with the repeat flag through a small C++ or Python helper, or `QTest`-level events where the repository already has them), then `keyRelease` | Automated |
 | T5 | Back and Escape leave the current level once: pop a page, fold a card, cancel a question | Qt Quick Test: `keyClick(Qt.Key_Escape)`, `keyClick(Qt.Key_Back)`; compare stack depth or state | Automated |
 | T6 | Back on the first level quits (the screen calls its quit hook once) | Test harness replaces the quit action with a counter | Automated |
-| T7 | Keys upstream does not handle keep working where they do today: `Qt.Key_Backspace` in Bridge Status, `Qt.Key_Select` everywhere | Qt Quick Test | Automated |
+| T7 | Keys upstream's handlers do not cover keep working where they do today, exactly once: `Qt.Key_Backspace` in Bridge Status; `Qt.Key_Select` everywhere (on adopted buttons through Qt itself, so with no local handler left) | Qt Quick Test | Automated; Select also H1, because the live session's platform theme decides Qt's button-press keys |
 | T8 | The mouse Back button acts as Back | `mouseClick(item, x, y, Qt.BackButton)` | Automated |
 | T9 | Back with a question or overlay open answers that, not the page behind | Qt Quick Test (Bridge `tst_update`) | Automated |
 | T10 | Focus after an overlay, question or pushed page closes returns to the item that opened it | Qt Quick Test: remember the focused item, open, close, compare | Automated |
@@ -80,7 +101,7 @@ Every adopted screen must show each row that applies to it. "Kind" is the level 
 | T31 | Comparison | Per-pixel difference; report the count of differing pixels and the largest channel difference per page. Target: zero. Anything else is listed in the pull request with both pictures and treated as a (c) item | Automated |
 | T32 | Focused and unfocused state of each adopted type | Pictures with the highlight on the first, a middle and the last row | Automated |
 | T33 | 1280x720 and 3840x2160 | Pictures at both sizes for one list page and one text page | Automated |
-| T34 | Software backend and the default backend draw the same | Pictures both ways where the CI container can do both; otherwise software only, stated | Automated where possible |
+| T34 | The GPU backend draws what the software backend draws | Offscreen runs are always software. Needs a real or virtual GPU session; otherwise H6 covers it | Hardware unless CI has a GPU session |
 | T35 | Long labels and a right-to-left locale do not overlap or clip differently from before | Pictures with a long-text fixture; `LANGUAGE=ar` for mirroring | Automated |
 
 Pictures are taken offscreen. That proves the scene the program draws, not what a television shows: overscan, scaling by the compositor, colour and the real GPU are hardware checks.
@@ -89,7 +110,7 @@ Pictures are taken offscreen. That proves the scene the program draws, not what 
 
 | # | Behaviour | How | Kind |
 |---|---|---|---|
-| T40 | Each adopted row and button exposes a role (button or list item) and a name equal to its visible title | Qt Quick Test reading `Accessible.role` and `Accessible.name` | Automated |
+| T40 | Each adopted row and button exposes a role (button or list item) and a name equal to its visible title. Qt fills these in by itself only while an assistive technology is active, so the screen sets `Accessible.role` and `Accessible.name` explicitly | Qt Quick Test reading `Accessible.role` and `Accessible.name` | Automated |
 | T41 | A screen reader announces focus changes | Orca in the live session | Hardware (H8) |
 
 ## Per step
@@ -99,8 +120,8 @@ Pictures are taken offscreen. That proves the scene the program draws, not what 
 | 0 suite | T24; repository coverage stays 100% | Reader for the new table; `doctor` finding present, absent, too old, built for another Qt; a `versions.toml` without the table |
 | 1 bigscreen-remote | T1 to T12 on the buttons list, a button page, the timing page, a choice page, a confirmation page and the text page; T20 to T25; T30 to T35; T40 | `tst_menupage.qml` (rows, OK variants, held OK, disabled row, highlight follows focus); `tst_navigation.qml` (push, Back pops once, Back at depth 1 quits, Back during a transition, mouse Back, focus after pop); `tst_missing_module.qml`; picture comparison script. `tst_textpage.qml` keeps its 8 results |
 | 2 bigscreen-bridge | The six existing files unchanged in meaning; T5 to T9; T20, T21, T23; T30 to T34 for every fixture scenario with the first and a middle card focused | Additions to `tst_live_back` and `tst_update` for held Back, mouse Back and Backspace; missing-module test; picture comparison |
-| 3 couchside | Existing suite (934 passed at the last audit) with no skips; one new assertion for the toast role and one for mouse Back | Two assertions |
-| 4 couchside pilot | Existing suite; a Flatpak build that loads `Main.qml`; Back order unchanged (overlay, back, confirm exit) | One test in the Flatpak job |
+| 3 stremio-tv | Existing suite at 100% coverage; held Back acts once (also in `player.js` and `profiles.js`, which handle Back themselves); mouse Back (`mouseup`, button 3) goes back | Additions to `test/component/ui.test.js` |
+| 4 couchside pilot | Existing suite with no skips, with the test wheel pinned to the shipped Qt minor; the 8 wheel-based QML test files still load `Shell.qml`; a Flatpak build that loads `Main.qml` with the bundled module; Back order unchanged (overlay, back, confirm exit) | One test of Back through `Main.qml` in the Flatpak job; assertions for the optional toast role and mouse Back if those are done |
 
 ## Hardware and live-session checks
 
@@ -126,7 +147,8 @@ H7 must not be done by removing or renaming files in `/usr` on the owner's telev
 In a repository, with the module available:
 
 ```sh
-# Where the module is, when it is not in Qt's own QML directory:
+# On the test television the module is in Qt's own QML directory: nothing to set.
+# Elsewhere, or to test against the private build:
 export QML_IMPORT_PATH=$HOME/src/bigscreen-suite/bsui-prefix/lib/x86_64-linux-gnu/qml
 
 # bigscreen-remote

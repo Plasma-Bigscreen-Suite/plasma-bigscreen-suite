@@ -23,7 +23,7 @@ From `CMakeLists.txt` and `src/CMakeLists.txt` at the audited commit:
 |---|---|
 | CMake | 3.30 or newer |
 | C++ | C++20 |
-| Qt | 6.11.0 or newer: Core, Qml, Quick, QuickControls2. The sources include no private Qt header and link no private Qt module. The QML is compiled ahead of time into the plugin, and that generated code refers to two private Qt symbols (`QQmlPrivate::AOTCompiledContext::mark`), measured on a build inside the KDE 6.11 Flatpak Sdk and recorded in the Couchside evaluation; see [BIGSCREEN_UI_DEPENDENCIES.md](BIGSCREEN_UI_DEPENDENCIES.md), Qt ABI |
+| Qt | 6.11.0 or newer: Core, Qml, Quick, QuickControls2. The sources include no private Qt header and link no private Qt module. The QML is compiled ahead of time into the plugin, and that generated code refers to private Qt symbols: two when built for Qt 6.11 (`QQmlPrivate::AOTCompiledContext::mark`, twice), three when built for Qt 6.12.0 (the same and `QQmlPrivate::AOTLookupValidation::validateLookupSignature`), measured with `nm` on the television's builds and in the Couchside evaluation; see [BIGSCREEN_UI_DEPENDENCIES.md](BIGSCREEN_UI_DEPENDENCIES.md), Qt ABI |
 | KDE Frameworks | 6.14.0 or newer: ECM (build), Kirigami, I18n, ColorScheme, CoreAddons. `KF6::ColorScheme` is the only one linked; KConfig comes with it |
 | Build tools | gettext (`msgfmt`, `msgmerge`): `ki18n_install(po)` runs at configure time and KF6I18n's CMake files refuse to configure without them |
 | Run time (QML imports) | `QtQuick`, `QtQuick.Templates`, `QtQuick.Layouts`, `QtQuick.Effects`, `org.kde.kirigami`, `org.kde.coreaddons` |
@@ -158,7 +158,7 @@ Six more files (`qml/private/`) are internal and must not be used: `AboutTextDia
 
 **Back.** Escape, `Qt.Key_Back` and the mouse Back button, through `BackHandler`, innermost handler first. `Dialog`, `ContextDrawer`, `StackView` and `ApplicationWindow` attach handlers of their own.
 
-**OK.** Return and Enter through `EnterKeyHandler`, acting on release, ignoring auto-repeat, with press-and-hold. `Qt.Key_Select` is not handled anywhere in the library.
+**OK.** Return and Enter through `EnterKeyHandler`, acting on release, ignoring auto-repeat, with press-and-hold. `Qt.Key_Select` is not handled anywhere in the library, but the controls are Qt `AbstractButton`s, and Qt itself clicks a focused button on Space and on the platform's other button-press keys. Measured in run 2 under the offscreen platform: Space and `Qt.Key_Select` each click a `ButtonDelegate` exactly once with no handler of the screen's own. Which keys count in the live Plasma session depends on its platform theme and was not measured.
 
 **Theming.** Colours come from `Kirigami.Theme` (several controls set the `Button`, `View` or `Window` colour set and stop inheriting). There is no theming hook of the library's own; an application changes the look of one control by replacing its `background` and `contentItem`, as with any Qt Quick Templates control. This is what makes it possible to keep the suite's own look on top of upstream behaviour.
 
@@ -168,13 +168,13 @@ Six more files (`qml/private/`) are internal and must not be used: `AboutTextDia
 
 **Effects.** `DelegateBackground`, `PopupBackground`, `EdgeFadeEffect` and `AmbientBackground` use `QtQuick.Effects.MultiEffect`, which draws nothing with the software renderer (`QT_QUICK_BACKEND=software`). Tests that use the software renderer exercise behaviour but not these effects.
 
-**Accessibility.** Roles and names come mostly from the Templates base types (a `T.Button` is a button whose name is its `text`). The library adds: heading roles on page titles, placeholders, rails and hero titles; `PageTab` on navigation tabs; `AlertMessage` on `Toast`; a combined name on `MediaCard`; and it hides inner labels that would repeat the control's name. No screen-reader pass was made in this audit.
+**Accessibility.** Roles and names come mostly from the Templates base types (a `T.Button` is a button whose name is its `text`), which Qt fills in only while an assistive technology is active: in an offscreen test a `ButtonDelegate` with a `text` reported an empty `Accessible.name` and no role (run 2). A screen that wants to test its names sets `Accessible.role` and `Accessible.name` itself. The library adds: heading roles on page titles, placeholders, rails and hero titles; `PageTab` on navigation tabs; `AlertMessage` on `Toast`; a combined name on `MediaCard`; and it hides inner labels that would repeat the control's name. No screen-reader pass was made in this audit.
 
 **Translation.** User-visible strings of the library are in four files (`QuitDialog`, `AboutDelegate`, `ColorSchemeDelegate`, `AboutPage`), through `i18nd("bigscreen-ui", ...)`, with 20 translations. These calls need KDE's localized QML context, which a C++ host installs with `KLocalization::setupLocalizedContext(&engine)`. The strings in `PlayerOverlay` ("Play", "Pause", "Previous", "Next", "Playback position") are not translatable.
 
 ## Built and loaded on the test television
 
-Two runs are recorded. Neither is a physical-remote or screen-reader pass.
+Two runs are recorded; run 2 is the current state and the suite's tested set. Neither is a physical-remote or screen-reader pass.
 
 ### Run 1: before the television's update (historical)
 
@@ -194,15 +194,59 @@ Results with `QT_QPA_PLATFORM=offscreen` under `dbus-run-session`, private `HOME
 | `ApplicationWindow`, `QuitDialog` and `ColorSchemeDelegate` in plain `qml6` | They load, with `ReferenceError: i18nd is not defined` and empty texts |
 | Plugin dependencies (`ldd`, `readelf -d`) | Needs Qt 6 Core, Gui, Qml, Quick and KF6 ColorScheme and ConfigCore; all resolve to the system's libraries. Symbol versions were not inspected in this run |
 
-### Run 2: after the television's update
+### Run 2: after the television's update (the tested set)
 
-Pending. The television is being updated to Qt 6.12, KDE Frameworks 6.32 and Plasma Bigscreen 6.8.4. The build, the import proof and the Qt Quick Test above are to be repeated against the updated system and recorded here; until then nothing in run 1 is a statement about the current system.
+10 December 2026, after the update and a reboot: KDE neon 24.04 user edition, **Qt 6.12.0, KDE Frameworks 6.32.0**, Plasma Bigscreen 6.8.4, CMake 3.30.5, GCC 13.3.0, x86_64. The development packages (`kf6-kirigami-dev`, `kf6-ki18n-dev`, `kf6-kcolorscheme-dev`, `kf6-kcoreaddons-dev`) and `gettext` are now installed from the archive. `apt-cache policy bigscreen-ui` finds no package.
+
+Three copies of the audited commit were exercised:
+
+| Copy | How it was made | Where |
+|---|---|---|
+| The run 1 plugin | Built against Qt 6.11.1 before the update | The old private prefix; loaded once under Qt 6.12.0, then deleted |
+| System install | Built by the suite's coordinator with the system packages (`-DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF`), staged with `DESTDIR`, then installed by the owner with `sudo cmake --install` | `/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/bigscreen/ui` (57 entries) and `/usr/share/locale`. The installed `qmldir` and plugin are byte-identical to the staged ones. The files belong to no package |
+| Private prefix | Rebuilt in this audit, no root, system packages only (`-DKDE_INSTALL_USE_QT_SYS_PATHS=OFF -DCMAKE_SKIP_INSTALL_RPATH=ON`); configure 2 s, build 1 min 18 s at `-j4`, 76 files, 72 MB with debug information | `~/src/bigscreen-suite/bsui-prefix`, QML directory `lib/x86_64-linux-gnu/qml` |
+
+The private sysroot of run 1 is no longer needed and was removed.
+
+Results with `QT_QPA_PLATFORM=offscreen` under `dbus-run-session`, private `HOME` and XDG directories:
+
+| Check | Result |
+|---|---|
+| The run 1 plugin (built for Qt 6.11.1) under Qt 6.12.0, not rebuilt | Loads; the same 5 Qt Quick Test results pass. Whether Qt ran its compiled code or fell back to the embedded QML source was not determined |
+| `qml6 Trivial.qml` with no import path | Loads from the system install; `Units.horizontalPadding` 18, `Button` 94 by 41, as in run 1 |
+| The same with `QML_IMPORT_PATH` at the private prefix, at the staged tree, and with `qml6 -I` | Loads |
+| The run 1 Qt Quick Test (`tst_import.qml`) against the private prefix and against the staged tree | 5 of 5 passed, each |
+| Plugin dependencies of the rebuilt copy (`readelf -d`, `ldd`, `nm`) | Needs Qt 6 Core, Gui, Qml, Quick and KF6 ColorScheme and ConfigCore; nothing unresolved; no RPATH. Undefined Qt symbols: 206 `Qt_6`, 1 `Qt_6.12`, 3 `Qt_6_PRIVATE_API` |
+| `ApplicationWindow`, `QuitDialog`, `ColorSchemeDelegate` in plain `qml6` | As run 1: `ReferenceError: i18nd is not defined`, empty texts, `Dialog.qml:43` TypeError; the private configuration directory stayed empty |
+| The shell's private `org.kde.bigscreen` (now 6.8.4) against the library | Still separate files: `DelegateBackground` differs in 17 lines, `PopupBackground` 3, `Button` 25, `ButtonDelegate` 38, `Dialog` 68 |
+
+Pattern tests (`tst_patterns.qml`, the patterns the plan prescribes; files in `plans/bigscreen-ui/proof/`): **14 of 14 passed**, against the system install and again against the private prefix.
+
+| Pattern | Result |
+|---|---|
+| Initial focus lands on the first row of a list of look-preserving `ButtonDelegate`s inside a `StackView` page | Passed |
+| Return and Enter each choose the row once | Passed |
+| Space and `Qt.Key_Select`, with no handler of the screen's own | Each chooses once (Qt's own button handling) |
+| Down moves the list; the new current row has active focus | Passed |
+| A click chooses the row and focuses it; the list follows if the row sets `currentIndex` when pressed | Passed. Without that line the list's current row and the focused row part company, and focus is not on the current row after the next pop |
+| Back: Escape pops a pushed page and the outer handler is not called; `Qt.Key_Back` at depth 1 calls the outer handler once | Passed |
+| Back during a push transition | Swallowed: depth stays 2, outer handler not called |
+| Mouse Back button on a pushed page | Pops once |
+| `StackView` with the six transitions replaced (140 ms fade in, no exit) | Works; the new page ends at opacity 1 |
+| A `ButtonDelegate` with replaced `background` and `contentItem`, insets and paddings 0, against the same drawing made of plain items | The two grabbed pictures are equal, unhighlighted and highlighted |
+| `Accessible.name` and role of that row by default | Empty and none (see "Accessibility" above) |
+| A `Loader` whose file imports a module that is not installed | `Loader.Error` |
+| Entry file with a `Loader`: unattended picture of the loaded screen; and with a shadow `qmldir` hiding the module's types | Picture saved; with the module hidden the message page is shown, one line is logged, picture saved |
+
+Notes from this run that the brief carries: under the offscreen platform Qt Quick uses the software backend whether or not it is asked for (`qt.scenegraph.general: Loading backend software`), so the "default backend" pictures are the same bytes; Qt Quick Test's `grabImage()` under that backend crops at the item's own `x` and `y`, so compared items must be direct children of the test's root; a picture grabbed from a window's content item does not include the window's `color`.
+
+Not measured in run 2: a held key (auto-repeat) on `EnterKeyHandler` and `BackHandler`, and press-and-hold; both are read from the source only.
 
 ## Findings that shape the plan
 
 1. **The library assumes Qt's focus system.** Remote Settings, Bridge Status and Couchside navigate that way. The settings windows of Glance, Ambient and Assist do not: their C++ controllers take every key and tell the view what is selected. Upstream's key, focus and Back handling cannot be used there without moving tested decisions out of C++.
 2. **Upstream's default look is not the suite's.** Colours from the desktop theme, fixed font sizes, raised backgrounds with shadows, edge fades on lists. The owner's rule is to keep the present look, so upstream types are used as the behavioural base with the suite's own `background` and `contentItem`, or not at all. [BIGSCREEN_UI_COMPONENT_MATRIX.md](BIGSCREEN_UI_COMPONENT_MATRIX.md) says which for each component.
-3. **`Qt.Key_Select` and `Qt.Key_Backspace` are not handled upstream.** Suite screens handle Select as OK (Remote Settings, Bridge Status, Couchside) and Backspace as Back (Bridge Status). Those handlers stay beside the upstream ones.
+3. **`Qt.Key_Backspace` is not handled upstream, and `Qt.Key_Select` only by Qt's button base type.** On an adopted `Button` or delegate Select already clicks once (run 2, offscreen), so a handler of the screen's own for Select would click twice and must go; on anything that is not a button (Bridge Status's card) the screen's Select handler stays. Backspace as Back (Bridge Status) stays beside the upstream handler.
 4. **Four types need a KDE C++ host.** `QuitDialog`, `AboutDelegate`, `ColorSchemeDelegate` and `AboutPage` call `i18nd`; `ApplicationWindow` always creates a `QuitDialog`. Screens run by plain `qml6` (Remote Settings, Bridge Status) must not use these five.
 5. **`ApplicationWindow` changes the colour scheme** outside Plasma and creates a settings file group. Not wanted in screens that keep their own colours.
 6. **The floor rises.** The library needs Qt 6.11 and KDE Frameworks 6.14 with Kirigami. Remote Settings needs only Qt Quick and Controls today; Glance, Ambient and Assist build for Qt 6.8 (Assist's overlay 6.4) with a written rule of no KDE Frameworks.
@@ -214,5 +258,7 @@ Pending. The television is being updated to Qt 6.12, KDE Frameworks 6.32 and Pla
 - ARM64: nothing was built or run on it.
 - A physical remote, HDMI-CEC, the on-screen keyboard and a screen reader with any upstream control.
 - Rendering of `MultiEffect` shadows and fades on the television's GPU inside a suite screen.
-- Whether the neon user edition will carry a `bigscreen-ui` package, and when.
+- Whether the neon user edition will carry a `bigscreen-ui` package, and when (it does not on 10 December 2026).
+- Which keys the live Plasma session's platform theme treats as button-press keys (Select in particular); auto-repeat and press-and-hold on the handlers.
+- The system install in the live session: every run here was offscreen.
 - Upstream's intentions for API stability; nobody upstream was contacted.

@@ -2,7 +2,7 @@
 
 Status of every component named in [BIGSCREEN_UI_COMPONENT_MATRIX.md](BIGSCREEN_UI_COMPONENT_MATRIX.md), in the order of [BIGSCREEN_UI_MIGRATION_PLAN.md](BIGSCREEN_UI_MIGRATION_PLAN.md). Snapshot of 10 December 2026: the foundation phase (audit, decisions, documents) is done; no screen has been changed. The suite-wide audit tracker is [AUDIT_TRACKER.md](AUDIT_TRACKER.md); this continues its item LRS-12.
 
-Library pin: `ef7d939b8de6485ae2a64a7bce21182cd7991df6` ([BIGSCREEN_UI_DEPENDENCIES.md](BIGSCREEN_UI_DEPENDENCIES.md)). Test and hardware check numbers (T1, H1 and so on) are from [BIGSCREEN_UI_TESTING.md](BIGSCREEN_UI_TESTING.md). Owner decisions (D1 to D6) are in the plan.
+Library pin: `ef7d939b8de6485ae2a64a7bce21182cd7991df6` ([BIGSCREEN_UI_DEPENDENCIES.md](BIGSCREEN_UI_DEPENDENCIES.md)). Test and hardware check numbers (T1, H1 and so on) are from [BIGSCREEN_UI_TESTING.md](BIGSCREEN_UI_TESTING.md). Owner decisions (D1 to D7) are in the plan.
 
 Status values: **Not started**, **In progress**, **In review** (draft pull request open), **Awaiting human validation** (automated tests pass, hardware checks pending), **Done**, **Retained** (decided not to migrate; reason in the matrix), **Deferred** (waits for a decision), **Blocked**.
 
@@ -12,7 +12,7 @@ Update rule: the pull request that changes a row's state edits this file in a fo
 
 | Repository | Existing custom component | Selected upstream equivalent | Migration status | PR link | Test results | Dependency requirements | Removed custom code | Remaining blockers | Human validation requirements |
 |---|---|---|---|---|---|---|---|---|---|
-| plasma-bigscreen-suite | (none) Audit, matrix, plan, dependency strategy, test plan | n/a | In review | this pull request | Documents only. Library build and import proof: run 1 passed on Qt 6.11.1 (5 Qt Quick Test results); run 2 on the updated television recorded in the audit | n/a | n/a | Owner decisions D1 to D6 | Owner reads the plan and answers D1 to D6 |
+| plasma-bigscreen-suite | (none) Audit, matrix, plan, dependency strategy, test plan | n/a | In review | this pull request | Documents only. Library build and import proof on the test television, offscreen: run 1 on Qt 6.11.1, 5 of 5 Qt Quick Test results; run 2 on Qt 6.12.0 and KDE Frameworks 6.32.0 (the tested set), 5 of 5 and 14 of 14 pattern results, against the system install and the private prefix | n/a | n/a | Owner decisions D2, D4, D5, D6 | Owner reads the plan and answers the open decisions |
 | plasma-bigscreen-suite | (none) Central pin, `doctor` finding, install notice, contract section | n/a | Not started | | | Standard library only (repository rule) | n/a | D1 | None |
 
 ## bigscreen-remote (step 1, reference)
@@ -39,13 +39,13 @@ Update rule: the pull request that changes a row's state edits this file in a fo
 | bigscreen-bridge | Card OK handling; update pills; `QQC2.ApplicationWindow`; `ListView`; `Pill`, `Tile`, `Bar`; sections; `Ui.qml`; `LiveSource.qml` | `EnterKeyHandler`, `Button` with `KeyNavigationGroup`, `ApplicationWindow`, `ListView`, `Badge`, `ProgressBar`, `Units` considered | Retained | n/a | n/a | n/a | n/a | n/a | None |
 | bigscreen-bridge | `bigscreen-status/tests/` (six files), `tests/run.sh`, `tests/Dockerfile` | n/a | Not started | | Not run in this phase | Module on the import path | n/a | Step 1 validated | None |
 
-## couchside (steps 3 and 4)
+## couchside (step 4)
 
 | Repository | Existing custom component | Selected upstream equivalent | Migration status | PR link | Test results | Dependency requirements | Removed custom code | Remaining blockers | Human validation requirements |
 |---|---|---|---|---|---|---|---|---|---|
-| couchside | `Toast.qml` (no role for assistive technology) | Convention of `Toast` (alert role); no import | Not started | | | None | None | None | H8 |
-| couchside | `Shell.qml` Back as a window `Shortcut` (mouse Back not handled) | Convention of `BackHandler` (mouse Back); no import | Not started | | | None | None | None | H5 |
-| couchside | `Main.qml` Back wiring | `BackHandler` in `Main.qml` only (pilot) | Deferred | | Library built and loaded in the Flatpak runtime 6.11 (evaluation, before the television's update) | Library bundled in the Flatpak; LGPL text and source pointer | None expected | D3; steps 1 and 2 validated | H2 in the installed Flatpak |
+| couchside | `Toast.qml` (no role for assistive technology) | Convention of `Toast` (alert role); no import | Not started (optional) | | | None | None | None | H8 |
+| couchside | `Shell.qml` Back as a window `Shortcut` (mouse Back not handled) | Convention of `BackHandler` (mouse Back); no import | Not started (optional) | | | None | None | A look at what the real air-mouse sends | H5 |
+| couchside | `Main.qml` Back wiring | `BackHandler` in `Main.qml` only (pilot approved by the owner); `Shell.qml` stays free of Kirigami and the library | Not started (approved) | | Library built in `org.kde.Sdk//6.11` and loaded under the Flatpak's PySide6 6.11.3; `BackHandler` fired for Escape and Back there (evaluation, offscreen) | Library as a module in the Flatpak manifest at the suite's pin, with LGPL text and source pointer; a `/usr` install on the host does not reach the Flatpak. Test wheel pinned to the shipped Qt minor (6.11.x; today `>=6.8` resolves to 6.12.1): the coordinator's reading of the owner's answer "This is update", to be confirmed in the pull request | None expected | Steps 1 and 2 validated; confirmation of the wheel pin | H2 in the installed Flatpak |
 | couchside | `FocusButton`, `PillButton`, `Chip`, `ListRow`, `MediaCardItem`, `SetupPage` | `RoundButton`, `Button`, `Chip`, `ButtonDelegate`, `MediaCard`, `ScrollablePage` with delegates | Deferred | | | A PySide6 and module pair built from one Qt, in tests as well as in the Flatpak | | Wheel-based tests cannot load the module; revisit if the test set-up changes | H1 to H6 |
 | couchside | `ActionSheet`, `TvTextField`, `FocusRing`, `GradientFill`, `Theme`, `Icon`, `TopBar`, the pages, overlays, Now Playing, visualizer, QR | `Dialog`, `TextField`, `DelegateBackground`, `Units`, `NavigationBar`, `PlayerOverlay` and others considered | Retained | n/a | n/a | n/a | n/a | n/a | None |
 
@@ -64,8 +64,10 @@ Update rule: the pull request that changes a row's state edits this file in a fo
 
 | Repository | Existing custom component | Selected upstream equivalent | Migration status | PR link | Test results | Dependency requirements | Removed custom code | Remaining blockers | Human validation requirements |
 |---|---|---|---|---|---|---|---|---|---|
-| stremio-tv | Web interface (no QML screens of its own to migrate) | none; two conventions noted in the evaluation (held Back once, mouse Back) | Retained | n/a | n/a | n/a | n/a | n/a | None |
-| VacuumTube | Web overlay | none | Retained | n/a | n/a | n/a | n/a | n/a | None |
+| stremio-tv | `ui/js/nav.js` Back handling: each auto-repeat of a held Back is a new press; the mouse Back button is ignored | Conventions of `BackHandler` only (held Back acts once; mouse Back goes back). No library, no QML | In progress | branch `ui/back-key-conventions`; draft pull request to follow | Not yet reported | None | None | None; tests in `test/component/ui.test.js` in the same change (100% gate) | H2, H4, H5 in the real player |
+| stremio-tv | Quit question "Exit Stremio TV?" | Upstream `QuitDialog` wording "Quit ...?" | Retained (owner's decision: keep the wording) | n/a | n/a | n/a | n/a | n/a | None |
+| stremio-tv | The web interface as a whole | none (a QML library cannot be used from a web page) | Retained | n/a | n/a | n/a | n/a | n/a | None |
+| VacuumTube | No interface of its own in the fork | none; nothing to migrate | Retained | n/a | n/a | n/a | n/a | n/a | None |
 | filmmer | Already uses the library at `b5ad9c0` from the old URL | Align with the suite's pin | Deferred | | | | | D4; belongs upstream first | Its own interface re-test |
 | bigscreen-homeassistant | No Qt interface | n/a | Retained | n/a | n/a | n/a | n/a | n/a | None |
 
@@ -73,8 +75,8 @@ Update rule: the pull request that changes a row's state edits this file in a fo
 
 | Item | Owner | State |
 |---|---|---|
-| Decisions D1 to D6 | Owner | Open |
-| System-wide install of the pinned library on the test television | Owner (needs root) | Open; commands in the dependencies document |
+| Decisions | Owner | D1 done; D3 approved (wheel pin to be confirmed); D7 decided (keep "Exit Stremio TV?"); D2, D4, D5, D6 open |
+| System-wide install of the pinned library on the test television | Owner (needs root) | Done 10 December 2026 against Qt 6.12.0; to be redone after each Qt update until neon packages the library |
 | ARM64 build and run | Whoever has the board | Not run |
-| Whether a plugin built on one Qt minor loads on the next without a rebuild | Foundation, run 2 | See the audit |
+| Whether a plugin built on one Qt minor loads on the next without a rebuild | Foundation, run 2 | Observed once (6.11.1 build under 6.12.0: loads, 5 of 5). The rule stays: rebuild when Qt changes |
 | Upstream proposals | Owner decides what, if anything, is sent | Listed in [BIGSCREEN_UI_UPSTREAM_OPPORTUNITIES.md](BIGSCREEN_UI_UPSTREAM_OPPORTUNITIES.md); nothing sent |

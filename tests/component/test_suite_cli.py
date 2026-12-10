@@ -1,8 +1,11 @@
 """The `bigscreen-suite` command line, end to end in this process, and `python -m bigscreen_suite`."""
 
 import os
+import signal
 import subprocess
 import sys
+import time
+from pathlib import Path
 
 import pytest
 
@@ -10,6 +13,7 @@ from bigscreen_suite import cli, state
 from bigscreen_suite import cli as cli_module
 from bigscreen_suite.fetch import FetchError
 from tests.component.suite_support import television
+from tests.fixtures import releases
 
 
 def run(tv, *argv, environ=None):
@@ -84,3 +88,27 @@ def test_applications_are_chosen_by_option_or_environment(tmp_path, release_serv
     assert run(tv, "install", "--only", "ambient", "--apps", "couchside") == 0
     assert "couchside: kept" in tv.lines, "--all installed it already"
     assert tv.installs()[-1] == "plasma-ambient 1.0.0 args= pin=v1.0.0"
+
+
+def test_what_a_stopped_command_downloaded_is_removed_by_the_next(tmp_path, release_server):
+    # systemd stops the update service (shutdown, `systemctl stop`) with SIGTERM to all its
+    # processes; here while the new release's health check runs, its download beside it.
+    release_server.publish(
+        "plasma-bigscreen-suite", "v9.9.9", {"bigscreen-suite-9.9.9.pyz": b"import time\ntime.sleep(60)\n"}
+    )
+    measured = {k: v for k, v in os.environ.items() if k.startswith("COVERAGE")}
+    env = {**releases.television(tmp_path, release_server), **measured}
+    downloads = Path(env["XDG_DATA_HOME"]) / "bigscreen-suite/download"
+    maintain = [sys.executable, "-m", "bigscreen_suite", "maintain"]
+    command = subprocess.Popen(maintain, env=env, stdout=subprocess.DEVNULL, start_new_session=True)
+    try:
+        deadline = time.monotonic() + 30
+        while not (downloads.parent / "releases/9.9.9.new").exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+    finally:
+        os.killpg(command.pid, signal.SIGTERM)
+        command.wait(timeout=30)
+    assert list(downloads.rglob("*.pyz")), "a stopped command leaves its download"
+    release_server.latest.pop("plasma-bigscreen-suite")
+    assert subprocess.run(maintain, env=env, stdout=subprocess.DEVNULL, check=False).returncode == 1
+    assert not downloads.exists() or list(downloads.iterdir()) == []

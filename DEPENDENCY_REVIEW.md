@@ -16,7 +16,7 @@ The registry recheck found node-gyp 13.1.0 still declaring tar ^7.5.7, and the c
 
 ## Root packaging validation: LRS-29
 
-The required VacuumTube fork report originally installed only bigscreen/tooling. A root dependency-lock proposal could pass it without exercising node-gyp or Electron packaging. [PR #7](https://github.com/Plasma-Bigscreen-Suite/VacuumTube/pull/7) adds a required PR matrix for root manifest/workflow changes: Linux, Windows and macOS download/check/extract real Node headers and build an unpacked application without publishing or signing discovery. All three platforms passed and the PR merged. No dependency version changed in that CI fix.
+The required VacuumTube fork report originally installed only bigscreen/tooling. A root dependency-lock proposal could pass it without exercising node-gyp or Electron packaging. [PR #7](https://github.com/Plasma-Bigscreen-Suite/VacuumTube/pull/7) adds a required PR matrix for root manifest/workflow changes: Linux, Windows and macOS download/check/extract real Node headers and build an unpacked application without publishing or signing discovery. Linux and Windows passed; the macOS job never got a runner, the required report failed, and the PR merged anyway (R6-18 in [AUDIT_TRACKER.md](AUDIT_TRACKER.md)). No dependency version changed in that CI fix.
 
 ## Python fixture constraint
 

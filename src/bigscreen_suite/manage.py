@@ -16,20 +16,21 @@ def update(ctx: Context, only: str | None) -> int:
     application is updated its own way."""
     code = 0
     chosen = choose(only) if only else Selection(choose().components, list(APPS))
-    for component in chosen.components:
-        if component.installed(ctx.paths) is None:
-            continue
-        if ctx.system.unit(component.updater).missing:
-            ctx.out(f"{component.repo}: {component.updater} is missing; its installer puts it back")
-            code = 1
-        elif ctx.system.systemctl("start", "--no-block", component.updater) == 0:
-            ctx.out(f"{component.repo}: its own updater is running ({component.updater})")
-        else:
-            ctx.out(f"{component.repo}: {component.updater} could not be started")
-            code = 1
-    for app in chosen.apps:
-        if app.installed(ctx) is not None:
-            code = max(code, app.update(ctx))
+    with ctx.locked():
+        for component in chosen.components:
+            if component.installed(ctx.paths) is None:
+                continue
+            if ctx.system.unit(component.updater).missing:
+                ctx.out(f"{component.repo}: {component.updater} is missing; its installer puts it back")
+                code = 1
+            elif ctx.system.systemctl("start", "--no-block", component.updater) == 0:
+                ctx.out(f"{component.repo}: its own updater is running ({component.updater})")
+            else:
+                ctx.out(f"{component.repo}: {component.updater} could not be started")
+                code = 1
+        for app in chosen.apps:
+            if app.installed(ctx) is not None:
+                code = max(code, app.update(ctx))
     if only is None:
         if (ctx.paths.units / SERVICE).exists():
             started = ctx.system.systemctl("start", "--no-block", SERVICE) == 0
@@ -62,7 +63,7 @@ def uninstall(ctx: Context, only: str | None) -> int:
     application's data in ~/.var/app.
     """
     code = 0
-    with state.locked(ctx.paths.state):
+    with ctx.locked():
         record = state.read(ctx.paths.state / "install.json")
         ours = record.get("apps", [])
         chosen = choose(only) if only else Selection(choose().components, [a for a in APPS if a.key in ours])

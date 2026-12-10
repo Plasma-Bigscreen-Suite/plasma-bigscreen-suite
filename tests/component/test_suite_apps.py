@@ -222,6 +222,21 @@ def test_a_flatpakref_with_another_key_or_application_is_refused(tmp_path, relea
     assert any("does not carry the signing key" in line for line in lines)
 
 
+def test_only_the_flatpak_ref_group_is_trusted_and_only_once(tmp_path, release_server):
+    # Flatpak reads the [Flatpak Ref] group, and the last of a repeated key (GLib's key files).
+    pinned = releases.flatpakref(release_server)
+    other = releases.flatpakref(release_server, key=b"someone else's key")
+    decoy = pinned.replace(b"[Flatpak Ref]", b"[Decoy]") + b"\n" + other
+    lines = refused(tmp_path / "a", release_server, decoy)
+    assert any("does not carry the signing key pinned in versions.toml" in line for line in lines)
+    repeated = pinned + other.splitlines(keepends=True)[-1]
+    lines = refused(tmp_path / "b", release_server, repeated)
+    assert any("names GPGKey more than once" in line for line in lines)
+    elsewhere = pinned.replace(b"[Flatpak Ref]", b"[Decoy]")
+    lines = refused(tmp_path / "c", release_server, elsewhere)
+    assert any(f"is not for {COUCHSIDE}" in line for line in lines)
+
+
 def test_couchside_that_cannot_be_reached_or_installed(tmp_path, release_server):
     tv = television(tmp_path, release_server)
     release_server.pages.pop("/couchside/couchside.flatpakref")

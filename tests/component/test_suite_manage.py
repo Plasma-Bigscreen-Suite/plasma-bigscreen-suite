@@ -3,7 +3,9 @@
 import json
 from pathlib import Path
 
-from bigscreen_suite import install, manage
+import pytest
+
+from bigscreen_suite import install, manage, state
 from bigscreen_suite.components import BY_KEY
 from tests.component.suite_support import television
 
@@ -40,6 +42,16 @@ def test_update_without_the_suite_units_runs_the_suites_update_itself(tmp_path, 
     assert manage.update(tv.ctx, None) == 1
     assert "bigscreen-suite: could not look for a new release" in tv.text
     assert manage.update(tv.ctx, "glance") == 0
+
+
+def test_update_waits_while_another_command_runs(tmp_path, release_server):
+    # Updating an application downloads and installs it, which the lock holder may be doing too.
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, "glance,stremio-tv", True, None)
+    before = tv.calls()
+    with state.locked(tv.ctx.paths.state), pytest.raises(state.Busy):
+        manage.update(tv.ctx, "glance,stremio-tv")
+    assert tv.calls() == before
 
 
 def test_uninstall_runs_each_components_own_uninstaller_and_removes_the_suite(tmp_path, release_server):

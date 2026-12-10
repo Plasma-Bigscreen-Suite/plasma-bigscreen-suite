@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import contextlib
 import platform
+import shutil
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from importlib import resources
 
-from . import fetch, versions
+from . import fetch, state, versions
 from .paths import Paths
 from .system import System
 
@@ -37,6 +39,15 @@ class Context:
             fetcher=fetch.Fetcher(),
             github=fetch.github(environ),
         )
+
+    @contextlib.contextmanager
+    def locked(self) -> Iterator[None]:
+        """Hold the suite's lock (state.locked) for the block, starting with an empty download
+        folder: only the lock holder downloads, and a command stopped halfway (SIGTERM at
+        shutdown) leaves what it was downloading or installing there."""
+        with state.locked(self.paths.state):
+            shutil.rmtree(self.paths.suite / "download", ignore_errors=True)
+            yield
 
     def releases(self, repo: str) -> str:
         return f"{self.github}/{self.versions.organization}/{repo}/releases"

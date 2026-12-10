@@ -30,7 +30,7 @@ new toolkit on an application that already uses Qt Quick Controls.
 | Ambient | [#16](https://github.com/Plasma-Bigscreen-Suite/plasma-ambient/pull/16) | Same standard editor, field labels and secret masking; 47 settings-controller/window results passed. |
 | Assist | [#20](https://github.com/Plasma-Bigscreen-Suite/plasma-assist/pull/20) | Same standard editor with retained font, focus/OSK policy and password state; all 14 settings-view results passed. |
 | Remote | [#17](https://github.com/Plasma-Bigscreen-Suite/bigscreen-remote/pull/17) | Keep existing TextField, label it and replace the hand-built Save rectangle/mouse handling with Qt Button; eight Qt results and 901 Python tests at 100% coverage passed. A required UI CI job is added. |
-| Couchside | [#37](https://github.com/Plasma-Bigscreen-Suite/couchside/pull/37) | Keep Qt TextField and share its repeated keyboard/Enter policy between settings and search; stable field labels and secret accessibility; all 85 QML component tests passed. |
+| Couchside | [#37](https://github.com/Plasma-Bigscreen-Suite/couchside/pull/37) | Keep Qt TextField and share its repeated keyboard/Enter policy between settings and search; stable field labels and secret accessibility; all 85 QML component tests passed. The verification round found it breaks Settings on current main; it needs a rebase and accessible names on two fields before merge (AUDIT_TRACKER.md, LRS-12). |
 
 New label regressions failed on the old editors before repair. Native tests ran offscreen with
 private buses/home/XDG paths on the supplied TV development stack; Couchside used a separate

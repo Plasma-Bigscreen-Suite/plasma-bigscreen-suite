@@ -145,7 +145,7 @@ def install(
     status 0, or 1 when anything failed."""
     chosen = choose(only, apps_wanted, everything)
     plan(ctx, chosen, auto_update)
-    with state.locked(ctx.paths.state):
+    with ctx.locked():
         have = selfupdate.installed(ctx)
         if program is not None and have is not None and newer(have, __version__):
             ctx.out(f"bigscreen-suite {have} is installed, newer than this {__version__}; left as it is.")

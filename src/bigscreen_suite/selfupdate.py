@@ -192,7 +192,7 @@ def maintain(ctx: Context) -> int:
     """What bigscreen-suite-update.service runs: update the suite, check the timers, then move the
     applications the suite updates to their tested releases."""
     try:
-        with state.locked(ctx.paths.state):
+        with ctx.locked():
             code = self_update(ctx)
             check_timers(ctx)
             return max(code, follow_apps(ctx))

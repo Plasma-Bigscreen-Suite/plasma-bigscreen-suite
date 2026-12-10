@@ -178,7 +178,9 @@ class ReleaseServer:
 
 # A component's released installer, as far as the suite can see: it records how it was run, puts
 # the release link, the units and the uninstaller where the real one does, and asks systemctl to
-# enable the service and (unless --no-auto-update) the update timer.
+# enable the service and (unless --no-auto-update) the update timer. The bridge's and Remote's put
+# their settings screen's QML where the real ones do; it imports KDE Bigscreen UI when
+# FAKE_SCREEN_IMPORTS names the component's repository (a release whose screen has adopted it).
 INSTALLER = r"""#!/bin/sh
 set -eu
 repo=@REPO@
@@ -214,15 +216,26 @@ if [ "$repo" = bigscreen-bridge ]; then
     [ $auto = 0 ] || on=true
     printf '{"token": "x", "update": {"auto": %s}}\n' "$on" >"$config/config.json"
     chmod 600 "$config/config.json"
+    screen=$data/releases/$version/bigscreen-status
 elif [ "$repo" = bigscreen-remote ]; then
     mkdir -p "$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info"
     cp "$0" "$data/uninstall.sh"
+    screen=$data/ui
 else
     share=$data/releases/$version/share/$repo
     [ "$repo" != plasma-assist ] || share=$share/packaging
     mkdir -p "$share"
     cp "$0" "$share/install.sh"
     ln -sfn "$data/releases/$version" "$data/current"
+fi
+if [ -n "${screen:-}" ]; then
+    rm -rf "$screen"
+    mkdir -p "$screen/components"
+    printf 'import QtQuick\nimport QtQuick.Window\n' >"$screen/Main.qml"
+    case ",${FAKE_SCREEN_IMPORTS:-}," in
+        *",$repo,"*) printf 'import QtQuick\nimport org.kde.bigscreen.ui as BigscreenUI\n' ;;
+        *) printf 'import QtQuick\nimport org.kde.bigscreen as Bigscreen\n' ;;
+    esac >"$screen/components/Card.qml"
 fi
 mkdir -p "$units"
 for unit in "$repo.service" "$repo-update.service" "$repo-update.timer"; do

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import shutil
 
-from . import selfupdate, state
+from . import bigscreen_ui, selfupdate, state
 from .apps import APPS
 from .context import Context
 from .paths import SERVICE, TIMER
@@ -51,6 +51,19 @@ def _remove_suite(ctx: Context) -> None:
     launcher = ctx.paths.launcher
     if launcher.is_symlink() and launcher.readlink() == ctx.paths.program:
         launcher.unlink()
+    # A private build of KDE Bigscreen UI there is the owner's, not the suite's: it is kept.
+    library = bigscreen_ui.prefix(ctx)
+    if library.is_dir():
+        for path in ctx.paths.suite.iterdir():
+            if path == library:
+                continue
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path, ignore_errors=True)
+            else:
+                path.unlink()
+        ctx.out(f"bigscreen-suite: removed ({ctx.paths.suite}, {TIMER}); kept your build of KDE Bigscreen UI")
+        ctx.out(f"  in {library}; remove it yourself if no screen needs it: rm -rf {library}")
+        return
     shutil.rmtree(ctx.paths.suite, ignore_errors=True)
     ctx.out(f"bigscreen-suite: removed ({ctx.paths.suite}, {TIMER})")
 

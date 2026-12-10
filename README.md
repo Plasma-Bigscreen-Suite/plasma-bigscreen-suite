@@ -62,6 +62,10 @@ bigscreen-suite status     # what is installed, running and updating
 bigscreen-suite doctor     # known problems, each with its fix
 ```
 
+Settings screens that adopt KDE's Bigscreen UI library need it on the television; the suite does
+not install it, `doctor` and `install` say how to get the pinned commit:
+[docs/install.md](docs/install.md#kde-bigscreen-ui).
+
 ## Repositories
 
 | Repository | Role |

@@ -110,6 +110,86 @@ def test_every_problem_is_named(text, problem):
     assert problem in str(raised.value)
 
 
+PIN = "ef7d939b8de6485ae2a64a7bce21182cd7991df6"
+LIBRARY = f"""
+[libraries.bigscreen-ui]
+url = "https://invent.kde.org/libraries/bigscreen-ui.git"
+commit = "{PIN}"
+version = "0.1.0"
+minimum = {{ qt = "6.11.0", kf = "6.14.0" }}
+tested = {{ qt = "6.12.0", kf = "6.32.0", plasma_bigscreen = "6.8.4", architectures = ["x86_64"] }}
+"""
+
+
+def test_the_suites_one_pin_of_kde_bigscreen_ui():
+    for found in (versions.load((ROOT / "versions.toml").read_text()), versions.packaged()):
+        pin = found.libraries["bigscreen-ui"]
+        assert (pin.url, pin.commit, pin.version) == (
+            "https://invent.kde.org/libraries/bigscreen-ui.git",
+            PIN,
+            "0.1.0",
+        )
+        assert (pin.qt, pin.kf) == ("6.11.0", "6.14.0")
+        assert pin.tested == {
+            "qt": "6.12.0",
+            "kf": "6.32.0",
+            "plasma_bigscreen": "6.8.4",
+            "architectures": ["x86_64"],
+        }
+        # A library is not something the suite installs a release of.
+        assert "bigscreen-ui" not in found.repositories
+    assert versions.load(GOOD + LIBRARY).libraries["bigscreen-ui"].commit == PIN
+
+
+def test_a_versions_toml_without_libraries_or_with_unknown_tables_loads():
+    # Every versions.toml written before the table existed; and the way this release reads one
+    # with tables added later (as releases before this one read the libraries table).
+    assert versions.load(GOOD).libraries == {}
+    later = versions.load(GOOD + LIBRARY + '\n[later.thing]\nkey = "value"\n')
+    assert set(later.libraries) == {"bigscreen-ui"}
+    assert set(later.repositories) == {"one", "two"}
+
+
+def test_libraries_must_be_tables():
+    with pytest.raises(versions.VersionsError, match=r"libraries must be \[libraries.<name>\] tables"):
+        versions.load("libraries = 1\n" + GOOD)
+
+
+def test_moving_a_repository_keeps_the_library_pin():
+    text = versions.rewrite(GOOD + LIBRARY, "two", "0.2.0", None)
+    assert LIBRARY in text
+    assert versions.load(text).libraries["bigscreen-ui"].commit == PIN
+
+
+@pytest.mark.parametrize(
+    ("change", "problem"),
+    [
+        (
+            ("[libraries.bigscreen-ui]", "[libraries]\nbigscreen-ui = 1\n[x]"),
+            "libraries.bigscreen-ui: not a table",
+        ),
+        (("[libraries.bigscreen-ui]", "[libraries.'a b']"), "'a b' is not a library name"),
+        (('version = "0.1.0"', 'version = "0.1.0"\nextra = 1'), "bigscreen-ui: unknown key 'extra'"),
+        (('version = "0.1.0"', ""), "libraries.bigscreen-ui: version is missing"),
+        (("https://invent", "http://invent"), "url must be an https:// address"),
+        ((PIN, PIN[:7]), "commit must be 40 lower-case hex digits"),
+        (('version = "0.1.0"', 'version = "0.1"'), "libraries.bigscreen-ui: version must look like 1.2.3"),
+        ((', kf = "6.14.0"', ""), "minimum needs exactly kf, qt"),
+        (('qt = "6.11.0"', 'qt = "6.11"'), "libraries.bigscreen-ui.minimum.qt must look like 1.2.3"),
+        (('["x86_64"]', "[]"), "tested.architectures must be a list of names"),
+        (('["x86_64"]', '"x86_64"'), "tested.architectures must be a list of names"),
+        (("tested = {", "tested = 1\nx = {"), "tested needs exactly architectures, kf, plasma_bigscreen, qt"),
+    ],
+)
+def test_every_library_problem_is_named(change, problem):
+    old, new = change
+    text = GOOD + LIBRARY.replace(old, new, 1)
+    assert text != GOOD + LIBRARY
+    with pytest.raises(versions.VersionsError) as raised:
+        versions.load(text)
+    assert problem in str(raised.value)
+
+
 def test_rewrite_changes_one_table_and_keeps_comments():
     text = versions.rewrite(GOOD, "one", "1.3.0", "b" * 64)
     assert 'version = "1.3.0"   # kept' in text

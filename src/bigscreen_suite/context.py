@@ -9,6 +9,7 @@ import sys
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from importlib import resources
+from pathlib import Path
 
 from . import fetch, state, versions
 from .paths import Paths
@@ -51,3 +52,20 @@ class Context:
 
     def releases(self, repo: str) -> str:
         return f"{self.github}/{self.versions.organization}/{repo}/releases"
+
+
+def library_version(ctx: Context, name: str) -> tuple[bool, str]:
+    """Whether the shared library `name` (libX.so.6) is in one of `ctx.libdirs`, and the version
+    that the file it points to carries in its name ("" when that is not a version)."""
+    for folder in ctx.libdirs:
+        library = Path(folder) / name
+        if library.exists():
+            # libX.so.6 points to libX.so.6.12.0: the version follows "libX.so.".
+            version = library.resolve().name.removeprefix(name.rsplit(".", 1)[0] + ".")
+            return True, version if versions.VERSION.fullmatch(version) else ""
+    return False, ""
+
+
+def runtime_qt(ctx: Context) -> str | None:
+    """The Qt version programs run with, from where libQt6Core.so.6 points."""
+    return library_version(ctx, "libQt6Core.so.6")[1] or None

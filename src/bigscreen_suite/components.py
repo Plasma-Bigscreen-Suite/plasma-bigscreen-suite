@@ -40,6 +40,9 @@ class Component:
     build_info: str = ""  # what its prebuilt binaries need, relative to its data folder
     overlay: str = ""  # Assist's overlay binary, absent when it could not run with this Qt
     on_bridge: bool = True  # the bridge reports whether it sees it on the session bus
+    # Where its settings screen's QML is installed, relative to its data folder ("{release}": the
+    # installed release); "" when its screen is not one that can import KDE Bigscreen UI.
+    screen: str = ""
 
     @property
     def service(self) -> str:
@@ -76,6 +79,13 @@ class Component:
             return None
         match = RELEASE.match(link.resolve().name)
         return match[0] if match else "unknown"
+
+    def screen_folder(self, paths: Paths) -> Path | None:
+        """The installed screen's QML folder; None when not installed or it has no such screen."""
+        release = self.installed(paths)
+        if not self.screen or release is None:
+            return None
+        return self.data(paths) / self.screen.format_map({"release": release})
 
     def last_update(self, paths: Paths) -> LastUpdate:
         """What the component's own updater wrote about its last run."""
@@ -123,6 +133,7 @@ COMPONENTS = (
         uninstall=(),
         secrets=("config.json",),
         private_config=True,
+        screen="releases/{release}/bigscreen-status",
     ),
     Component(
         "bigscreen-remote",
@@ -133,6 +144,7 @@ COMPONENTS = (
         record="",  # its nightly update writes no record; it logs to the journal
         uninstall=("uninstall.sh",),
         on_bridge=False,
+        screen="ui",
     ),
     Component(
         "plasma-glance",

@@ -14,8 +14,12 @@ ASSET = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
 PLACEHOLDER = re.compile(r"\{([^{}]*)\}")
 URL = re.compile(r"https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?")
+COMMIT = re.compile(r"[0-9a-f]{40}")
 REPOSITORY_KEYS = {"version", "entry", "args", "env", "owner", "files", "source", "signing_key"}
 ENTRY_KEYS = {"asset", "sha256"}
+LIBRARY_KEYS = {"url", "commit", "version", "minimum", "tested"}
+MINIMUM_KEYS = {"qt", "kf"}
+TESTED_KEYS = {"qt", "kf", "plasma_bigscreen", "architectures"}
 
 
 def newer(one: str, other: str | None) -> bool:
@@ -74,9 +78,24 @@ class Repository:
 
 
 @dataclass(frozen=True)
+class Library:
+    """A library some screens need at run time (`[libraries.<name>]`). The suite never builds,
+    downloads or installs it: `doctor` and `install` look for it and say how to get it."""
+
+    name: str
+    url: str  # its upstream repository
+    commit: str  # the one revision the whole suite is tested with
+    version: str  # the version that revision reports
+    qt: str  # the oldest Qt it builds and runs with
+    kf: str  # the oldest KDE Frameworks it needs
+    tested: Mapping[str, object] = field(default_factory=dict)  # qt, kf, plasma_bigscreen, architectures
+
+
+@dataclass(frozen=True)
 class VersionSet:
     organization: str
     repositories: Mapping[str, Repository]
+    libraries: Mapping[str, Library] = field(default_factory=dict)
 
     def installable(self) -> list[Repository]:
         """The repositories the suite installs on the television, in the order of the file."""
@@ -152,6 +171,43 @@ def _repository(name: str, table: object, problems: list[str]) -> Repository | N
     return Repository(name, version, entry, tuple(args), dict(env), owner, dict(files), source, key)
 
 
+def _versions(where: str, value: object, keys: set[str], problems: list[str]) -> dict:
+    """An inline table of the keys `keys`, each a version like 1.2.3 (`architectures`: names)."""
+    if not isinstance(value, dict) or set(value) != keys:
+        problems.append(f"{where} needs exactly {', '.join(sorted(keys))}")
+        return {}
+    for key, item in value.items():
+        if key == "architectures":
+            if not isinstance(item, list) or not item or not all(isinstance(a, str) for a in item):
+                problems.append(f"{where}.architectures must be a list of names")
+        elif not isinstance(item, str) or not VERSION.fullmatch(item):
+            problems.append(f"{where}.{key} must look like 1.2.3")
+    return dict(value)
+
+
+def _library(name: str, table: object, problems: list[str]) -> Library | None:
+    where = f"libraries.{name}"
+    if not isinstance(table, dict):
+        problems.append(f"{where}: not a table")
+        return None
+    for key in sorted(set(table) - LIBRARY_KEYS):
+        problems.append(f"{where}: unknown key {key!r}")
+    for key in sorted(LIBRARY_KEYS - set(table)):
+        problems.append(f"{where}: {key} is missing")
+    url, commit, version = table.get("url"), table.get("commit"), table.get("version")
+    if "url" in table and not (isinstance(url, str) and URL.fullmatch(url)):
+        problems.append(f"{where}: url must be an https:// address")
+    if "commit" in table and not (isinstance(commit, str) and COMMIT.fullmatch(commit)):
+        problems.append(f"{where}: commit must be 40 lower-case hex digits")
+    if "version" in table and not (isinstance(version, str) and VERSION.fullmatch(version)):
+        problems.append(f"{where}: version must look like 1.2.3")
+    minimum = _versions(f"{where}.minimum", table.get("minimum"), MINIMUM_KEYS, problems)
+    tested = _versions(f"{where}.tested", table.get("tested"), TESTED_KEYS, problems)
+    if not minimum or not tested:
+        return None
+    return Library(name, str(url), str(commit), str(version), minimum["qt"], minimum["kf"], tested)
+
+
 def load(text: str) -> VersionSet:
     """Parse `versions.toml`; raises VersionsError naming every problem, not only the first."""
     try:
@@ -176,9 +232,23 @@ def load(text: str) -> VersionSet:
             repository = _repository(name, table, problems)
             if repository is not None:
                 repositories[name] = repository
+    # Optional: a versions.toml without it (any written before it existed) still loads. Other
+    # top-level tables are ignored, as releases before this one ignore this one.
+    found = data.get("libraries", {})
+    libraries: dict[str, Library] = {}
+    if not isinstance(found, dict):
+        problems.append("libraries must be [libraries.<name>] tables")
+    else:
+        for name, table in found.items():
+            if not ASSET.fullmatch(name):
+                problems.append(f"{name!r} is not a library name")
+                continue
+            library = _library(name, table, problems)
+            if library is not None:
+                libraries[name] = library
     if problems:
         raise VersionsError("versions.toml: " + "; ".join(problems))
-    return VersionSet(str(organization), repositories)
+    return VersionSet(str(organization), repositories, libraries)
 
 
 def packaged(files=None) -> VersionSet:

@@ -159,6 +159,11 @@ docs/
 | Assist | Glance | "show the camera" style commands answer that Glance is not installed |
 | Stremio TV, Couchside, VacuumTube, Flimmer | all of the above | nothing; no change in behaviour |
 | bridge, integration | any component | that component's entities and actions are not created |
+| bigscreen-bridge, bigscreen-remote services | KDE Bigscreen UI, Kirigami, Qt Quick | nothing: no service imports them |
+| Remote Settings, Bridge Status (releases that adopt KDE Bigscreen UI) | KDE Bigscreen UI, or a copy built for another Qt | the screen: it shows a message naming `bigscreen-suite doctor` instead; the service keeps working |
+
+The library's pin, where it comes from and its tested set: [install.md](install.md#kde-bigscreen-ui)
+and [contracts.md](contracts.md), section 13.
 
 ## 6. Known limits
 

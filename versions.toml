@@ -77,3 +77,17 @@ files = { "vacuumtube-bridge-update" = "57500c5b3705ef76852749b3d2c46b7a78351c9a
 #   version = "X.Y.Z"
 #   owner = "jclsn"
 #   files = { "flimmer-{version}-x86_64.flatpak" = "<SHA-256>", "flimmer-{version}-aarch64.flatpak" = "<SHA-256>" }
+
+# Libraries some screens need at run time. Not repositories the suite installs a release of: the
+# suite never builds, downloads or installs them, and never changes Plasma or the system.
+# `bigscreen-suite doctor` and `install` look for them and print how to get them
+# (docs/install.md, KDE Bigscreen UI). One commit for the whole suite; moving it is a pull request
+# here that re-runs the screens' tests (BIGSCREEN_UI_TESTING.md), never a component's own pin.
+# `minimum`: the oldest Qt and KDE Frameworks it builds and runs with. `tested`: the set the
+# screens were last tested on. Releases before this table existed ignore it.
+[libraries.bigscreen-ui]
+url = "https://invent.kde.org/libraries/bigscreen-ui.git"
+commit = "ef7d939b8de6485ae2a64a7bce21182cd7991df6"
+version = "0.1.0"
+minimum = { qt = "6.11.0", kf = "6.14.0" }
+tested = { qt = "6.12.0", kf = "6.32.0", plasma_bigscreen = "6.8.4", architectures = ["x86_64"] }

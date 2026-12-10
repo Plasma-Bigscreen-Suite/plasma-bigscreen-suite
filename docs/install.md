@@ -164,7 +164,8 @@ components; Bigscreen Remote without the `input` group or a writable `/dev/uinpu
 commands), or without `cec-client`; Couchside still pointing at its repository's old address (with
 the `flatpak remote-modify` that fixes it); VacuumTube without Flathub's system-wide application,
 refused for another VacuumTube version, not built yet, or with its timer off; an application
-behind its tested release. It only reads; exit status 1 when it found a problem.
+behind its tested release; a settings screen that imports KDE Bigscreen UI on a television without
+a copy that fits (below). It only reads; exit status 1 when it found a problem.
 
 If an uninstaller fails, the suite keeps its command and records so you can retry
 with the same command after correcting the failure. Other selected uninstallers still run.
@@ -173,12 +174,86 @@ with the same command after correcting the failure. Other selected uninstallers 
 VacuumTube's release `install.sh --remove`, which leaves Flathub's system-wide VacuumTube), runs
 each component's own uninstaller (`install.sh --uninstall` inside the installed release,
 Bigscreen Remote's `uninstall.sh` in its data folder) and then removes the suite's command, timer
-and folder. With `--only` it removes exactly those and keeps the suite. The bridge has no
+and folder (a private build of KDE Bigscreen UI in that folder is kept: it is yours, see below).
+With `--only` it removes exactly those and keeps the suite. The bridge has no
 uninstaller; the suite prints the commands that remove it. Settings in `~/.config` and the
 applications' data in `~/.var/app` are kept.
 
 Exit status: 0 done; 1 something failed (the output says what); 2 a usage error, or run as root;
 3 a download did not match its checksum; 75 another `bigscreen-suite` command was running.
+
+## KDE Bigscreen UI
+
+Some settings screens are being moved to KDE's Bigscreen UI library (`org.kde.bigscreen.ui`, from
+<https://invent.kde.org/libraries/bigscreen-ui>). A screen that uses it needs it at run time; no
+service does. The suite never builds, downloads or installs it, never runs anything as root for it
+and never changes Plasma: `bigscreen-suite doctor` and `install` look for it and print the
+commands below.
+
+**Which revision.** One for the whole suite, recorded in [versions.toml](../versions.toml) as
+`[libraries.bigscreen-ui]`: commit `ef7d939b8de6485ae2a64a7bce21182cd7991df6` (version 0.1.0).
+It needs Qt 6.11.0 and KDE Frameworks 6.14.0 or newer; the tested set is below. Never upstream's
+latest commit: a newer one is adopted by a pull request here that moves the pin and re-runs the
+screens' tests.
+
+**Which screens.** Only a release whose screen imports the module needs it: Remote Settings and
+Bridge Status, from the releases that adopt it on. The suite reads the installed screen's QML
+(`~/.local/share/bigscreen-remote/ui`, `~/.local/share/bigscreen-bridge/releases/<release>/bigscreen-status`)
+for `import org.kde.bigscreen.ui`; nothing is said for a release that does not import it, or for
+Glance, Ambient, Assist and the applications (Flimmer's Flatpak carries its own copy).
+
+**Where it comes from**, in this order:
+
+1. The distribution's `bigscreen-ui` package, where there is one (Alpine, Fedora Rawhide, Void,
+   openmamba package 0.1.0; KDE neon's user edition, which the televisions run, does not).
+2. A build of the pinned commit installed for the whole system by the television's owner (root):
+
+   ```sh
+   sudo apt install cmake g++ git gettext kf6-extra-cmake-modules qt6-base-dev qt6-declarative-dev \
+       kf6-kirigami-dev kf6-ki18n-dev kf6-kcolorscheme-dev kf6-kcoreaddons-dev
+   git clone https://invent.kde.org/libraries/bigscreen-ui.git bigscreen-ui
+   git -C bigscreen-ui checkout ef7d939b8de6485ae2a64a7bce21182cd7991df6
+   cmake -S bigscreen-ui -B bigscreen-ui/build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF \
+       -DCMAKE_INSTALL_PREFIX=/usr -DKDE_INSTALL_USE_QT_SYS_PATHS=ON
+   cmake --build bigscreen-ui/build -j4 && sudo cmake --install bigscreen-ui/build
+   ```
+
+   Keep `bigscreen-ui/build/install_manifest.txt`: those files belong to no package. Before
+   installing a distribution package later, remove them (`sudo xargs rm -f < install_manifest.txt`).
+3. Without root (the development packages above must be there), a private prefix for this user,
+   `${XDG_DATA_HOME:-~/.local/share}/bigscreen-suite/bigscreen-ui`:
+
+   ```sh
+   prefix=${XDG_DATA_HOME:-$HOME/.local/share}/bigscreen-suite/bigscreen-ui
+   cmake -S bigscreen-ui -B bigscreen-ui/build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF \
+       -DCMAKE_INSTALL_PREFIX="$prefix" -DKDE_INSTALL_USE_QT_SYS_PATHS=OFF -DCMAKE_SKIP_INSTALL_RPATH=ON
+   cmake --build bigscreen-ui/build -j4 && cmake --install bigscreen-ui/build
+   printf 'commit=ef7d939b8de6485ae2a64a7bce21182cd7991df6\nqt=%s\n' "$(qtpaths6 --query QT_VERSION)" \
+       > "$prefix/lib/$(gcc -dumpmachine)/qml/org/kde/bigscreen/ui/BUILD-INFO"
+   ```
+
+   The launchers of adopted screens put `<prefix>/lib/<triplet>/qml` on `QML_IMPORT_PATH` when it
+   exists, so it wins over a copy in `/usr`. `BUILD-INFO` records the commit and the exact Qt it was built
+   with; `uninstall` keeps the prefix.
+
+**What `doctor` says**, as warnings (never problems), naming the screens that will not open, each
+with the commands: the module is in neither place; the copy a screen loads was built for another
+Qt than the one the television runs (its compiled QML uses Qt's private symbols, so it must be
+rebuilt whenever Qt changes: read from the plugin's own metadata, major and minor version, or the
+whole version from `BUILD-INFO`); it is another version or commit than the pin; the KDE Frameworks
+parts it needs (KColorScheme, KConfig, KCoreAddons, KI18n, Kirigami) are missing or older than
+6.14; Qt is older than 6.11. `install` prints the same after its summary. Neither ever fails or
+skips a component for it: every service, the remote keys, the bridge and Home Assistant keep
+working, and the screen itself shows a message saying what is missing.
+
+**Tested set** (only rows with a recorded run count):
+
+| System | Qt | KDE Frameworks | Plasma Bigscreen | Library | Source | Result |
+| --- | --- | --- | --- | --- | --- | --- |
+| KDE neon 24.04 user edition, x86_64 (the test television, 10 December 2026) | 6.12.0 | 6.32.0 | 6.8.4 | `ef7d939` | built on the television, installed in `/usr` by its owner | loads with no import path; the upstream pattern tests pass, offscreen |
+| the same | 6.12.0 | 6.32.0 | 6.8.4 | `ef7d939` | private prefix, no root | loads through `QML_IMPORT_PATH`; the same tests pass, offscreen |
+| ARM64 (Raspberry Pi) | | | | | | not run |
+| a distribution that packages it | | | | | | not run |
 
 ## Flatpak
 

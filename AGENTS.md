@@ -51,6 +51,7 @@ src/bigscreen_suite/   the installer: get.sh runs it as bigscreen-suite-<version
   apps.py        the applications (Stremio TV, Couchside, VacuumTube, Flimmer), each its own way
   flatpak.py     what the suite asks `flatpak --user`; selection.py: --only, --apps, --all
   install.py  status.py  doctor.py  manage.py (update, uninstall)  selfupdate.py (the suite's timer)
+  bigscreen_ui.py  KDE Bigscreen UI: which screens import it, where it is, the commands (only reads)
 packaging/     build_release.py (the release files), versions.py (CI: compare and move the tested set)
 tests/unit       pure logic: spec, models, registry; no bus, no process
 tests/component  private bus, launcher, adapters, every check against the fakes and the mutants

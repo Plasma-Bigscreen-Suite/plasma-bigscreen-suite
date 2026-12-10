@@ -16,6 +16,8 @@ from .paths import Paths
 from .system import System
 
 SUITE_REPO = "plasma-bigscreen-suite"
+# Where the shared libraries are (Qt's, KDE Frameworks'), Debian-family first, both architectures.
+LIBDIRS = ("/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib64", "/usr/lib")
 
 
 @dataclass
@@ -27,7 +29,7 @@ class Context:
     github: str
     out: Callable[[str], None] = print
     python: str = sys.executable
-    libdirs: tuple[str, ...] = ("/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib")
+    libdirs: tuple[str, ...] = LIBDIRS
     data: object = field(default_factory=lambda: resources.files(__package__) / "data")
     machine: str = field(default_factory=platform.machine)
 
@@ -39,6 +41,9 @@ class Context:
             system=System(environ),
             fetcher=fetch.Fetcher(),
             github=fetch.github(environ),
+            # BIGSCREEN_SUITE_LIBDIRS (folders separated by ":") stands in for the system's library
+            # folders, as BIGSCREEN_REMOTE_GROUPS stands in for `id -nG`: tests use it.
+            libdirs=tuple(filter(None, environ.get("BIGSCREEN_SUITE_LIBDIRS", "").split(":"))) or LIBDIRS,
         )
 
     @contextlib.contextmanager

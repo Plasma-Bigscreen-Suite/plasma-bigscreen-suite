@@ -194,7 +194,8 @@ commands below.
 `[libraries.bigscreen-ui]`: commit `ef7d939b8de6485ae2a64a7bce21182cd7991df6` (version 0.1.0).
 It needs Qt 6.11.0 and KDE Frameworks 6.14.0 or newer; the tested set is below. Never upstream's
 latest commit: a newer one is adopted by a pull request here that moves the pin and re-runs the
-screens' tests.
+screens' tests. `versions.toml` is the pin; nothing that runs on a television names a commit. A
+component's CI script or a Flatpak manifest may hold a copy of it, which must equal the pin.
 
 **Which screens.** Only a release whose screen imports the module needs it: Remote Settings and
 Bridge Status, from the releases that adopt it on. The suite reads the installed screen's QML
@@ -233,8 +234,12 @@ Glance, Ambient, Assist and the applications (Flimmer's Flatpak carries its own 
    ```
 
    The launchers of adopted screens put `<prefix>/lib/<triplet>/qml` on `QML_IMPORT_PATH` when it
-   exists, so it wins over a copy in `/usr`. `BUILD-INFO` records the commit and the exact Qt it was built
-   with; `uninstall` keeps the prefix.
+   exists, so it wins over a copy in `/usr`. `BUILD-INFO` records the commit and the exact Qt it
+   was built with; `uninstall` keeps the prefix.
+
+   Without `BUILD-INFO` (a plain `/usr` install or a distribution package has none) only the Qt
+   major and minor version the plugin was built for are known, read from the plugin itself: a
+   change from Qt 6.12 to 6.13 is detected, a patch-level update such as 6.12.0 to 6.12.1 is not.
 
 **What `doctor` says**, as warnings (never problems), naming the screens that will not open, each
 with the commands: the module is in neither place; the copy a screen loads was built for another

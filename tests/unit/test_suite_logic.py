@@ -312,3 +312,12 @@ def test_sums_and_the_github_address():
     assert fetch.github({"BIGSCREEN_SUITE_GITHUB": "https://mirror.example/"}) == "https://mirror.example"
     with pytest.raises(fetch.FetchError, match="https://"):
         fetch.github({"BIGSCREEN_SUITE_GITHUB": "http://mirror.example"})
+
+
+def test_library_folders_default_to_both_architectures_and_can_be_stood_in_for():
+    from bigscreen_suite.context import LIBDIRS, Context
+
+    assert {"/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu"} <= set(LIBDIRS)
+    assert Context.from_environment({"HOME": "/h"}).libdirs == LIBDIRS
+    stood_in = Context.from_environment({"HOME": "/h", "BIGSCREEN_SUITE_LIBDIRS": "/a::/b"})
+    assert stood_in.libdirs == ("/a", "/b")

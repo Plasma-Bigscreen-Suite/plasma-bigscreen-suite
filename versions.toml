@@ -81,8 +81,10 @@ files = { "vacuumtube-bridge-update" = "57500c5b3705ef76852749b3d2c46b7a78351c9a
 # Libraries some screens need at run time. Not repositories the suite installs a release of: the
 # suite never builds, downloads or installs them, and never changes Plasma or the system.
 # `bigscreen-suite doctor` and `install` look for them and print how to get them
-# (docs/install.md, KDE Bigscreen UI). One commit for the whole suite; moving it is a pull request
-# here that re-runs the screens' tests (BIGSCREEN_UI_TESTING.md), never a component's own pin.
+# (docs/install.md, KDE Bigscreen UI). This table is the pin: one commit for the whole suite,
+# moved only by a pull request here that re-runs the screens' tests (BIGSCREEN_UI_TESTING.md).
+# Nothing that runs on a television names a commit; a CI script or a Flatpak manifest may hold a
+# copy of it, which must equal this one.
 # `minimum`: the oldest Qt and KDE Frameworks it builds and runs with. `tested`: the set the
 # screens were last tested on. Releases before this table existed ignore it.
 [libraries.bigscreen-ui]

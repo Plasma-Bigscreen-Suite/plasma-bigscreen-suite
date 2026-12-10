@@ -877,8 +877,10 @@ against a bridge with TLS.
 
 Additive within version 1. A settings screen may use KDE's Bigscreen UI library
 (`org.kde.bigscreen.ui`, imported always as `import org.kde.bigscreen.ui as BigscreenUI`) at the
-one commit pinned in `versions.toml` (`[libraries.bigscreen-ui]`). A component repository never
-carries a pin of its own, never copies the library's files, and never imports the Plasma
+one commit pinned in `versions.toml` (`[libraries.bigscreen-ui]`). `versions.toml` is the pin:
+nothing that runs on a television names a commit. A CI script or a Flatpak manifest may hold a
+copy of the commit (to build the library for its tests or its bundle), and that copy must equal
+the pin. A component repository never copies the library's files, and never imports the Plasma
 Bigscreen shell's private `org.kde.bigscreen` module in a screen that has adopted the library.
 
 - **A separate process.** The screen runs in its own process, started from its launcher; the
@@ -899,4 +901,6 @@ Bigscreen shell's private `org.kde.bigscreen` module in a screen that has adopte
 - **Where it is found.** Qt's own QML directory (a distribution package, or a build the owner
   installed in `/usr`), or the private prefix `${XDG_DATA_HOME:-~/.local/share}/bigscreen-suite/bigscreen-ui`,
   whose `lib/<triplet>/qml` the launcher puts on `QML_IMPORT_PATH` only when it exists. A build
-  in the prefix writes `BUILD-INFO` (`commit=`, `qt=`) beside its `qmldir`.
+  in the prefix writes `BUILD-INFO` (`commit=`, `qt=`) beside its `qmldir`. Without it (as with
+  a plain `/usr` install or a distribution package) only the Qt major and minor version the
+  plugin was built for are known, so a patch-level Qt update is not detected.

@@ -802,3 +802,73 @@ other repositories rely on are:
   (its message names `even_if_playing`) and `up_to_date` becomes `not_found`.
 - On the television, `bigscreen-bridge update` starts the unit and follows it to the end;
   `bigscreen-bridge update --check` only checks.
+
+## 12. Pinned TLS between the integration and the bridge
+
+Additive within version 1. Purpose: the integration must be able to tell that the peer is the
+television it paired with before it sends a bearer token (a device that announces another
+television's `device_id` over mDNS must not receive that television's token), and tokens and
+pairing codes must not cross the LAN in clear.
+
+### The bridge
+
+- Serves the same routes (`/health`, `/pair`, `/ws`) on two listeners bound to its `host`: the
+  existing plaintext port (`port`, default 8765), kept for older integrations, and a TLS port
+  (`tls_port`, default `port + 1`, so 8766). `"tls": false` in its config.json turns TLS off.
+- Its certificate is self-signed (EC P-256), made with `openssl` at start-up and kept beside its
+  config (`tls.crt`; `tls.key` mode 0600), so updates and restarts keep it. A missing or unusable
+  pair is replaced at start-up, with a journal warning.
+- The **fingerprint** is SHA-256 over the certificate's DER encoding, 64 lowercase hex characters
+  (`^[0-9a-f]{64}$`).
+- While, and only while, the TLS listener is up it says so in four places: mDNS TXT key
+  `tls_port=<n>` (the SRV port stays the plaintext port; the fingerprint is not announced);
+  `/health` key `"tls_port": n`; snapshot key `"tls": {"port": n, "fingerprint": "..."}`; and the
+  same `tls` object in the `/pair` reply. Without `openssl`, when the certificate cannot be made,
+  or when the port is taken, it serves plaintext only and none of these appear: clients treat it
+  like an older bridge.
+- No new error codes. Older integrations ignore all four additions.
+
+### The integration
+
+Nothing learned from mDNS, `/health` or a newly discovered address is proof of identity. The
+certificate is never checked against authorities, names or dates: only the fingerprint counts.
+
+- **Pinned entry** (stores `tls_fingerprint`): every request (`/ws`, `/pair`, `/health`) goes to
+  its `https://` URL with the certificate checked against the fingerprint right after the
+  handshake and before any request is written. It never falls back to plaintext. A different
+  certificate (the television's was regenerated, or another device answers) makes the device
+  unavailable and raises a repair issue whose fix is pairing again; a new certificate is never
+  accepted silently. An address change announced for the same `device_id` is followed
+  automatically (host from the announcement, port from its `tls_port`), because the pinned
+  handshake proves the peer before the token is sent. If the television stops offering TLS (for
+  example the bridge was rolled back), the entry stays unavailable with a repair issue; it is not
+  downgraded automatically.
+- **New pairing**: when the announcement has `tls_port` (or, for an address typed as `http://`,
+  `/health` reports one), the integration reads the certificate offered on that port without
+  sending anything, pairs over TLS pinned to it, requires the reply's `tls.fingerprint` to be the
+  same, connects pinned, checks `device_id`, and stores the `https://` URL with the fingerprint.
+  Trust on first use, tied to the pairing code shown on the television. Without `tls_port`:
+  plaintext as before, no pin.
+- **Existing entry without a pin**: after connecting over plaintext to the address already stored
+  (never to a newly discovered one), it reads `tls` from the snapshot, connects to the stored host
+  on `tls.port` pinned to `tls.fingerprint`, and when that works with the same `device_id` and
+  fingerprint, stores the `https://` URL and the fingerprint. On any failure it stays on plaintext
+  and tries again on the next connection.
+- **Unpinned entry and a discovered address change**: not followed automatically; the user
+  confirms first, and no token is sent to the new address before that.
+- An address typed as `https://` (a reverse proxy with a real certificate) keeps ordinary
+  certificate verification and is not pinned.
+- Pairing again (reauth) for a pinned entry reads the certificate offered at the stored host and
+  TLS port, pairs pinned to it, and stores the new token and fingerprint: the accepted pairing
+  code authorises the new pin.
+
+### Versions
+
+| Integration \ Bridge | Bridge without TLS | Bridge with TLS |
+| --- | --- | --- |
+| Without TLS support | as before | plaintext as before; the additions are ignored |
+| With TLS support | plaintext, no pin; discovered address changes need confirmation | new pairings and upgraded entries pinned |
+
+Either side can be released first. The bridge repository's integration tests run the real bridge
+against the integration's `main` (or a same-named branch), which covers an older integration
+against a bridge with TLS.

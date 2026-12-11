@@ -25,7 +25,7 @@ The library is young, has no stated API stability and one tag. Small, specific, 
 | 8 | The documentation of `leadingPadding` gives a default that differs from the code (`Kirigami.Units.gridUnit` in `ButtonDelegate`, `TextDelegate`, `SwitchDelegate`, `ComboBoxDelegate`) | Read: `src/qml/delegates/ButtonDelegate.qml:62` and the comment above it | Correct the comment |
 | 9 | The README lists `qqc2-desktop-style` as a dependency; no file imports it or a Qt Quick Controls style (every control is built on `QtQuick.Templates`) | Read: `README.md:21`; no `QtQuick.Controls` style import in `src/` | Remove it from the list, or say what needs it |
 | 10 | `Toast` anchors itself to its parent's bottom centre | Read: `src/qml/overlays/Toast.qml:51-53` | Not a defect; a note in the documentation that it cannot be placed in a layout |
-| 11 | `StackView` ignores Back while a transition runs (`busy`), rather than queueing or finishing it | Read: `src/qml/navigation/StackView.qml` | Probably intended. Record only; revisit if hardware check H3 shows it is felt. Seen in the reference migration (bigscreen-remote #24): it also applies to a pop the application makes itself, so a Back pressed just after a page saves and returns is lost |
+| 11 | `StackView` ignores Back while a transition runs (`busy`), rather than queueing or finishing it | Read: `src/qml/navigation/StackView.qml` | Probably intended. Record only; revisit if hardware check H3 shows it is felt (not yet done). Seen in the reference migration (bigscreen-remote #24): it also applies to a pop the application makes itself, so a Back pressed just after a page saves and returns is lost |
 
 ## Project level
 
@@ -43,7 +43,9 @@ The library is young, has no stated API stability and one tag. Small, specific, 
 
 - Results on a television with real remote controls (CEC and air-mouse): which keys each sends, which is why items 1 and 2 exist.
 - A consumer's view of using the types for behaviour only, with replaced `background` and `contentItem`: where that works (delegates, buttons) and where it does not (views, page, dialog).
-- A report of adopting four types (`StackView`, `BackHandler`, `ButtonDelegate`, `Button`) under an application's own look with pictures identical before and after, and what had to be set to get there (`containmentMask`, insets, the replaced control's paddings), once bigscreen-remote #24 has been reviewed and checked on hardware. It is a draft today.
+- A report of adopting four types (`StackView`, `BackHandler`, `ButtonDelegate`, `Button`) under an application's own look with pictures identical before and after, and what had to be set to get there (`containmentMask`, insets, the replaced control's paddings), once bigscreen-remote #24 has been reviewed and checked on hardware. It is a draft today. Its pictures are identical for 38 states at three sizes.
+- A report that the public `DelegateBackground` draws pixel for pixel what the shell's private one drew for an unchecked item, at three sizes (bigscreen-bridge #35, a draft), which is what an application leaving the private `org.kde.bigscreen` module needs to know.
+- A report of `BackHandler` used alone from a PySide6 application in a Flatpak (couchside #43, a draft), including that Escape with Shift or Ctrl held counts as Back.
 - A build recipe for a system without the development packages (dependencies document), which shows what the configure step needs that the README does not mention (gettext, for instance).
 
 ## Not opportunities

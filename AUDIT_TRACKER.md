@@ -81,3 +81,7 @@ Low and mostly theoretical items from the verification round, without a pull req
 - plasma-assist: the test suite leaks one stub overlay process per run; the lock watcher gives up if ScreenSaver is absent at start.
 - filmmer: the recorder ignores write failures (disk full); no size limit on playlist or guide downloads; open PR [filmmer #6](https://github.com/Plasma-Bigscreen-Suite/filmmer/pull/6) exports a control object on the session bus with ExportAllSlots and needs review before merge.
 - stremio-tv: stream and subtitle URLs go to mpv without a scheme allowlist; phone setup runs over plain HTTP and MQTT without TLS.
+
+## Bigscreen UI adoption
+
+LRS-12's proposed solution ("pilot one upstream delegate on a settings screen") is carried forward in its own tracker, [BIGSCREEN_UI_MIGRATION_TRACKER.md](BIGSCREEN_UI_MIGRATION_TRACKER.md), one row per component, with the plan in [BIGSCREEN_UI_MIGRATION_PLAN.md](BIGSCREEN_UI_MIGRATION_PLAN.md). The pilot is Remote Settings. LRS-12 stays open here until that pilot is validated on a television. The pilot has a draft pull request, bigscreen-remote #24: open, not merged, awaiting owner review, with hardware checks H1 to H10 all pending. It removes about 24 lines of repeated key and pointer handling and adds 90 lines net, so it does not by itself reduce the repeated code LRS-12 describes; it replaces a private convention with upstream's.

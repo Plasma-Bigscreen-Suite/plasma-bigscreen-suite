@@ -41,3 +41,15 @@ Application controllers still own validation and domain-specific navigation. Phy
 deployed input-method and screen-reader checks remain necessary before declaring full runtime
 and accessibility parity. LRS-12 stays open while rollout validation on a television remains outstanding; a passing
 source test is not a physical remote/screen-reader pass.
+
+## Bigscreen UI adoption: foundation phase, 10 December 2026
+
+The candidates in the table above were taken further: the library was read in full at the same commit, built and loaded on the test television, and every QML file of the six repositories with a Qt Quick interface was classified. The outcome differs from the table in two places. Remote is the reference migration, but keeps its own page frame and adopts upstream's Back, stack and delegate behaviour underneath its present look. The Glance, Ambient and Assist settings windows are deferred, because they are driven by C++ controllers and the library is focus-driven. The owner's instruction for the migration is that the interfaces keep their present look. The reference migration now exists as a draft pull request (bigscreen-remote #24, not merged, awaiting owner review); status and results are in the tracker.
+
+- [BIGSCREEN_UI_AUDIT.md](BIGSCREEN_UI_AUDIT.md): the library, its types, what was built and run.
+- [BIGSCREEN_UI_COMPONENT_MATRIX.md](BIGSCREEN_UI_COMPONENT_MATRIX.md): every QML file and its classification.
+- [BIGSCREEN_UI_DEPENDENCIES.md](BIGSCREEN_UI_DEPENDENCIES.md): the pin, where the module comes from, behaviour when it is missing, Flimmer's pin.
+- [BIGSCREEN_UI_MIGRATION_PLAN.md](BIGSCREEN_UI_MIGRATION_PLAN.md): order, scope per repository, owner decisions.
+- [BIGSCREEN_UI_TESTING.md](BIGSCREEN_UI_TESTING.md): regression list and hardware checks.
+- [BIGSCREEN_UI_MIGRATION_TRACKER.md](BIGSCREEN_UI_MIGRATION_TRACKER.md): status per component.
+- [BIGSCREEN_UI_UPSTREAM_OPPORTUNITIES.md](BIGSCREEN_UI_UPSTREAM_OPPORTUNITIES.md): proposals for the owner's review; nothing was sent to KDE.

@@ -10,10 +10,10 @@ import os
 import shutil
 from pathlib import Path
 
-from . import selfupdate, state
+from . import bigscreen_ui, selfupdate, state
 from .apps import APPS
 from .components import COMPONENTS, Component, remote_root_steps
-from .context import Context
+from .context import Context, runtime_qt
 from .paths import TIMER
 from .versions import VERSION
 
@@ -95,16 +95,6 @@ def _permissions(ctx: Context, component: Component, found: Findings) -> None:
             found.add(
                 PROBLEM, component.repo, f"{secret} can be read by other users; fix: chmod 600 {secret}"
             )
-
-
-def runtime_qt(ctx: Context) -> str | None:
-    """The Qt version programs run with, from where libQt6Core.so.6 points."""
-    for folder in ctx.libdirs:
-        library = Path(folder) / "libQt6Core.so.6"
-        if library.exists():
-            version = library.resolve().name.removeprefix("libQt6Core.so.")
-            return version if VERSION.fullmatch(version) else None
-    return None
 
 
 def _number(version: str) -> tuple[int, ...]:
@@ -209,9 +199,8 @@ def _suite(ctx: Context, found: Findings) -> None:
 def diagnose(ctx: Context) -> Findings:
     found = Findings()
     running: dict[str, str] = {}
-    for component in COMPONENTS:
-        if component.installed(ctx.paths) is None:
-            continue
+    installed = [c for c in COMPONENTS if c.installed(ctx.paths) is not None]
+    for component in installed:
         _timer(ctx, component, found)
         running[component.repo] = _service(ctx, component, found)
         _permissions(ctx, component, found)
@@ -219,6 +208,7 @@ def diagnose(ctx: Context) -> Findings:
         if component.key == "remote":
             _remote(ctx, found)
     _bridge(ctx, running, found)
+    bigscreen_ui.diagnose(ctx, installed, found)
     for app in APPS:
         app.diagnose(ctx, found)
     if selfupdate.installed(ctx) is not None:

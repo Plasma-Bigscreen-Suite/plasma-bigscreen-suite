@@ -15,9 +15,10 @@ import getpass
 import tempfile
 from pathlib import Path
 
-from . import __version__, apps, selfupdate, state
+from . import __version__, apps, bigscreen_ui, selfupdate, state
 from .components import COMPONENTS, Component, remote_root_steps
 from .context import Context
+from .doctor import Findings
 from .fetch import FetchError, IntegrityError
 from .paths import SERVICE, TIMER
 from .selection import Selection, choose
@@ -110,6 +111,15 @@ def install_units(ctx: Context, auto_update: bool) -> bool:
     return reloaded and changed
 
 
+def libraries(ctx: Context, installed: list[Component]) -> None:
+    """What `doctor` says about the libraries the installed screens need (KDE Bigscreen UI).
+    Printed only: never a failure, never installed here, and nothing when no screen needs one."""
+    found = Findings()
+    bigscreen_ui.diagnose(ctx, installed, found)
+    for level, subject, message in found:
+        ctx.out(f"{level}: {subject}: {message}")
+
+
 def next_steps(ctx: Context, installed: list[str]) -> None:
     organization = ctx.versions.organization
     integration = ctx.versions.repositories.get("ha-bigscreen-bridge")
@@ -165,5 +175,6 @@ def install(
     ctx.out("")
     for repo, result in results.items():
         ctx.out(f"{repo}: {result}")
+    libraries(ctx, [c for c in chosen.components if results[c.repo] in ("installed", "kept")])
     next_steps(ctx, [repo for repo, result in results.items() if result in ("installed", "kept")])
     return 0 if units and "failed" not in results.values() else 1

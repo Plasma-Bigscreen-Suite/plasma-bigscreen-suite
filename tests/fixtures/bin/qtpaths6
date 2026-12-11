@@ -1,0 +1,9 @@
+#!/bin/sh
+# A stand-in for qtpaths6: Qt's QML directory is $STUB_QT_QML; without it, it fails like a system
+# without Qt's tools. Each call is logged, so tests can tell whether it was asked at all.
+[ -z "${STUB_SYSTEMD:-}" ] || echo "qtpaths6 $*" >>"$STUB_SYSTEMD/calls.log"
+if [ "$*" = "--query QT_INSTALL_QML" ] && [ -n "${STUB_QT_QML:-}" ]; then
+    echo "$STUB_QT_QML"
+    exit 0
+fi
+exit 1

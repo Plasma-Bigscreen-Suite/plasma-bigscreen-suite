@@ -872,3 +872,35 @@ certificate is never checked against authorities, names or dates: only the finge
 Either side can be released first. The bridge repository's integration tests run the real bridge
 against the integration's `main` (or a same-named branch), which covers an older integration
 against a bridge with TLS.
+
+## 13. Screens that use KDE Bigscreen UI
+
+Additive within version 1. A settings screen may use KDE's Bigscreen UI library
+(`org.kde.bigscreen.ui`, imported always as `import org.kde.bigscreen.ui as BigscreenUI`) at the
+one commit pinned in `versions.toml` (`[libraries.bigscreen-ui]`). `versions.toml` is the pin:
+nothing that runs on a television names a commit. A CI script or a Flatpak manifest may hold a
+copy of the commit (to build the library for its tests or its bundle), and that copy must equal
+the pin. A component repository never copies the library's files, and never imports the Plasma
+Bigscreen shell's private `org.kde.bigscreen` module in a screen that has adopted the library.
+
+- **A separate process.** The screen runs in its own process, started from its launcher; the
+  component's service, its unit, its start-up path, its self-test and its Python imports never
+  refer to the module, to Kirigami or to Qt Quick.
+- **A message when it is missing.** The screen's entry file imports only `QtQuick` and
+  `QtQuick.Window` and loads the rest with a `Loader`. When that fails (the module is missing or
+  does not fit), the window shows a plain message naming the module, saying that the service is
+  unaffected and naming `bigscreen-suite doctor`, logs one line, and closes on OK or Back. There
+  is no second implementation of the screen.
+- **No service depends on it.** No installer fails, or skips a service, because the module is
+  missing; it warns in the words of the `doctor` finding.
+- **Declared by the import.** A release declares that its screen needs the module by importing it
+  in the screen's installed QML: `~/.local/share/bigscreen-remote/ui/` for Remote Settings,
+  `~/.local/share/bigscreen-bridge/releases/<release>/bigscreen-status/` for Bridge Status. The
+  suite's `doctor` and `install` read those files and warn only for such a release; a release
+  without the import (an older one, or one rolled back) gets no finding.
+- **Where it is found.** Qt's own QML directory (a distribution package, or a build the owner
+  installed in `/usr`), or the private prefix `${XDG_DATA_HOME:-~/.local/share}/bigscreen-suite/bigscreen-ui`,
+  whose `lib/<triplet>/qml` the launcher puts on `QML_IMPORT_PATH` only when it exists. A build
+  in the prefix writes `BUILD-INFO` (`commit=`, `qt=`) beside its `qmldir`. Without it (as with
+  a plain `/usr` install or a distribution package) only the Qt major and minor version the
+  plugin was built for are known, so a patch-level Qt update is not detected.

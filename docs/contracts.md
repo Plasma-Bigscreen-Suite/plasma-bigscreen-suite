@@ -904,3 +904,34 @@ Bigscreen shell's private `org.kde.bigscreen` module in a screen that has adopte
   in the prefix writes `BUILD-INFO` (`commit=`, `qt=`) beside its `qmldir`. Without it (as with
   a plain `/usr` install or a distribution package) only the Qt major and minor version the
   plugin was built for are known, so a patch-level Qt update is not detected.
+
+## 12. The television speaker's hold
+
+Couchside's supervisor (`couchside-sendspin`) keeps the Sendspin daemon, the television's Music
+Assistant speaker, running whether or not Couchside's window is open. The speaker is on by default.
+The bridge turns it off while a video application is in front, so that nothing can start music on
+the television over a film.
+
+- **The file.** `sendspin.hold` in Couchside's state directory
+  (`~/.var/app/io.github.shreyasajj.Couchside/.local/state/couchside/`). A JSON object with exactly
+  `until` (a number: Unix time in seconds) and `reason` (1 to 64 printable characters: the id of the
+  application in front). The bridge is its only writer: it replaces the file atomically (mode 0600)
+  and deletes it to release. The bridge writes only when that directory exists.
+- **Held.** The speaker is held while the file parses, has exactly those keys and types, and
+  `until` is in the future and at most 120 seconds ahead. Anything else is not held. So a bridge
+  that stops or crashes gives the speaker back within its last `until`.
+- **The bridge.** While `active_app` is `stremio`, `flimmer` or `vacuumtube`, it writes
+  `until = now + 60` at least every 20 seconds; when none of them is in front (another application,
+  the home screen, Ambient) it deletes the file at once. When it first places a hold and the
+  television's music is playing, it pauses the music first; nothing is resumed on release. It
+  deletes its file when it shuts down and a leftover one when it starts.
+- **The supervisor.** It reads the file every 2 seconds. Held: it stops the daemon and does not
+  start it. Not held: it starts the daemon at once. It never writes the file. Its
+  `sendspin.status` reports `state` `held` and the `reason`; a held speaker is not a fault.
+- **Reported.** The bridge's Sendspin status gains the value `held`, and its snapshot the additive
+  key `speaker_hold`: `{"held": bool, "reason": string or null}`.
+
+The supervisor also restarts a daemon that has lost its server: once a server has been connected
+at least once, 60 seconds without one (while not held) restart the daemon, which announces it
+again. The wait doubles after each such restart, up to 300 seconds, and returns to 60 when a server
+connects.

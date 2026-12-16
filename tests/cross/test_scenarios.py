@@ -11,7 +11,7 @@ import json
 import pytest
 
 from .support.ha import BridgeRefused
-from .test_glance import notification
+from .test_glance import notification, overlay_event
 
 DOOR = "camera.front_door"
 
@@ -68,7 +68,7 @@ async def test_expand_begins_interruption_before_focus(television):
     held = await listed(tv)
     assert [(entry["owner"], len(entry["players"])) for entry in held] == [("glance", 1)], held
     assert await ha.until(lambda: ha.named("overlay_expanded"), 10, "overlay_expanded") == [
-        {"overlay_id": overlay_id, "presentation": "fullscreen"}
+        overlay_event(ha, overlay_id, "fullscreen")
     ]
 
 

@@ -38,9 +38,13 @@ async def test_a_notification_from_home_assistant_is_shown_and_dismissed(televis
     assert ha.snapshot["components"]["glance"]["active"]["overlay_id"] == overlay_id
     await ha.command("glance_dismiss", overlay_id=overlay_id)
     await glance.wait_state("idle", timeout=5)
-    assert await ha.until(lambda: ha.named("overlay_dismissed"), 10, "overlay_dismissed") == [
-        {"overlay_id": overlay_id}
-    ]
+    dismissed = await ha.until(lambda: ha.named("overlay_dismissed"), 10, "overlay_dismissed")
+    if "overlay_lifecycle" in ha.snapshot["features"]:
+        # `unknown` from a Glance that gives no reasons (section 6).
+        assert [event.pop("reason") for event in dismissed] in (["command"], ["unknown"])
+        assert dismissed == [overlay_event(ha, overlay_id, "passive")]
+    else:
+        assert dismissed == [{"overlay_id": overlay_id}]
     assert ha.snapshot["components"]["glance"]["active"] is None
 
 

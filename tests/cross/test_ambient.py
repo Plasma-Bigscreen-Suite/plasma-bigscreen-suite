@@ -12,10 +12,18 @@ from .support.ha import BridgeRefused
 from .test_glance import notification
 
 HELD_OFF = 3.0  # seconds Ambient must stay idle while something blocks it
+IDLE_TIME = 30  # seconds: the shortest idle_timeout Ambient accepts (section 3)
 
 
-async def enabled(tv):
-    await tv.ha.command("ambient_configure", enabled=True)
+async def enabled(tv, **settings):
+    await tv.ha.command("ambient_configure", enabled=True, **settings)
+
+
+async def starts_after_the_hold(ambient):
+    """Ambient may start as soon as the hold lets go, or count the idle time again first (Ambient
+    0.6.4 and later: a film is longer than the idle time, so the time a hold lasted does not
+    count). Either way it has started once the idle time has passed."""
+    await ambient.wait_state("active", timeout=IDLE_TIME + 15)
 
 
 async def stays_idle(target, seconds=HELD_OFF):
@@ -65,7 +73,7 @@ async def test_a_fullscreen_glance_holds_off_the_idle_start(television):
     tv = await television.start(components=("glance", "ambient", "assist"))
     ha = tv.ha
     ambient, glance = await tv.target("ambient"), await tv.target("glance")
-    await enabled(tv)
+    await enabled(tv, idle_timeout=IDLE_TIME)
     overlay_id = (await ha.command("glance_show", **notification(duration=0, presentation="fullscreen")))[
         "overlay_id"
     ]
@@ -74,7 +82,7 @@ async def test_a_fullscreen_glance_holds_off_the_idle_start(television):
     await stays_idle(ambient)
     await ha.command("glance_dismiss", overlay_id=overlay_id)
     await glance.wait_state("idle", timeout=5)
-    await ambient.wait_state("active", timeout=10)
+    await starts_after_the_hold(ambient)
 
 
 async def test_an_active_assistant_holds_off_the_idle_start(television):
@@ -83,7 +91,7 @@ async def test_an_active_assistant_holds_off_the_idle_start(television):
     await tv.start(components=("glance", "ambient", "assist"))
     ha = tv.ha
     ambient, assist = await tv.target("ambient"), await tv.target("assist")
-    await enabled(tv)
+    await enabled(tv, idle_timeout=IDLE_TIME)
     assert await ha.command("assist_activate", source="home_assistant") == {}
     await assist.wait_state("listening", "processing", timeout=10)
     tv.idle(True)
@@ -91,4 +99,4 @@ async def test_an_active_assistant_holds_off_the_idle_start(television):
     assert await assist.prop("State") != "idle", "the turn ended by itself; the hold did not work"
     await ha.command("assist_cancel")
     await assist.wait_state("idle", timeout=10)
-    await ambient.wait_state("active", timeout=10)
+    await starts_after_the_hold(ambient)

@@ -18,6 +18,7 @@ OWNERS = {
     "glance": "org.bigscreen.Glance",
     "ambient": "org.bigscreen.Ambient",
     "assist": "org.bigscreen.Assist",
+    "cast": "org.bigscreen.Cast",  # Couchloom Cast, section 14
 }
 UNKNOWN_OWNER = f"{BRIDGE}.Error.UnknownOwner"
 

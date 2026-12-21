@@ -6,6 +6,8 @@ needs a new version and a compatibility note in [architecture.md](architecture.m
 
 Words used: the **bridge** is `bigscreen-bridge`, the **integration** is `ha-bigscreen-bridge`,
 the **remote** is `bigscreen-remote`. A **component** is one of Glance, Ambient or Assist.
+**Couchloom Cast** (`couchloom-cast`) speaks section 1 as a fourth component, `cast`; section 14
+says where it differs.
 
 ## 1. Component control (local D-Bus)
 
@@ -419,7 +421,8 @@ Owned by the bridge, which already pauses and resumes players with receipts
 
 `org.bigscreen.Bridge.Interruptions` at `/org/bigscreen/Bridge`
 
-- `Begin(s owner, s reason) -> s id`: `owner` is `glance`, `ambient` or `assist`. The bridge reads
+- `Begin(s owner, s reason) -> s id`: `owner` is `glance`, `ambient`, `assist` or `cast`
+  (Couchloom Cast, section 14). The bridge reads
   every player, pauses those that are playing, and records a receipt per paused player under this
   interruption. Returns at once with an id even when nothing was playing.
 - `End(s id)`: removes the interruption. A player is resumed only if a receipt of this bridge
@@ -434,7 +437,8 @@ Owned by the bridge, which already pauses and resumes players with receipts
 - `Begin` and `Guard` reply within 1 second, also while the bridge is busy with a slow command;
   the pausing continues in the background and `End` waits for it. Callers time out no sooner
   than 1.5 seconds.
-- The owner is identified by its well-known name (`org.bigscreen.Glance`, `.Ambient`, `.Assist`),
+- The owner is identified by its well-known name (`org.bigscreen.Glance`, `.Ambient`, `.Assist`,
+  `.Cast`),
   not by the calling connection. `Begin` or `Guard` for an owner whose name is not on the bus
   fails with the D-Bus error `org.bigscreen.Bridge.Error.UnknownOwner`. When that name loses its
   owner, its interruptions are ended as if `End` was called, so a crashed component never leaves
@@ -470,6 +474,7 @@ Commands (all validated by the bridge with the same rules as section 1, then for
 | `glance_show`, `glance_open`, `glance_expand`, `glance_minimize`, `glance_dismiss`, `glance_toggle` | Glance `show`, `open`, … |
 | `ambient_start`, `ambient_stop`, `ambient_next`, `ambient_configure` | Ambient |
 | `assist_activate`, `assist_toggle`, `assist_finish`, `assist_cancel`, `assist_set_wake_word`, `assist_set_muted` | Assist (`assist_toggle`, `assist_finish` and `mode` need Assist 0.5: else `unsupported`) |
+| `cast_send`, `cast_enqueue`, `cast_stop`, `cast_control` (since the next release of the bridge) | Couchloom Cast (section 14) |
 | `interrupt_begin` (`owner` is always `home_assistant`, `reason`; result `{"interruption_id"}`), `interrupt_end` (`interruption_id`; `id` is the request id) | the interruption manager |
 
 A command for a component that is not on the bus fails with `unsupported`. The bridge checks
@@ -637,6 +642,19 @@ follows `PropertiesChanged`, which section 1 requires every component to emit fo
 
 Shipped presets (off until the user assigns them to a button): assistant activate / cancel; Glance
 expand, minimize, dismiss, toggle, open TV controls; Ambient start, stop.
+
+For phone remotes (Couchloom Cast, section 14), since the next release of the remote:
+
+- Interface `org.bigscreen.Remote.Navigation` on `/org/bigscreen/Remote`: `Press(s key)` presses
+  and releases one key on the remote's action keyboard, exactly as the TV's own remote's buttons
+  arriving over CEC do: `up`, `down`, `left`, `right`, `ok` (Enter), `back` (Back), `home` (Home
+  page). Any other value fails with `org.bigscreen.Remote.Error.InvalidKey`. Property `Keys` (`as`)
+  lists the keys `Press` accepts. It types no text, sends no CEC and takes no key code; the key goes
+  to the window in front without button bindings or Back routing. A caller that does not find the
+  interface (an older remote) offers no keys.
+- Property `VolumeTarget` (`s`: `tv`, `audio`, `auto`) on `org.bigscreen.Remote`: the configured
+  `cec.volume_target`, so a caller can say where volume steps go. CEC volume is steps only
+  (`VolumeUp`, `VolumeDown`, `Mute`, a toggle): no caller may show a percentage for it.
 
 Since the next release of the remote:
 
@@ -935,3 +953,47 @@ The supervisor also restarts a daemon that has lost its server: once a server ha
 at least once, 60 seconds without one (while not held) restart the daemon, which announces it
 again. The wait doubles after each such restart, up to 300 seconds, and returns to 60 when a server
 connects.
+
+## 14. Couchloom Cast
+
+Additive within version 1. Couchloom Cast's receiver (`couchloom-castd`) owns `org.bigscreen.Cast`
+at `/org/bigscreen/Cast` and speaks section 1 with `component` `cast`, with these differences:
+
+- `State`: `idle`, `starting`, `degraded`, `opening`, `ready`, `playing`, `paused`.
+- `get_state` is a redacted view made for Home Assistant. Until the television's owner shares
+  Couchloom Cast with Home Assistant it reports `enabled: false` and nothing beyond the section 1
+  keys. Then: `enabled`, `now_playing` (`null`; `{"private": true, "status"}` for a private
+  session; or `{"private": false, "status", "media_type", "player", "live", "duration",
+  "sender_role"}` with `title` and `source` when the owner shares titles), `queue_length`,
+  `queue_paused`, `controls`, `volume_mode` (`step` or `none`), `cec` (`connected`, `tv_power`,
+  `active_source`) and `pending_requests`. Never a sender's name or device, a media reference or
+  URL, artwork, an id, a playback position, or anything of a private session. `StateChanged` is
+  emitted only when this view changes, never for playback progress.
+- Commands: `send` (`url`; `action` optional `play_now` or `ask`; `start_time` optional seconds
+  0..172800), `enqueue` (`url`), `stop`, `control` (`action`: `play`, `pause`, `next`,
+  `previous`). URLs follow section 1. `capabilities` lists only what the owner allows Home
+  Assistant, and the receiver applies the owner's interruption rule for Home Assistant (a
+  `play_now` may become a request on the television or a queue entry). It has no command-line
+  client or URL scheme of its own and no `.Local` interface.
+- `player` is the id of the application that plays (`vacuumtube`, `stremio`, `couchside`,
+  `direct`, ...): that application's own player already reports the playback, so the bridge and
+  the integration create no second media player for Couchloom Cast.
+
+The bridge (section 6) lists `cast` in `features` when it knows the component, puts its state in
+`components.cast` while the name has an owner, forwards `cast_send`, `cast_enqueue`, `cast_stop`
+and `cast_control` with the same validation, and derives only `component_available` and
+`component_unavailable` for it. The integration (section 7) creates on the television's device a
+`sensor` for the state (the view above as attributes, every field of a private session dropped),
+a `sensor` for the queue length, a `binary_sensor` while it is not idle, a `button` to stop
+(available only while stopping is allowed), an `event` entity, and the actions `cast_send`,
+`cast_enqueue`, `cast_stop` and `cast_control`. No entity sends a command when the state changes.
+
+Decisions on the television (an incoming cast that asks, a pairing request) are shown by Couchloom
+Cast's own application, which takes the keyboard. It calls `Guard` with owner `cast` (section 5)
+and waits for the reply before it shows the decision; afterwards it gives the focus back with the
+bridge's `Control` `focus` to the application that was in front (only from the bridge's fixed
+list), then calls `End`. When the decision starts playback elsewhere, focus is not given back.
+Passive notices (an item added to the queue) are Glance `notification` overlays with
+`presentation` `passive` (section 2), shown only when Glance lists `show`, and dropped when Glance
+refuses them (for example `locked`).
+

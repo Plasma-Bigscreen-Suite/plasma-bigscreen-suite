@@ -72,6 +72,21 @@ async def test_an_owner_leaving_ends_its_interruptions(bridge, private_bus):
     assert not bridge.interruptions and bridge.calls[-1].observed == "owner left the bus"
 
 
+async def test_couchloom_cast_guards_while_its_name_is_on_the_bus(bridge, private_bus):
+    cast = await private_bus.connect()
+    reply = await interruptions(cast, "Guard", "ss", ["cast", "surface incoming_cast"])
+    assert reply.error_name == UNKNOWN_OWNER
+    await cast.request_name("org.bigscreen.Cast")
+    guard = (await interruptions(cast, "Guard", "ss", ["cast", "surface incoming_cast"])).body[0]
+    assert bridge.interruptions[guard].owner == "cast" and bridge.interruptions[guard].kind == "guard"
+    cast.disconnect()
+    for _ in range(100):
+        if not bridge.interruptions:
+            break
+        await asyncio.sleep(0.02)
+    assert not bridge.interruptions
+
+
 @pytest.mark.parametrize(
     "request_, code",
     [

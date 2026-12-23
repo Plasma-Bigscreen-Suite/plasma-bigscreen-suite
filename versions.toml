@@ -87,8 +87,9 @@ files = { "vacuumtube-bridge-update" = "57500c5b3705ef76852749b3d2c46b7a78351c9a
 # copy of it, which must equal this one.
 # `minimum`: the oldest Qt and KDE Frameworks it builds and runs with. `tested`: the set the
 # screens were last tested on. Releases before this table existed ignore it.
+# `url`: KDE's GitHub mirror of the invent.kde.org repository, which refuses GitHub's CI runners.
 [libraries.bigscreen-ui]
-url = "https://invent.kde.org/libraries/bigscreen-ui.git"
+url = "https://github.com/KDE/bigscreen-ui.git"
 commit = "ef7d939b8de6485ae2a64a7bce21182cd7991df6"
 version = "0.1.0"
 minimum = { qt = "6.11.0", kf = "6.14.0" }

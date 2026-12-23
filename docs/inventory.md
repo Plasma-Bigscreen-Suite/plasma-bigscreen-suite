@@ -71,11 +71,13 @@ that is wrong or risky today, whether or not this project fixes it.
   Kiosk fullscreen. Flatpak.
 - **Control surface:** D-Bus `io.github.shreyasajj.StremioTV.Control` `Execute(s) -> s`:
   `get_state`, `focus`, `open`, `play`, `pause`, `stop`, `seek`. An open pull request adds the
-  `StateChanged` signal and `browse`. Optional MQTT discovery. No MPRIS, no URL scheme.
+  `StateChanged` signal and `browse`. Optional MQTT discovery. No URL scheme.
+  Since the audit it also publishes an MPRIS player,
+  `org.mpris.MediaPlayer2.io.github.shreyasajj.StremioTV` (its `docs/mpris.md`).
 - **Reusable as is:** the control hook is enough for the interruption manager and for Assist
   through the bridge.
-- **Needs extension:** MPRIS (so Ambient and other desktop tools see it); structured season and
-  episode numbers.
+- **Needed extension at the audit, both done since:** MPRIS (so Ambient and other desktop tools
+  see it); structured season and episode numbers.
 - **Behaviour that shapes the design:** it pauses and releases the audio device when its window
   is deactivated, and waits for OK to resume. Passive overlays therefore must not take focus, and
   a fullscreen experience needs the interruption manager to resume it.

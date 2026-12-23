@@ -453,6 +453,69 @@ between `Begin` and `End` as the bridge's own, because the player was playing at
 Passive overlays never call `Begin`. Without the bridge on the bus, `pause_media` does nothing
 and the component carries on.
 
+### Who owns the sound output
+
+Added by the next releases of the bridge and Stremio TV; not yet checked by the contract-test kit.
+
+**The problem.** With Dolby or DTS passthrough, one application has the television's sound output
+to itself. Stremio TV often opens the ALSA device directly, past PipeWire, and a plain pause leaves
+it open. Anything else that wants to make sound (a phone mirrored with audio, AirPlay, music) then
+finds the device taken. Stremio TV lets go when its window loses the focus, but an audio-only cast
+opens no window. So whoever needs the sound asks for it, and is told whether it is free.
+
+**The application.** An application that can close its audio output on request lists the
+capability `release_audio` in `get_state` and reports the boolean `audio_open` in `media`: true
+while its player holds an audio output, whichever driver or format. Its `pause` then takes
+`release_audio: true`: pause and close the output, also when already paused. The next `play` opens
+it again. A change of `audio_open` emits `StateChanged`. Stremio TV is the only one so far. The
+bridge repeats the value as `audio_open` on its `apps` and `sessions` entries (section 6); `null`
+means the application does not say, as with every player known only through MPRIS.
+
+**The bridge.** D-Bus has no optional arguments, so `Begin` and `End` also exist with one more
+argument, `options`, a JSON object:
+
+- `Begin(s owner, s reason, s options) -> s result` with `{"release_audio": true}`: as `Begin`,
+  but the playing players also close their audio output where the application can, and so does a
+  player that is already paused and reports `audio_open: true` (without a receipt: it was not
+  playing, so nothing resumes it). The result is a JSON object: `{"interruption_id", "players":
+  [{"player", "app", "released"}]}`. `released` is `true` (closed), `false` (not confirmed in time)
+  or `null` (the application cannot tell). An empty list means nothing was playing and nothing
+  reported an open output.
+- It replies when every application that can tell has closed its output, and within 3 seconds in
+  any case. Callers time out no sooner than 4 seconds. `Begin` without options still replies
+  within 1 second.
+- `End(s id, s options)` with `{"resume": false}` leaves the interruption's players paused, also
+  after every other interruption that holds them has ended. `{"resume": true}` or no option: the
+  rules above.
+- `List` adds `"release_audio": true` and `"released": {"<player>": true | false | null}` to such an
+  interruption, read at that moment.
+- Unknown or mistyped options fail with `org.freedesktop.DBus.Error.InvalidArgs`.
+- Over the WebSocket, `interrupt_begin` takes `release_audio` and `interrupt_end` takes `resume`,
+  both boolean, with the same result.
+
+An explicit player command during the interruption takes the player back, as for any
+interruption. Music Assistant's player is never paused this way.
+
+**Who needs the sound** (Couchloom Cast, before any session that makes sound):
+
+1. Own its bus name, call `Begin` with `release_audio` and wait for the reply before opening the
+   sound output.
+2. Start anyway when a player reports `false` or `null`, and if the output cannot be opened, say
+   that the sound is unavailable and why.
+3. When the session ends, close its own output first, then call `End` with `resume` from its
+   setting. The default is to keep the film paused.
+
+An owner whose name leaves the bus ends its interruptions as `End` without options does, so a
+receiver that crashes or restarts lets the film resume whatever its setting says.
+
+**Older peers.**
+
+| Older | What happens |
+| --- | --- |
+| Stremio TV without `release_audio` | It is only paused, and `released` is `null`. The output becomes free only when its window loses the focus. |
+| Bridge without the options | `Begin` with options fails with `org.freedesktop.DBus.Error.UnknownMethod` (over the WebSocket `invalid_request`). Call the plain `Begin`; nothing confirms the output is free, and the plain `End` resumes the film. |
+| A caller that uses no options | Nothing changes. |
+
 ## 6. Bridge WebSocket additions (protocol stays 1)
 
 The integration's client ignores unknown message types and unknown snapshot keys, and rejects any
@@ -475,7 +538,7 @@ Commands (all validated by the bridge with the same rules as section 1, then for
 | `ambient_start`, `ambient_stop`, `ambient_next`, `ambient_configure` | Ambient |
 | `assist_activate`, `assist_toggle`, `assist_finish`, `assist_cancel`, `assist_set_wake_word`, `assist_set_muted` | Assist (`assist_toggle`, `assist_finish` and `mode` need Assist 0.5: else `unsupported`) |
 | `cast_send`, `cast_enqueue`, `cast_stop`, `cast_control` (since the next release of the bridge) | Couchloom Cast (section 14) |
-| `interrupt_begin` (`owner` is always `home_assistant`, `reason`; result `{"interruption_id"}`), `interrupt_end` (`interruption_id`; `id` is the request id) | the interruption manager |
+| `interrupt_begin` (`owner` is always `home_assistant`, `reason`; result `{"interruption_id"}`; optional `release_audio`, section 5), `interrupt_end` (`interruption_id`; `id` is the request id; optional `resume`, section 5) | the interruption manager |
 
 A command for a component that is not on the bus fails with `unsupported`. The bridge checks
 `ambient_configure` against the keys and values of section 3 (the Ambient 0.5 keys included) and
@@ -997,3 +1060,7 @@ Passive notices (an item added to the queue) are Glance `notification` overlays 
 `presentation` `passive` (section 2), shown only when Glance lists `show`, and dropped when Glance
 refuses them (for example `locked`).
 
+Before a session that makes sound it takes the sound output as section 5 describes ("Who owns the
+sound output"), with owner `cast`, and ends that interruption when the session ends. This is
+separate from the `Guard` of a decision on the television. Not built yet: it follows the bridge's
+and Stremio TV's releases.

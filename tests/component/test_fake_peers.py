@@ -4,7 +4,7 @@ import json
 import pytest
 from dbus_next import MessageType
 
-from bigscreen_contract.fakes.bridge import UNKNOWN_OWNER, FakeBridge
+from bigscreen_contract.fakes.bridge import INVALID_ARGS, UNKNOWN_METHOD, UNKNOWN_OWNER, FakeBridge
 from bigscreen_contract.fakes.mpris import FakePlayer
 from bigscreen_contract.fakes.screensaver import FakeScreenSaver
 from bigscreen_contract.fakes.service import BRIDGE, BRIDGE_PATH, BridgePorts, NameTaken
@@ -70,6 +70,90 @@ async def test_an_owner_leaving_ends_its_interruptions(bridge, private_bus):
             break
         await asyncio.sleep(0.02)
     assert not bridge.interruptions and bridge.calls[-1].observed == "owner left the bus"
+
+
+async def test_begin_and_end_with_options(bridge, client):
+    await client.request_name("org.bigscreen.Cast")
+    bridge.sound = [{"player": "app:stremio", "app": "stremio", "released": True}]
+    options = '{"release_audio": true, "resume": false}'
+    begun = json.loads((await interruptions(client, "Begin", "sss", ["cast", "mirror", options])).body[0])
+    assert begun["players"] == bridge.sound
+    plain = json.loads((await interruptions(client, "Begin", "sss", ["cast", "music", "{}"])).body[0])
+    assert set(plain) == {"interruption_id"}
+    listed = json.loads((await interruptions(client, "List")).body[0])
+    common = {"owner": "cast", "players": []}
+    assert listed == [
+        {
+            "id": begun["interruption_id"],
+            "reason": "mirror",
+            "resume": False,
+            "release_audio": True,
+            "released": {"app:stremio": True},
+            **common,
+        },
+        {"id": plain["interruption_id"], "reason": "music", **common},
+    ]
+    await interruptions(client, "End", "ss", [begun["interruption_id"], '{"resume": true}'])
+    await interruptions(client, "End", "ss", [plain["interruption_id"], "{}"])
+    assert bridge.interruptions == {}
+    assert [(c.member, c.options) for c in bridge.calls] == [
+        ("Begin", {"release_audio": True, "resume": False}),
+        ("Begin", {}),
+        ("End", {"resume": True}),
+        ("End", {}),
+    ]
+    assert bridge.calls[2].arguments == (begun["interruption_id"],)
+    assert bridge.ended == [(begun["interruption_id"], True), (plain["interruption_id"], None)]
+
+
+@pytest.mark.parametrize("resume, options", [(False, '{"resume": false}'), (None, "{}")])
+async def test_a_vanished_owner_leaves_what_begin_said(bridge, private_bus, client, resume, options):
+    cast = await private_bus.connect()
+    await cast.request_name("org.bigscreen.Cast")
+    reply = await interruptions(client, "Begin", "sss", ["cast", "mirror", options])
+    cast.disconnect()
+    for _ in range(100):
+        if bridge.ended:
+            break
+        await asyncio.sleep(0.02)
+    assert bridge.ended == [(json.loads(reply.body[0])["interruption_id"], resume)]
+
+
+@pytest.mark.parametrize(
+    "member, options",
+    [
+        ("Begin", "nope"),
+        ("Begin", "[]"),
+        ("Begin", '{"resume": null}'),
+        ("Begin", '{"later": true}'),
+        ("End", '{"release_audio": true}'),
+        ("End", " " * 16385),
+    ],
+)
+async def test_options_the_contract_does_not_know_are_refused(bridge, client, member, options):
+    await client.request_name("org.bigscreen.Cast")
+    body = ["cast", "mirror", options] if member == "Begin" else ["fake-1", options]
+    reply = await interruptions(client, member, "s" * len(body), body)
+    assert reply.error_name == INVALID_ARGS and bridge.calls == [] and bridge.interruptions == {}
+
+
+@pytest.mark.parametrize(
+    "known, options, error",
+    [
+        ({"release_audio"}, '{"release_audio": true}', None),
+        ({"release_audio"}, '{"release_audio": true, "resume": false}', INVALID_ARGS),
+        (None, "{}", UNKNOWN_METHOD),
+    ],
+)
+async def test_an_older_bridge(bridge, client, known, options, error):
+    bridge.begin_options = known
+    await client.request_name("org.bigscreen.Cast")
+    reply = await interruptions(client, "Begin", "sss", ["cast", "mirror", options])
+    assert reply.error_name == error
+    assert bool(bridge.interruptions) == (error is None)
+    if known is None:
+        assert (await interruptions(client, "End", "ss", ["x", "{}"])).error_name == UNKNOWN_METHOD
+        assert (await interruptions(client, "Begin", "ss", ["cast", "mirror"])).body == ["fake-1"]
 
 
 async def test_couchloom_cast_guards_while_its_name_is_on_the_bus(bridge, private_bus):

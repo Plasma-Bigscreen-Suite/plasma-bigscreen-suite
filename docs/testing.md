@@ -133,7 +133,10 @@ part of the contract and no real component has it:
 
 The fake Glance calls the bridge's `Begin` (fullscreen with `pause_media`) or `Guard` (other
 focused overlays) before it changes `State` and `End` after it gives focus back; it forwards a
-camera without `sources` through `Requests.Glance`. The fake Assist activates when it has a
+camera without `sources` through `Requests.Glance`. The kit's fake bridge
+(`bigscreen_contract.fakes.bridge.FakeBridge`) takes the options of `Begin` and `End`: set `sound` to
+what it answers as `players`, read `ended` for the `resume` that applied to each interruption, and
+set `begin_options` to act as an older bridge. The fake Assist activates when it has a
 microphone and Home Assistant and stays `listening` until `cancel`. The fake Ambient starts on
 an explicit `start` whatever else runs; only the lock refuses it.
 

@@ -428,7 +428,8 @@ Owned by the bridge, which already pauses and resumes players with receipts
 - `End(s id)`: removes the interruption. A player is resumed only if a receipt of this bridge
   still exists for it, its content identity is unchanged, it is still paused, and **no other**
   interruption holds a receipt for it. A player the user paused, stopped, changed or resumed
-  meanwhile is left alone and its receipts are dropped. Unknown id: no error, nothing happens.
+  meanwhile is left alone and its receipts are dropped. Unknown id: no error, nothing happens. An
+  owner can also ask that its players stay paused ("Whether the players may resume" below).
 - `Guard(s owner, s reason) -> s id`: for a surface that takes keyboard focus without wanting
   media paused (TV controls, an expanded camera with `pause_media` off). The bridge records the
   players that are playing and pauses nothing. `End` resumes those that paused **themselves**
@@ -441,8 +442,9 @@ Owned by the bridge, which already pauses and resumes players with receipts
   `.Cast`),
   not by the calling connection. `Begin` or `Guard` for an owner whose name is not on the bus
   fails with the D-Bus error `org.bigscreen.Bridge.Error.UnknownOwner`. When that name loses its
-  owner, its interruptions are ended as if `End` was called, so a crashed component never leaves
-  the television paused. An interruption older than 6 hours is dropped without resuming.
+  owner, its interruptions are ended as if `End(s id)` was called, so a crashed component never
+  leaves the television paused, unless it asked for that at `Begin`. An interruption older than
+  6 hours is dropped without resuming.
 - Interruptions are held in memory: a bridge restart forgets them and resumes nothing.
 
 Order matters for apps that pause themselves when they lose focus (Stremio TV does): a component
@@ -455,7 +457,8 @@ and the component carries on.
 
 ### Who owns the sound output
 
-Added by the next releases of the bridge and Stremio TV; not yet checked by the contract-test kit.
+Added by the next releases of the bridge and Stremio TV. The contract-test kit does not check it
+yet; its fake bridge offers it.
 
 **The problem.** With Dolby or DTS passthrough, one application has the television's sound output
 to itself. Stremio TV often opens the ALSA device directly, past PipeWire, and a plain pause leaves
@@ -484,37 +487,55 @@ argument, `options`, a JSON object:
 - It replies when every application that can tell has closed its output, and within 3 seconds in
   any case. Callers time out no sooner than 4 seconds. `Begin` without options still replies
   within 1 second.
-- `End(s id, s options)` with `{"resume": false}` leaves the interruption's players paused, also
-  after every other interruption that holds them has ended. `{"resume": true}` or no option: the
-  rules above.
+- `End(s id, s options)` with `{"resume": bool}`, which `Begin` takes too: see "Whether the players
+  may resume".
 - `List` adds `"release_audio": true` and `"released": {"<player>": true | false | null}` to such an
-  interruption, read at that moment.
+  interruption, read at that moment, and `"resume": bool` to one whose `Begin` gave it.
 - Unknown or mistyped options fail with `org.freedesktop.DBus.Error.InvalidArgs`.
-- Over the WebSocket, `interrupt_begin` takes `release_audio` and `interrupt_end` takes `resume`,
-  both boolean, with the same result.
+- Over the WebSocket, `interrupt_begin` takes `release_audio` and `resume`, and `interrupt_end`
+  takes `resume`, all boolean, with the same result.
 
 An explicit player command during the interruption takes the player back, as for any
 interruption. Music Assistant's player is never paused this way.
 
+**Whether the players may resume.** `resume` can be given to `Begin`, with or without
+`release_audio`, and to `End`:
+
+- What `End` says wins. Without it, what `Begin` said applies, however the interruption ends: a plain
+  `End`, or an owner that crashed, restarted or left the bus. Said by neither: the rules at the top
+  of this section, as before.
+- `true` means those same rules. It starts nothing they would not start, so an interruption dropped
+  after 6 hours still resumes nothing.
+- `false` leaves the interruption's players paused, also for every other interruption that holds
+  them. One interruption that ends with `false` is enough, in whatever order they end and whatever
+  the others say, and one dropped after 6 hours counts.
+
 **Who needs the sound** (Couchloom Cast, before any session that makes sound):
 
-1. Own its bus name, call `Begin` with `release_audio` and wait for the reply before opening the
-   sound output.
+1. Own its bus name, call `Begin` with `release_audio` and with `resume` from its setting, and wait
+   for the reply before opening the sound output. The default is to keep the film paused
+   (`"resume": false`), and it then holds if the owner crashes.
 2. Start anyway when a player reports `false` or `null`, and if the output cannot be opened, say
    that the sound is unavailable and why.
 3. When the session ends, close its own output first, then call `End` with `resume` from its
-   setting. The default is to keep the film paused.
-
-An owner whose name leaves the bus ends its interruptions as `End` without options does, so a
-receiver that crashes or restarts lets the film resume whatever its setting says.
+   setting, which may have changed meanwhile.
 
 **Older peers.**
 
 | Older | What happens |
 | --- | --- |
 | Stremio TV without `release_audio` | It is only paused, and `released` is `null`. The output becomes free only when its window loses the focus. |
-| Bridge without the options | `Begin` with options fails with `org.freedesktop.DBus.Error.UnknownMethod` (over the WebSocket `invalid_request`). Call the plain `Begin`; nothing confirms the output is free, and the plain `End` resumes the film. |
+| Bridge without the options | `Begin` with options fails with `org.freedesktop.DBus.Error.UnknownMethod` (over the WebSocket `invalid_request`). Call the plain `Begin`; nothing confirms the output is free. To keep the film paused, see below: the plain `End` resumes it. |
+| Bridge with the options, but without `resume` on `Begin` | `Begin` fails with `org.freedesktop.DBus.Error.InvalidArgs` (over the WebSocket `invalid_request`) and starts nothing. Call it again with `release_audio` alone. `End` takes `resume`, but if the owner crashes the film may resume: see below. |
 | A caller that uses no options | Nothing changes. |
+
+Introspection does not show whether `Begin` knows `resume`, so a caller tries the newest form first
+and falls back on the error. With either older bridge, a caller that wants the film to stay paused
+sends an explicit `pause` right after `Begin`, through `Control.Execute`
+(`{"id", "command": "pause", "app"}`), for every `app` the result names, or for every app that was
+playing before a plain `Begin`. That command takes the player back, so nothing resumes it, whether
+the owner ends the interruption or crashes. Two gaps remain, and there the film may resume: a crash
+between the two calls, and a player whose `app` is `null`.
 
 ## 6. Bridge WebSocket additions (protocol stays 1)
 
@@ -538,7 +559,7 @@ Commands (all validated by the bridge with the same rules as section 1, then for
 | `ambient_start`, `ambient_stop`, `ambient_next`, `ambient_configure` | Ambient |
 | `assist_activate`, `assist_toggle`, `assist_finish`, `assist_cancel`, `assist_set_wake_word`, `assist_set_muted` | Assist (`assist_toggle`, `assist_finish` and `mode` need Assist 0.5: else `unsupported`) |
 | `cast_send`, `cast_enqueue`, `cast_stop`, `cast_control` (since the next release of the bridge) | Couchloom Cast (section 14) |
-| `interrupt_begin` (`owner` is always `home_assistant`, `reason`; result `{"interruption_id"}`; optional `release_audio`, section 5), `interrupt_end` (`interruption_id`; `id` is the request id; optional `resume`, section 5) | the interruption manager |
+| `interrupt_begin` (`owner` is always `home_assistant`, `reason`; result `{"interruption_id"}`; optional `release_audio` and `resume`, section 5), `interrupt_end` (`interruption_id`; `id` is the request id; optional `resume`, section 5) | the interruption manager |
 
 A command for a component that is not on the bus fails with `unsupported`. The bridge checks
 `ambient_configure` against the keys and values of section 3 (the Ambient 0.5 keys included) and
@@ -1061,6 +1082,8 @@ Passive notices (an item added to the queue) are Glance `notification` overlays 
 refuses them (for example `locked`).
 
 Before a session that makes sound it takes the sound output as section 5 describes ("Who owns the
-sound output"), with owner `cast`, and ends that interruption when the session ends. This is
+sound output"), with owner `cast`, and ends that interruption when the session ends. It gives
+`resume` from the television's setting for what happens after a cast to `Begin` as well as to `End`:
+by default `false`, so a film stays paused also when the receiver crashes or restarts. This is
 separate from the `Guard` of a decision on the television. Not built yet: it follows the bridge's
 and Stremio TV's releases.

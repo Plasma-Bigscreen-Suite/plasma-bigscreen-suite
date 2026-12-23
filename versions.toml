@@ -18,34 +18,34 @@ schema = 1
 organization = "Plasma-Bigscreen-Suite"
 
 [repositories.bigscreen-bridge]
-version = "0.4.1"
-entry = { asset = "install.sh", sha256 = "bcd5e6349789ca7275f83a74f2b965b42625c3c6a485cd72ffff3fb573aa8045" }
+version = "0.13.0"
+entry = { asset = "install.sh", sha256 = "e03cca32131d08ecd757ff40fc8142599471b46f920a9c807dd10e879eca23ce" }
 args = ["--version", "{version}"]
 
 # Its checked installer (get.sh, listed in the release's SHA256SUMS) is carried from 0.6.0 on.
 [repositories.bigscreen-remote]
-version = "0.6.0"
+version = "0.11.0"
 entry = { asset = "get.sh", sha256 = "c67528d48a03a91b606238a6126ed0d8ff681b49306aad846defd952ab1bed4a" }
 env = { BIGSCREEN_REMOTE_VERSION = "v{version}" }
 
 [repositories.plasma-glance]
-version = "0.3.0"
+version = "0.6.3"
 entry = { asset = "get.sh", sha256 = "773c2e4e8ef2b215afdb903e11dcf22d463b744b6ec17ed33cb842488eedcc2b" }
 env = { PLASMA_GLANCE_VERSION = "v{version}" }
 
 [repositories.plasma-ambient]
-version = "0.2.0"
+version = "0.7.4"
 entry = { asset = "get.sh", sha256 = "5d961d1c7a2b5ed011385f7dad23be1fa3bb4d3c4b3b770247d41613e03c385e" }
 env = { PLASMA_AMBIENT_VERSION = "v{version}" }
 
 [repositories.plasma-assist]
-version = "0.3.0"
-entry = { asset = "get.sh", sha256 = "09409c7ce2a60253c4a7fc7b7d72b263e3d5a6c8e573f63434ff492d7135490b" }
+version = "0.9.5"
+entry = { asset = "get.sh", sha256 = "5accc52b239ea9c481202575bf3c8fa9df1d3c9f2960f7d8fec76c0be4774faf" }
 env = { PLASMA_ASSIST_VERSION = "v{version}" }
 
 # Installed in Home Assistant through HACS, never on the television.
 [repositories.ha-bigscreen-bridge]
-version = "0.7.0"
+version = "0.13.1"
 
 # The applications (`install --apps` or `--all`). The cross tests do not run them: the versions
 # workflow moves these pins with the others but tests nothing of them.
@@ -53,20 +53,20 @@ version = "0.7.0"
 # A Flatpak bundle per architecture. Its releases up to 0.8.1 have no SHA256SUMS, so the bundles'
 # checksums are pinned here (they are the ones GitHub records for the release's assets).
 [repositories.stremio-tv]
-version = "0.8.1"
-files = { "stremio-tv-x86_64.flatpak" = "9493e998301b1ea2e593f30531592e6000410fb27bcea706e82b4f3528b48549", "stremio-tv-aarch64.flatpak" = "f71dd4aedb521551c668994d9e5e25e78f74947a26113e28f86540397b774420" }
+version = "0.13.0"
+files = { "stremio-tv-x86_64.flatpak" = "8da4d7eb7c8943edd80a081ed2d1ac0e85bb1e36bfda8d6c34c0fe0f707f293e", "stremio-tv-aarch64.flatpak" = "21796f071e18ac36bbff6b085a403daff7ba4420eb15798fabe78049adc8a1e2" }
 
 # Its signed Flatpak repository: the .flatpakref must carry the signing key with this SHA-256
 # (of the key's bytes), which Flatpak then uses to check everything it installs from there.
 [repositories.couchside]
-version = "0.10.0"
+version = "0.17.2"
 source = "https://plasma-bigscreen-suite.github.io/couchside/couchside.flatpakref"
 signing_key = "6123a7baedae24609c8d6a2ac4b7751c4636e35a5e342e96f4be4d71500ef345"
 
 # The Bigscreen Bridge overlay for Flathub's VacuumTube: its installer and the updater it puts in
 # place, both listed in the release's SHA256SUMS.
 [repositories.VacuumTube]
-version = "100.0.0"
+version = "100.0.2"
 entry = { asset = "install.sh", sha256 = "63318ba51a0bf83f4e0996f4227560f5a9b6f0e5005aff429ef3de1e0259ae7c" }
 files = { "vacuumtube-bridge-update" = "57500c5b3705ef76852749b3d2c46b7a78351c9a614f6c8ee038de349520c478" }
 

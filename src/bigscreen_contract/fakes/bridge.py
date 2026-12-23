@@ -21,6 +21,9 @@ OWNERS = {
     "cast": "org.bigscreen.Cast",  # Couchloom Cast, section 14
 }
 UNKNOWN_OWNER = f"{BRIDGE}.Error.UnknownOwner"
+INVALID_ARGS = "org.freedesktop.DBus.Error.InvalidArgs"
+UNKNOWN_METHOD = "org.freedesktop.DBus.Error.UnknownMethod"
+OPTIONS_LIMIT = 16384  # bytes
 
 
 @dataclass
@@ -29,6 +32,7 @@ class Call:
     member: str
     arguments: tuple[Any, ...]
     observed: Any = None
+    options: dict[str, bool] | None = None  # None: the form without options was called
 
 
 @dataclass
@@ -38,9 +42,33 @@ class Interruption:
     reason: str
     kind: str  # "begin" or "guard"
     players: list[str] = field(default_factory=list)
+    resume: bool | None = None  # what `Begin` said, for an ending that does not say
+    released: dict[str, bool | None] | None = None  # only when it asked for the sound
+
+    def listed(self) -> dict[str, Any]:
+        row = {"id": self.id, "owner": self.owner, "reason": self.reason, "players": self.players}
+        if self.resume is not None:
+            row["resume"] = self.resume
+        if self.released is not None:
+            row |= {"release_audio": True, "released": self.released}
+        return row
 
 
 Hook = Callable[[Call], Awaitable[Any]]
+
+
+def _options(text: str, known: set[str]) -> dict[str, bool]:
+    try:
+        options = json.loads(text) if len(text.encode()) <= OPTIONS_LIMIT else None
+    except ValueError:
+        options = None
+    if (
+        not isinstance(options, dict)
+        or options.keys() - known
+        or not all(isinstance(value, bool) for value in options.values())
+    ):
+        raise DBusError(INVALID_ARGS, f"the options are a JSON object of booleans: {sorted(known)}")
+    return options
 
 
 class _Interruptions(ServiceInterface):
@@ -48,26 +76,31 @@ class _Interruptions(ServiceInterface):
         super().__init__(f"{BRIDGE}.Interruptions")
         self.bridge = bridge
 
-    @method()
-    async def Begin(self, owner: "s", reason: "s") -> "s":
+    # `Begin` and `End` exist with and without options; the signature of the call chooses.
+    @method(name="Begin")
+    async def BeginOptions(self, owner: "s", reason: "s", options: "s") -> "s":
+        return json.dumps(await self.bridge._begin(owner, reason, options))
+
+    @method(name="Begin")
+    async def Begin_(self, owner: "s", reason: "s") -> "s":
         return await self.bridge._open("Begin", owner, reason)
 
     @method()
     async def Guard(self, owner: "s", reason: "s") -> "s":
         return await self.bridge._open("Guard", owner, reason)
 
-    @method()
-    async def End(self, interruption: "s"):
+    @method(name="End")
+    async def EndOptions(self, interruption: "s", options: "s"):
+        self.bridge._need_options()
+        await self.bridge._end(interruption, _options(options, {"resume"}))
+
+    @method(name="End")
+    async def End_(self, interruption: "s"):
         await self.bridge._end(interruption)
 
     @method()
     def List(self) -> "s":
-        return json.dumps(
-            [
-                {"id": i.id, "owner": i.owner, "reason": i.reason, "players": i.players}
-                for i in self.bridge.interruptions.values()
-            ]
-        )
+        return json.dumps([i.listed() for i in self.bridge.interruptions.values()])
 
 
 class _Requests(ServiceInterface):
@@ -106,12 +139,20 @@ class FakeBridge:
     `on_begin` and `on_end` run inside the call, before it answers, so a check can read the
     component's `State` at that moment; what they return is stored as the call's `observed`.
     `connected` is whether a Home Assistant client is connected (it decides `Requests.Glance`).
+
+    It has no players. `sound` is what `Begin` answers as `players` when asked for the sound, and
+    `ended` lists each interruption that ended with the `resume` that applied: what `End` said, else
+    what `Begin` said, else None. `begin_options` are the options `Begin` knows: without `resume` it
+    acts as an older bridge, and None is a bridge without the forms with options.
     """
 
     def __init__(self, bus: MessageBus) -> None:
         self.bus = bus
         self.calls: list[Call] = []
         self.interruptions: dict[str, Interruption] = {}
+        self.ended: list[tuple[str, bool | None]] = []
+        self.sound: list[dict[str, Any]] = []
+        self.begin_options: set[str] | None = {"release_audio", "resume"}
         self.requests: list[dict[str, Any]] = []
         self.on_begin: Hook | None = None
         self.on_end: Hook | None = None
@@ -167,8 +208,25 @@ class FakeBridge:
         )
         return reply.message_type != MessageType.ERROR and bool(reply.body[0])
 
-    async def _open(self, member: str, owner: str, reason: str) -> str:
+    def _need_options(self) -> set[str]:
+        if self.begin_options is None:
+            raise DBusError(UNKNOWN_METHOD, "this bridge has no options")
+        return self.begin_options
+
+    async def _begin(self, owner: str, reason: str, text: str) -> dict[str, Any]:
+        options = _options(text, self._need_options())
+        interruption = self.interruptions[await self._open("Begin", owner, reason, options)]
+        interruption.resume = options.get("resume")
+        if not options.get("release_audio"):
+            return {"interruption_id": interruption.id}
+        interruption.released = {row["player"]: row["released"] for row in self.sound}
+        return {"interruption_id": interruption.id, "players": self.sound}
+
+    async def _open(
+        self, member: str, owner: str, reason: str, options: dict[str, bool] | None = None
+    ) -> str:
         entry = self.record(member, owner, reason)
+        entry.options = options
         name = OWNERS.get(owner)
         if name is None or not await self._has_owner(name):
             raise DBusError(UNKNOWN_OWNER, f"{owner} is not on the bus")
@@ -178,11 +236,17 @@ class FakeBridge:
         self.interruptions[interruption.id] = interruption
         return interruption.id
 
-    async def _end(self, interruption: str) -> None:
+    async def _end(self, interruption: str, options: dict[str, bool] | None = None) -> None:
         entry = self.record("End", interruption)
+        entry.options = options
         if self.on_end is not None:
             entry.observed = await self.on_end(entry)
-        self.interruptions.pop(interruption, None)
+        self._remove(interruption, (options or {}).get("resume"))
+
+    def _remove(self, interruption: str, resume: bool | None = None) -> None:
+        held = self.interruptions.pop(interruption, None)
+        if held is not None:
+            self.ended.append((held.id, held.resume if resume is None else resume))
 
     def _owner_changes(self, message: Message) -> None:
         if message.message_type != MessageType.SIGNAL or message.member != "NameOwnerChanged":
@@ -192,7 +256,7 @@ class FakeBridge:
             if name == well_known and not new_owner:
                 for interruption in [i for i in self.interruptions.values() if i.owner == key]:
                     self.record("End", interruption.id).observed = "owner left the bus"
-                    del self.interruptions[interruption.id]
+                    self._remove(interruption.id)
 
     def _glance_request(self, text: str) -> str:
         try:

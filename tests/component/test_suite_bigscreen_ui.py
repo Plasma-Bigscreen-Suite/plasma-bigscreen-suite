@@ -15,8 +15,7 @@ from tests.fixtures.bigscreen_ui import PIN, module
 from tests.fixtures.bigscreen_ui import system as fake_system
 
 CLONE = (
-    "git clone https://invent.kde.org/libraries/bigscreen-ui.git bigscreen-ui "
-    f"&& git -C bigscreen-ui checkout {PIN}"
+    f"git clone https://github.com/KDE/bigscreen-ui.git bigscreen-ui && git -C bigscreen-ui checkout {PIN}"
 )
 SYSTEM_INSTALL = "cmake --build bigscreen-ui/build -j4 && sudo cmake --install bigscreen-ui/build"
 PRIVATE_INSTALL = "cmake --build bigscreen-ui/build -j4 && cmake --install bigscreen-ui/build"

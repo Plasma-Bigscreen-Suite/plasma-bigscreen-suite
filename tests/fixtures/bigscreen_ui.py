@@ -10,7 +10,7 @@ PIN = "ef7d939b8de6485ae2a64a7bce21182cd7991df6"
 FRAMEWORKS = ("libKF6ColorScheme.so.6", "libKF6ConfigCore.so.6", "libKF6CoreAddons.so.6", "libKF6I18n.so.6")
 LIBRARY = f"""
 [libraries.bigscreen-ui]
-url = "https://invent.kde.org/libraries/bigscreen-ui.git"
+url = "https://github.com/KDE/bigscreen-ui.git"
 commit = "{PIN}"
 version = "0.1.0"
 minimum = {{ qt = "6.11.0", kf = "6.14.0" }}

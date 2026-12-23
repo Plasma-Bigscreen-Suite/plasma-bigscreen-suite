@@ -192,6 +192,7 @@ commands below.
 
 **Which revision.** One for the whole suite, recorded in [versions.toml](../versions.toml) as
 `[libraries.bigscreen-ui]`: commit `ef7d939b8de6485ae2a64a7bce21182cd7991df6` (version 0.1.0).
+It is fetched from KDE's GitHub mirror of the invent.kde.org repository.
 It needs Qt 6.11.0 and KDE Frameworks 6.14.0 or newer; the tested set is below. Never upstream's
 latest commit: a newer one is adopted by a pull request here that moves the pin and re-runs the
 screens' tests. `versions.toml` is the pin; nothing that runs on a television names a commit. A
@@ -212,7 +213,7 @@ Glance, Ambient, Assist and the applications (Flimmer's Flatpak carries its own 
    ```sh
    sudo apt install cmake g++ git gettext kf6-extra-cmake-modules qt6-base-dev qt6-declarative-dev \
        kf6-kirigami-dev kf6-ki18n-dev kf6-kcolorscheme-dev kf6-kcoreaddons-dev
-   git clone https://invent.kde.org/libraries/bigscreen-ui.git bigscreen-ui
+   git clone https://github.com/KDE/bigscreen-ui.git bigscreen-ui
    git -C bigscreen-ui checkout ef7d939b8de6485ae2a64a7bce21182cd7991df6
    cmake -S bigscreen-ui -B bigscreen-ui/build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF \
        -DCMAKE_INSTALL_PREFIX=/usr -DKDE_INSTALL_USE_QT_SYS_PATHS=ON

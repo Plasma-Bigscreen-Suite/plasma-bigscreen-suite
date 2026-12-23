@@ -113,7 +113,7 @@ def test_every_problem_is_named(text, problem):
 PIN = "ef7d939b8de6485ae2a64a7bce21182cd7991df6"
 LIBRARY = f"""
 [libraries.bigscreen-ui]
-url = "https://invent.kde.org/libraries/bigscreen-ui.git"
+url = "https://github.com/KDE/bigscreen-ui.git"
 commit = "{PIN}"
 version = "0.1.0"
 minimum = {{ qt = "6.11.0", kf = "6.14.0" }}
@@ -125,7 +125,7 @@ def test_the_suites_one_pin_of_kde_bigscreen_ui():
     for found in (versions.load((ROOT / "versions.toml").read_text()), versions.packaged()):
         pin = found.libraries["bigscreen-ui"]
         assert (pin.url, pin.commit, pin.version) == (
-            "https://invent.kde.org/libraries/bigscreen-ui.git",
+            "https://github.com/KDE/bigscreen-ui.git",
             PIN,
             "0.1.0",
         )
@@ -171,7 +171,7 @@ def test_moving_a_repository_keeps_the_library_pin():
         (("[libraries.bigscreen-ui]", "[libraries.'a b']"), "'a b' is not a library name"),
         (('version = "0.1.0"', 'version = "0.1.0"\nextra = 1'), "bigscreen-ui: unknown key 'extra'"),
         (('version = "0.1.0"', ""), "libraries.bigscreen-ui: version is missing"),
-        (("https://invent", "http://invent"), "url must be an https:// address"),
+        (("https://github.com/KDE", "http://github.com/KDE"), "url must be an https:// address"),
         ((PIN, PIN[:7]), "commit must be 40 lower-case hex digits"),
         (('version = "0.1.0"', 'version = "0.1"'), "libraries.bigscreen-ui: version must look like 1.2.3"),
         ((', kf = "6.14.0"', ""), "minimum needs exactly kf, qt"),

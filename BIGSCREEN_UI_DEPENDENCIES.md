@@ -8,18 +8,18 @@ One revision for the whole suite:
 
 | | |
 |---|---|
-| Repository | `https://invent.kde.org/libraries/bigscreen-ui.git` |
+| Repository | `https://github.com/KDE/bigscreen-ui.git`, KDE's GitHub mirror of the invent.kde.org repository |
 | Commit | `ef7d939b8de6485ae2a64a7bce21182cd7991df6` |
 | Version it reports | 0.1.0 (`kde-qmlmodule.version` in the installed module) |
 | Minimum Qt | 6.11.0 |
 | Minimum KDE Frameworks | 6.14.0 (Kirigami, KColorScheme, KConfig, KCoreAddons; KI18n for translations) |
 
-The central record is `versions.toml`. Step 0 (plasma-bigscreen-suite #29, merged by the owner on 11 December 2026 (UTC) and released in v0.6.0) put it there as a new top-level table. The parser of earlier releases ignores that table (their `versions.load()` reads `schema`, `organization` and `repositories` only), so televisions with an older suite release keep reading the file. #29 checked that by running the previous `main`'s `versions.load()` on the new file. The table as #29 writes it, which differs from the flat `qt` and `kf` keys this document first proposed (found in suite #29):
+The central record is `versions.toml`. Step 0 (plasma-bigscreen-suite #29, merged by the owner on 11 December 2026 (UTC) and released in v0.6.0) put it there as a new top-level table. The parser of earlier releases ignores that table (their `versions.load()` reads `schema`, `organization` and `repositories` only), so televisions with an older suite release keep reading the file. #29 checked that by running the previous `main`'s `versions.load()` on the new file. The table as #29 writes it, which differs from the flat `qt` and `kf` keys this document first proposed (found in suite #29); its `url` was invent.kde.org until that host began refusing GitHub's CI runners:
 
 ```toml
 # Libraries some screens need at run time. Not repositories the suite installs a release of.
 [libraries.bigscreen-ui]
-url = "https://invent.kde.org/libraries/bigscreen-ui.git"
+url = "https://github.com/KDE/bigscreen-ui.git"
 commit = "ef7d939b8de6485ae2a64a7bce21182cd7991df6"
 version = "0.1.0"
 minimum = { qt = "6.11.0", kf = "6.14.0" }
@@ -101,7 +101,7 @@ When both exist, the private prefix wins (Qt searches `QML_IMPORT_PATH` first). 
 ```sh
 sudo apt install cmake g++ git gettext kf6-extra-cmake-modules qt6-base-dev qt6-declarative-dev \
     kf6-kirigami-dev kf6-ki18n-dev kf6-kcolorscheme-dev kf6-kcoreaddons-dev
-git clone https://invent.kde.org/libraries/bigscreen-ui.git
+git clone https://github.com/KDE/bigscreen-ui.git
 git -C bigscreen-ui checkout ef7d939b8de6485ae2a64a7bce21182cd7991df6
 cmake -S bigscreen-ui -B bigscreen-ui/build -DCMAKE_BUILD_TYPE=RelWithDebInfo \
     -DCMAKE_INSTALL_PREFIX=/usr -DKDE_INSTALL_USE_QT_SYS_PATHS=ON -DBUILD_TESTING=OFF

@@ -18,13 +18,13 @@ schema = 1
 organization = "Plasma-Bigscreen-Suite"
 
 [repositories.bigscreen-bridge]
-version = "0.13.0"
+version = "0.15.1"
 entry = { asset = "install.sh", sha256 = "e03cca32131d08ecd757ff40fc8142599471b46f920a9c807dd10e879eca23ce" }
 args = ["--version", "{version}"]
 
 # Its checked installer (get.sh, listed in the release's SHA256SUMS) is carried from 0.6.0 on.
 [repositories.bigscreen-remote]
-version = "0.11.0"
+version = "0.11.2"
 entry = { asset = "get.sh", sha256 = "c67528d48a03a91b606238a6126ed0d8ff681b49306aad846defd952ab1bed4a" }
 env = { BIGSCREEN_REMOTE_VERSION = "v{version}" }
 
@@ -34,18 +34,18 @@ entry = { asset = "get.sh", sha256 = "773c2e4e8ef2b215afdb903e11dcf22d463b744b6e
 env = { PLASMA_GLANCE_VERSION = "v{version}" }
 
 [repositories.plasma-ambient]
-version = "0.7.4"
+version = "0.7.5"
 entry = { asset = "get.sh", sha256 = "5d961d1c7a2b5ed011385f7dad23be1fa3bb4d3c4b3b770247d41613e03c385e" }
 env = { PLASMA_AMBIENT_VERSION = "v{version}" }
 
 [repositories.plasma-assist]
-version = "0.9.5"
+version = "0.9.7"
 entry = { asset = "get.sh", sha256 = "5accc52b239ea9c481202575bf3c8fa9df1d3c9f2960f7d8fec76c0be4774faf" }
 env = { PLASMA_ASSIST_VERSION = "v{version}" }
 
 # Installed in Home Assistant through HACS, never on the television.
 [repositories.ha-bigscreen-bridge]
-version = "0.13.1"
+version = "0.13.2"
 
 # The applications (`install --apps` or `--all`). The cross tests do not run them: the versions
 # workflow moves these pins with the others but tests nothing of them.
@@ -53,13 +53,13 @@ version = "0.13.1"
 # A Flatpak bundle per architecture. Its releases up to 0.8.1 have no SHA256SUMS, so the bundles'
 # checksums are pinned here (they are the ones GitHub records for the release's assets).
 [repositories.stremio-tv]
-version = "0.13.0"
-files = { "stremio-tv-x86_64.flatpak" = "8da4d7eb7c8943edd80a081ed2d1ac0e85bb1e36bfda8d6c34c0fe0f707f293e", "stremio-tv-aarch64.flatpak" = "21796f071e18ac36bbff6b085a403daff7ba4420eb15798fabe78049adc8a1e2" }
+version = "0.15.1"
+files = { "stremio-tv-x86_64.flatpak" = "d59e7a09c56e887a60f4f05d56b15cd016bb226d934735cb6f8412cf19587874", "stremio-tv-aarch64.flatpak" = "3c764511ffaeb6427dc38fddefbf8477c47c07a9638c64f5a4453a59ba522f7f" }
 
 # Its signed Flatpak repository: the .flatpakref must carry the signing key with this SHA-256
 # (of the key's bytes), which Flatpak then uses to check everything it installs from there.
 [repositories.couchside]
-version = "0.17.2"
+version = "0.18.1"
 source = "https://plasma-bigscreen-suite.github.io/couchside/couchside.flatpakref"
 signing_key = "6123a7baedae24609c8d6a2ac4b7751c4636e35a5e342e96f4be4d71500ef345"
 

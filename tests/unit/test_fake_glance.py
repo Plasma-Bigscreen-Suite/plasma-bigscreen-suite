@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from bigscreen_contract import spec
@@ -407,3 +409,99 @@ async def test_reset(glance, ask):
     assert glance.state == "idle" and glance.get_state()["queued"] == 0
     glance.reset()
     glance.set_locked(True)
+
+
+# --- cards (section 2) --------------------------------------------------------------------------
+
+REF, OTHER = "a" * 22, "b" * 22
+
+
+def card(**extra):
+    return {**spec.CARD_EXAMPLES["list"], **extra}
+
+
+def choices(**extra):
+    items = [{"label": "One", "ref": REF}, {"label": "Two"}]
+    return card(items=items, actions=[{"label": "More", "ref": OTHER}], expires=60, **extra)
+
+
+async def test_a_card_and_what_get_state_says(glance, ask):
+    state = glance.get_state()
+    assert state["card_schema"] == 1 and state["card_layouts"] == list(spec.CARD_LAYOUTS)
+    assert {"cards", "card_select"} <= set(state["features"])
+    await ask("show", content=card(title="Answer"))
+    active = glance.get_state()["active"]
+    assert active["content_type"] == "card" and active["title"] == "Answer"
+    assert await ask("open", experience="card") == "not_found"
+
+
+async def test_card_refusals(glance, ask):
+    assert await ask("show", content=card(schema=2, later=1)) == "unsupported"
+    assert await ask("show", content=card(later=1)) == "invalid_request"
+    untrusted = {"label": "x", "image": "https://evil.example/x"}
+    assert "overlay_id" in await ask("show", content=card(layout="poster_grid", items=[untrusted]))
+    glance.set_locked(True)
+    assert await ask("show", content=card()) == "locked"
+
+
+@pytest.mark.parametrize(
+    "duration, expires, left", [(0, 60, 60), (10, 60, 10), (100, 60, 60), (0, None, None)]
+)
+async def test_a_card_goes_at_the_earlier_end(glance, ask, clock, duration, expires, left):
+    extra = {} if expires is None else {"expires": expires}
+    await ask("show", content=card(**extra), duration=duration)
+    ends = glance.get_state()["active"]["expires_at"]
+    assert ends == (None if left is None else clock.now + left)
+
+
+async def test_a_delivered_selection_dismisses_the_card(glance, ask, port):
+    shown = await ask("show", content=choices(), presentation="interactive")
+    port.calls.clear()
+    assert await glance.select(OTHER) is True
+    arguments = {"overlay_id": shown["overlay_id"], "ref": OTHER}
+    assert port.calls == [("request", "select", arguments), ("end", "i1", "idle")]
+
+
+async def test_an_undelivered_selection_keeps_the_card(glance, ask, port):
+    await ask("show", content=choices(), presentation="interactive")
+    for port.reply in (None, {"ok": False, "error": {"code": "unavailable", "message": "x"}}):
+        assert await glance.select(REF) is False
+    assert glance.state == "interactive"
+    glance.requests = None
+    assert await glance.select(REF) is False
+
+
+async def test_only_a_ref_on_a_focused_card_can_be_selected(glance, ask):
+    for show in (None, {"content": card()}, {"content": choices()}):
+        if show is not None:
+            await ask("show", key="c", **show)
+        with pytest.raises(ValueError, match="no card with this ref"):
+            await glance.select(REF)
+    await ask("expand")
+    assert await glance.select(REF) is True
+
+
+async def test_a_double_press_sends_one_request(glance, ask, port):
+    await ask("show", content=choices(), presentation="interactive")
+    asked, answer = asyncio.Event(), asyncio.Event()
+
+    async def slow(request):
+        asked.set()
+        await answer.wait()
+        return port.reply
+
+    port.glance = slow
+    first = asyncio.create_task(glance.select(REF))
+    await asked.wait()
+    assert await glance.select(REF) is False
+    await ask("dismiss")  # it left the screen meanwhile
+    await ask("show", **note("next"))
+    answer.set()
+    assert await first is True and glance.get_state()["active"]["title"] == "next"
+
+
+async def test_only_glance_has_something_to_select():
+    from bigscreen_contract.fakes.ambient import AmbientModel
+
+    with pytest.raises(ValueError, match="no card"):
+        await AmbientModel().select(REF)

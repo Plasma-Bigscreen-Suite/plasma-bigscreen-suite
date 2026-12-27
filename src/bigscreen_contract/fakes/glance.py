@@ -11,7 +11,7 @@ from .. import spec
 from .model import ComponentModel, Refusal
 
 # Content refused while the session is locked (section 9).
-PRIVATE_TYPES = frozenset({"camera", "image", "video", "notification"})
+PRIVATE_TYPES = frozenset({"camera", "image", "video", "notification", "card"})
 CARDS = frozenset({"timer", "weather"})  # never passive
 PRIVATE_EXPERIENCES = CARDS | {"camera", "cameras", "image", "video", "dashboard", "tv-controls"}
 EXPERIENCE_TYPES = {
@@ -51,11 +51,12 @@ class Overlay:
     expires_at: float = 0.0
     called: str | None = None  # "take" or "guard" while focused, also when no bridge answered
     interruption: str | None = field(default=None, repr=False)
+    refs: tuple[str, ...] = ()  # what a person can select on a card
 
 
 class GlanceModel(ComponentModel):
     MAX_QUEUED = 8
-    FEATURES = (spec.SOUND_TAKEOVER,)
+    FEATURES = (spec.SOUND_TAKEOVER, spec.CARDS, spec.CARD_SELECT)
     INTERRUPTS = frozenset({"dismiss"})
     # The media interruption policy `never` (section 5): fullscreen is a Guard whatever was asked.
     NEVER_INTERRUPT = frozenset({"tv-controls"})
@@ -77,6 +78,7 @@ class GlanceModel(ComponentModel):
         self.queue: list[Overlay] = []
         self._ids = itertools.count(1)
         self._request_ids = itertools.count(1)
+        self._selecting = False
         super().__init__(spec.GLANCE, **kw)
 
     # --- state ---------------------------------------------------------------------------------
@@ -118,6 +120,8 @@ class GlanceModel(ComponentModel):
             "experience": active.experience if active and active.presentation == "fullscreen" else None,
             "experiences": self.experiences(),
             "interruption": bool(active and active.interruption),
+            "card_schema": spec.CARD_SCHEMA,
+            "card_layouts": list(spec.CARD_LAYOUTS),
         }
 
     # --- commands ------------------------------------------------------------------------------
@@ -181,28 +185,38 @@ class GlanceModel(ComponentModel):
             raise Refusal("invalid_request", problem)
         if experience in CARDS and presentation == "passive":
             raise Refusal("invalid_request", f"{experience} is interactive or fullscreen")
-        if experience == "timer" and params["duration"] % 1:
-            raise Refusal("invalid_request", "params.duration must be whole seconds")
 
     def _needs_resolving(self, experience: str | None, content: dict[str, Any]) -> bool:
         if experience == "cameras":
             return any("sources" not in camera for camera in content["cameras"])
         return (experience == "camera" or content.get("type") == "camera") and "sources" not in content
 
+    async def _request(self, command: str, arguments: dict[str, Any]) -> bool:
+        """Ask Home Assistant through the bridge (section 6); whether that was delivered."""
+        if self.requests is None:
+            return False
+        request_id = f"r-{next(self._request_ids)}"
+        reply = await self.requests.glance(
+            {"request_id": request_id, "command": command, "arguments": arguments}
+        )
+        return bool(reply and reply.get("ok"))
+
     async def _forward(self, command: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        reply = None
-        if self.requests is not None:
-            request_id = f"r-{next(self._request_ids)}"
-            reply = await self.requests.glance(
-                {"request_id": request_id, "command": command, "arguments": arguments}
-            )
-        if not reply or not reply.get("ok"):
+        if not await self._request(command, arguments):
             raise Refusal("unavailable", "no Home Assistant client is connected to the bridge")
         return {"overlay_id": None, "forwarded": True}
 
     async def _show(self, arguments: dict[str, Any]) -> dict[str, Any]:
         content = arguments["content"]
         kind = content["type"]
+        duration = arguments.get("duration", 30)
+        refs: tuple[str, ...] = ()
+        if kind == "card":
+            if not spec.known_card_schema(content):
+                raise Refusal("unsupported", f"content.schema must be {spec.CARD_SCHEMA}")
+            refs = spec.card_refs(content)
+            if "expires" in content:  # duration 0 is "until dismissed"
+                duration = min(duration or content["expires"], content["expires"])
         experience = content.get("experience") if kind == "experience" else None
         if experience is not None:
             presentation = arguments.get("presentation", "passive")
@@ -221,9 +235,10 @@ class GlanceModel(ComponentModel):
             title=content.get("title"),
             priority=arguments.get("priority", 50),
             expandable=arguments.get("expandable", True),
-            duration=arguments.get("duration", 30),
+            duration=duration,
             pause_media=arguments.get("pause_media", self.default_pause_media),
             experience=experience,
+            refs=refs,
         )
         return await self._arrive(overlay)
 
@@ -259,6 +274,7 @@ class GlanceModel(ComponentModel):
                     existing.content_type = overlay.content_type
                     existing.priority = overlay.priority
                     existing.expandable = overlay.expandable
+                    existing.refs = overlay.refs
                     return {"overlay_id": existing.overlay_id}
         active = self.active
         preempts = active is not None and not active.direct and overlay.priority > active.priority
@@ -406,6 +422,22 @@ class GlanceModel(ComponentModel):
         self.active = None
         self._next()
         await self.settle()
+
+    async def select(self, ref: str) -> bool:
+        overlay = self.active
+        if overlay is None or overlay.presentation == "passive" or ref not in overlay.refs:
+            raise ValueError("no card with this ref has the focus")
+        if self._selecting:  # a press while the first is on its way
+            return False
+        self._selecting = True
+        try:
+            delivered = await self._request("select", {"overlay_id": overlay.overlay_id, "ref": ref})
+        finally:
+            self._selecting = False
+        if delivered and self.active is overlay:
+            await self._dismiss(overlay)
+        self.changed()
+        return delivered
 
     # --- lock and test hooks -------------------------------------------------------------------
 

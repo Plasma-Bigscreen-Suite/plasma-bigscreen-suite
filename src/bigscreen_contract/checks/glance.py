@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Iterator
 from typing import Any
 
 from dbus_next.errors import DBusError
 
 from .. import spec
 from ..client import Target
-from ..registry import EXPIRY_WINDOW, QUIET_WINDOW, SIGNAL_WINDOW, check, expect
+from ..registry import EXPIRY_WINDOW, QUIET_WINDOW, SIGNAL_WINDOW, Skipped, check, expect
 from .common import expect_code, expect_ok, with_trusted
 from .takeover import (
     ends_of,
@@ -389,6 +390,129 @@ async def explicit_opt_out_guards(target: Target) -> None:
     for name, params in await _cards(target):
         opened = {"experience": name, "params": params, "pause_media": False}
         await _fullscreen(target, False, f"a fullscreen {name} with pause_media: false", "open", **opened)
+
+
+async def _need_cards(target: Target) -> dict[str, Any]:
+    state = await target.state()
+    if spec.CARDS not in (state.get("features") or []):
+        raise Skipped(f"get_state.features does not list {spec.CARDS}: an older release")
+    return state
+
+
+def _card(layout: str, **extra: Any) -> dict[str, Any]:
+    return {**spec.CARD_EXAMPLES[layout], **extra}
+
+
+def _brief(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False)[:80]
+
+
+def _card_probes() -> Iterator[tuple[str, dict[str, Any]]]:
+    """Cards with one broken rule each. `layout` and `schema` have their own answers, and what a URL
+    that cannot be used does to a card is left open."""
+    for layout in spec.CARD_LAYOUTS:
+        yield f"a {layout} card with the key zz_unknown", _card(layout, zz_unknown=1)
+        for arg in spec.card_fields(layout):
+            if arg.name in ("type", "layout", "schema") or (arg in spec.CARD_COMMON and layout != "text"):
+                continue
+            for bad in spec.invalid_values(arg):
+                if arg.name == "items" and '"image"' in json.dumps(bad):
+                    continue
+                yield f"a {layout} card with {arg.name}={_brief(bad)}", _card(layout, **{arg.name: bad})
+            if arg.required:
+                without = {k: v for k, v in _card(layout).items() if k != arg.name}
+                yield f"a {layout} card without {arg.name}", without
+    yield "a ready card without items", _card("text", items=[])
+    yield "an empty card without a summary", _card("text", state="empty", items=[])
+    yield "an offline card with items", _card("text", state="offline", summary="Offline")
+    short = {"label": "Target", "values": ["1", "2"]}
+    yield "a row with fewer values than columns", _card("comparison", columns=["a", "b", "c"], items=[short])
+
+
+async def _show_card(target: Target, what: str, content: dict[str, Any], **extra: Any) -> dict[str, Any]:
+    """Show a card that must be accepted, and end it; what `active` said."""
+    reply = await target.call("show", content=content, **{"duration": 0, **extra})
+    expect_ok(reply, f"show of {what}")
+    described = await active(target)
+    expect_ok(await target.call("dismiss", all=True), "dismiss all")
+    return described
+
+
+@check("glance.card_strict", "2", components=["glance"])
+async def card_strict(target: Target) -> None:
+    """A card with an unknown key or a value out of bounds is invalid_request, another schema unsupported."""
+    await _need_cards(target)
+    for what, content in _card_probes():
+        expect_code(await target.call("show", content=content), "invalid_request", f"show of {what}")
+    expect_code(await target.call("show", content=_card("text", schema=2)), "unsupported", "schema 2")
+    for arg in spec.CARD_COMMON:
+        for value in spec.boundary_values(arg):
+            what = f"a card with {arg.name} at its bound ({_brief(value)})"
+            await _show_card(target, what, _card("text", **{arg.name: value}))
+    for state in ("empty", "offline", "error"):
+        content = _card("text", state=state, items=[], summary="Nothing here")
+        await _show_card(target, f"a card in the state {state}", content)
+
+
+@check("glance.card_size", "2", components=["glance"])
+async def card_size(target: Target) -> None:
+    """A card of 12000 bytes of compact UTF-8 JSON is shown; one byte more is invalid_request."""
+    await _need_cards(target)
+    limit = spec.MAX_CARD_BYTES
+    await _show_card(target, f"a card of {limit} bytes", spec.card_of_size(limit))
+    reply = await target.call("show", content=spec.card_of_size(limit + 1))
+    expect_code(reply, "invalid_request", f"show of a card of {limit + 1} bytes")
+
+
+@check("glance.card_layouts", "2", components=["glance"])
+async def card_layouts(target: Target) -> None:
+    """get_state names schema 1, the seven layouts and card_select, and shows a card of each layout."""
+    state = await _need_cards(target)
+    expect(state.get("card_schema") == spec.CARD_SCHEMA, f"card_schema must be {spec.CARD_SCHEMA}")
+    expect(spec.CARD_SELECT in state["features"], f"features must list {spec.CARD_SELECT} beside cards")
+    layouts = state.get("card_layouts")
+    expect(
+        isinstance(layouts, list) and sorted(map(str, layouts)) == sorted(spec.CARD_LAYOUTS),
+        f"card_layouts must be the seven layouts, got {layouts!r}",
+    )
+    for layout in spec.CARD_LAYOUTS:
+        described = await _show_card(target, f"a {layout} card", _card(layout))
+        expect(described["content_type"] == "card", "active.content_type must be card")
+
+
+@check("glance.card_locked", "2", components=["glance"], needs=["lock"])
+async def card_locked(target: Target) -> None:
+    """Locked: a card is refused, whatever its layout."""
+    await _need_cards(target)
+    await show(target, "before the lock")
+    await target.lock(True)
+    await target.wait_state("idle", timeout=SIGNAL_WINDOW)
+    for layout in spec.CARD_LAYOUTS:
+        reply = await target.call("show", content=_card(layout))
+        expect_code(reply, "locked", f"a {layout} card")
+
+
+@check("glance.card_expiry", "2", components=["glance"])
+async def card_expiry(target: Target) -> None:
+    """A card with a ref needs expires, and goes after the shorter of duration and expires."""
+    await _need_cards(target)
+    ref = spec.CARD_REF.example
+    with_ref = {
+        "an item": _card("list", items=[{"label": "One", "ref": ref}]),
+        "an action": _card("text", actions=[{"label": "Play", "ref": ref}]),
+    }
+    for where, content in with_ref.items():
+        reply = await target.call("show", content=content)
+        expect_code(reply, "invalid_request", f"show of a card with a ref in {where} without expires")
+        for length, expires, left in ((0, 60, 60), (300, 60, 60), (60, 300, 60)):
+            what = f"a card with duration {length} and expires {expires}"
+            shown_at = time.time()
+            described = await _show_card(target, what, {**content, "expires": expires}, duration=length)
+            ends = described["expires_at"]
+            expect(
+                isinstance(ends, int | float) and abs(ends - (shown_at + left)) < 2,
+                f"expires_at of {what} must be about now + {left}, got {ends!r}",
+            )
 
 
 @check("g5.no-bridge", "5", components=["glance"], needs=["bridge"])

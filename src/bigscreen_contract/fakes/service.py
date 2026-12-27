@@ -114,6 +114,13 @@ class TestingInterface(ServiceInterface):
         self._guard(self.model.fail_next, command, code)
 
     @method()
+    async def Select(self, ref: "s") -> "b":
+        try:
+            return await self.model.select(ref)
+        except ValueError as error:
+            raise DBusError(f"{TESTING_NAME}.Error.InvalidArgs", str(error)) from None
+
+    @method()
     def Journal(self) -> "s":
         return json.dumps(self.model.journal)
 

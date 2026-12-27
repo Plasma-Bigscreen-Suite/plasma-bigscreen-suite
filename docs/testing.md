@@ -129,6 +129,7 @@ part of the contract and no real component has it:
 | `SetState(s state)` | Forces the `State` property and `get_state.state` (for example Glance `fullscreen`), until `Reset`. |
 | `SetLocked(b locked)` | Acts as if the screensaver lock changed. |
 | `FailNext(s command, s code)` | The next call of `command` answers with that error code. |
+| `Select(s ref) -> b` | Glance only: a person presses Select on `ref` of the focused card. Sends the request `select` (contracts.md section 6) and answers whether it was delivered. |
 | `Journal() -> s` | A JSON list of `["surface" \| "sound", time]`: when a surface that takes the keyboard was mapped, or a sound started, in seconds of `CLOCK_MONOTONIC` (Python's `time.monotonic()`). |
 | `Reset()` | Back to the quiet state, with an empty journal. |
 
@@ -143,7 +144,8 @@ Glance takes the sound (fullscreen, unless `pause_media` is false or it is `tv-c
 `Guard` (other focused overlays) before it changes `State`, and calls `End` after it gives focus back;
 `GlanceModel`'s `default_pause_media` is the stored setting. The fake Assist holds the sound for a turn,
 the fake Ambient from `start` to `stop`. The fake Glance forwards a camera without `sources` through
-`Requests.Glance`.
+`Requests.Glance`. It shows cards (section 2 "Cards") without paging: `Select` stands in for the
+remote, and a delivered selection dismisses the card.
 
 The kit's fake bridge (`bigscreen_contract.fakes.bridge.FakeBridge`) takes the options of `Begin` and
 `End`: set `sound` to what it answers as `players`, read `ended` for the `resume` that applied to each
@@ -215,6 +217,11 @@ Generated with `bigscreen-contract list --markdown`. Sections are those of contr
 | `g5.interruption` | 5 | glance | bridge | Fullscreen with pause_media calls Begin, End after focus is back; passive calls neither. |
 | `glance.fullscreen_takes_the_sound` | 5 | glance | bridge | Fullscreen, also a timer or weather card: Begin asks for the sound, its reply is awaited, one End. |
 | `glance.explicit_opt_out_guards` | 5 | glance | bridge | Fullscreen with pause_media: false, and tv-controls always: Guard, its reply awaited, one End. |
+| `glance.card_strict` | 2 | glance | - | A card with an unknown key or a value out of bounds is invalid_request, another schema unsupported. |
+| `glance.card_size` | 2 | glance | - | A card of 12000 bytes of compact UTF-8 JSON is shown; one byte more is invalid_request. |
+| `glance.card_layouts` | 2 | glance | - | get_state names schema 1, the seven layouts and card_select, and shows a card of each layout. |
+| `glance.card_locked` | 2 | glance | lock | Locked: a card is refused, whatever its layout. |
+| `glance.card_expiry` | 2 | glance | - | A card with a ref needs expires, and goes after the shorter of duration and expires. |
 | `g5.no-bridge` | 5 | glance | bridge | Without the bridge on the bus, pause_media does nothing and Glance carries on. |
 | `g6.forward` | 6 | glance | bridge | A camera with an entity and no sources goes to Home Assistant through the bridge. |
 | `g9.lock` | 9 | glance | lock | Locked: what shows is dismissed; private content and tv-controls are refused. |
@@ -244,6 +251,9 @@ text message.
   component proves it in its own tests.
 - What a fullscreen `show` without `pause_media` does: the stored setting `default_pause_media` decides,
   and `Execute` does not show it. `glance.fullscreen_takes_the_sound` uses `open` for the default.
+- What a person sees and does on a card: paging, focus, the `select` a press sends, artwork (also an
+  `image` URL that is not usable) and the footer. Nor the code for a `layout` that is not one of the
+  seven. The `glance.card_*` checks are skipped for a Glance whose `features` do not list `cards`.
 - The fallbacks for older bridges, the reconciling and the held follow-ups of section 5, against a
   real component: the kit's bridge is a current one.
 - Mapping and focus (section 9: State before the focus surface is mapped, Begin before mapping,

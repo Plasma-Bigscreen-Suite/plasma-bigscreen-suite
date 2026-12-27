@@ -3,18 +3,20 @@
 The kit generates its probes from these tables and the fake components validate their requests
 with them, so the checks and the reference implementation cannot disagree about the tables. Where
 the contract leaves a detail open, the tables say nothing about it (no maximum title length, no
-integer-only ranges, no pattern for an icon name), so neither the kit nor the fakes test it. The one
-exception is the timer's `duration`: the contract says whole seconds, the table cannot, and the fake
-Glance checks it.
+integer-only ranges, no pattern for an icon name), so neither the kit nor the fakes test it. The
+exceptions, where the contract asks for whole numbers, are the timer's `duration`, which only the fake
+Glance checks, and `page_size` and `expires` of a card, which the kit checks too.
 """
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from types import MappingProxyType
+from typing import Any
 from urllib.parse import urlsplit
 
 PROTOCOL = 1
@@ -61,6 +63,7 @@ class Arg:
     choices: tuple[str, ...] = ()
     minimum: float | None = None
     maximum: float | None = None
+    integer: bool = False  # only whole numbers
     pattern: str | None = None  # full match
     min_length: int | None = None
     max_length: int | None = None
@@ -163,6 +166,8 @@ def content_problem(value: object, where: str = "content.") -> str | None:
     if not isinstance(value, dict):
         return f"{where[:-1]} must be an object"
     kind = value.get("type")
+    if kind == "card":
+        return card_problem(value, where)
     if kind not in CONTENT_TYPES:
         return f"{where}type is not a known content type"
     return object_problem(CONTENT_TYPES[kind], value, where)
@@ -195,7 +200,7 @@ def value_problem(arg: Arg, value: object, where: str = "") -> str | None:
             arg.maximum is not None and value > arg.maximum
         ):
             return f"{name} must be from {arg.minimum} to {arg.maximum}"
-        return None
+        return f"{name} must be a whole number" if arg.integer and value % 1 else None
     if kind == "bool":
         return None if isinstance(value, bool) else f"{name} must be true or false"
     if kind == "value":
@@ -207,6 +212,8 @@ def value_problem(arg: Arg, value: object, where: str = "") -> str | None:
         return None
     if kind == "url":
         problem = url_problem(value)
+        if problem is None and arg.max_length is not None and len(value) > arg.max_length:
+            problem = f"is longer than {arg.max_length} characters"
         return f"{name} {problem}" if problem else None
     if kind == "content":
         return content_problem(value, f"{name}.")
@@ -259,6 +266,8 @@ def _candidates(arg: Arg) -> list[object]:
             out.append(round(arg.minimum - _step(arg), 6))
         if arg.maximum is not None:
             out.append(round(arg.maximum + _step(arg), 6))
+        if arg.integer:
+            out.append(arg.minimum + 0.5)  # type: ignore[operator]
     elif kind == "bool":
         out = [1, 0, "true", []]
     elif kind == "value":
@@ -448,7 +457,7 @@ EXPERIENCE_PARAMS: Mapping[str, tuple[Arg, ...]] = MappingProxyType(
         "dashboard": (Arg("url", "url", required=True, example=f"{EXAMPLE_ORIGIN}/dashboard"),),
         "timer": (
             Arg("ends_at", "number", required=True, minimum=0, maximum=253402300799, example=4102444800),
-            Arg("duration", "number", required=True, minimum=1, maximum=86400, example=600),
+            Arg("duration", "number", required=True, minimum=1, maximum=86400, integer=True, example=600),
             Arg("label", "str", min_length=1, max_length=200, example="Pasta"),
         ),
         "weather": (
@@ -475,8 +484,183 @@ EXPERIENCE_PARAMS: Mapping[str, tuple[Arg, ...]] = MappingProxyType(
     }
 )
 
+# Section 2, "Cards": not in CONTENT_TYPES, because the probes of `show` are sent to every Glance and
+# only one that lists `cards` has them.
+CARDS = "cards"  # in get_state's `features`
+CARD_SELECT = "card_select"  # likewise
+CARD_SCHEMA = 1
+MAX_CARD_BYTES = 12000  # the whole content object, as compact JSON in UTF-8
+CARD_LAYOUTS = ("text", "key_value", "list", "poster_grid", "chart", "comparison", "steps")
+CARD_REF = Arg(
+    "ref", "str", pattern=r"[A-Za-z0-9_-]{22}", min_length=22, max_length=22, example="Zm9vYmFyYmF6cXV4MTIzNA"
+)
+
+
+def _text(name: str, longest: int, example: str, *, required: bool = False, shortest: int = 1) -> Arg:
+    return Arg(name, "str", required=required, min_length=shortest, max_length=longest, example=example)
+
+
+CARD_IMAGE = Arg("image", "url", max_length=1024, example=IMAGE_URL)
+# What an item of each layout may have, and the required part of an example.
+_ITEM_FIELDS: Mapping[str, tuple[Arg, ...]] = MappingProxyType(
+    {
+        "text": (_text("text", 600, "The harbour was built in 1880.", required=True),),
+        "key_value": (
+            _text("label", 64, "Upstairs", required=True),
+            _text("value", 120, "21.5", required=True),
+            _text("unit", 16, "°C"),
+        ),
+        "list": (
+            _text("label", 120, "Bread", required=True),
+            _text("detail", 160, "Two loaves"),
+            CARD_REF,
+        ),
+        "poster_grid": (
+            _text("label", 120, "Dune", required=True),
+            _text("detail", 80, "2021"),
+            CARD_IMAGE,
+            CARD_REF,
+        ),
+        "chart": (
+            _text("label", 32, "Monday", required=True),
+            Arg("value", "number", required=True, example=3.5),
+        ),
+        "comparison": (
+            _text("label", 64, "Target", required=True),
+            Arg(
+                "values",
+                "list",
+                required=True,
+                min_items=2,
+                max_items=4,
+                example=["21", "19"],
+                items=_text("value", 64, "21", shortest=0),
+            ),
+        ),
+        "steps": (
+            _text("text", 400, "Boil the water.", required=True),
+            _text("detail", 160, "About five minutes"),
+        ),
+    }
+)
+CARD_ITEMS: Mapping[str, Arg] = MappingProxyType(
+    {
+        layout: Arg(
+            "item", "object", fields=fields, example={arg.name: arg.example for arg in fields if arg.required}
+        )
+        for layout, fields in _ITEM_FIELDS.items()
+    }
+)
+CARD_ACTION = Arg(
+    "action",
+    "object",
+    example={"label": "Play", "ref": CARD_REF.example},
+    fields=(_text("label", 40, "Play", required=True), replace(CARD_REF, required=True)),
+)
+CARD_COMMON = (
+    TYPE,
+    Arg("schema", "number", required=True, minimum=CARD_SCHEMA, maximum=CARD_SCHEMA, example=CARD_SCHEMA),
+    Arg("layout", "str", required=True, choices=CARD_LAYOUTS, example="text"),
+    Arg("title", "str", required=True, example="Answer", **TEXT),
+    _text("summary", 500, "In short"),
+    Arg("state", "str", choices=("ready", "empty", "offline", "error"), example="ready"),
+    Arg("page_size", "number", minimum=1, maximum=8, integer=True, example=6),
+    Arg("expires", "number", minimum=5, maximum=3600, integer=True, example=300),
+    Arg("actions", "list", max_items=4, items=CARD_ACTION, example=[CARD_ACTION.example]),
+)
+CARD_OWN: Mapping[str, tuple[Arg, ...]] = MappingProxyType(
+    {
+        "chart": (_text("unit", 16, "kWh"),),
+        "comparison": (
+            Arg(
+                "columns",
+                "list",
+                required=True,
+                min_items=2,
+                max_items=4,
+                items=_text("column", 64, "Upstairs"),
+                example=["Upstairs", "Downstairs"],
+            ),
+        ),
+    }
+)
+
+
+def card_fields(layout: str) -> tuple[Arg, ...]:
+    """The closed key set of a card with this layout."""
+    item = CARD_ITEMS[layout]
+    limit = 12 if layout in ("poster_grid", "comparison") else 24
+    items = Arg("items", "list", max_items=limit, items=item, example=[item.example])
+    return (*CARD_COMMON, items, *CARD_OWN.get(layout, ()))
+
+
+CARD_EXAMPLES: Mapping[str, Mapping[str, object]] = MappingProxyType(
+    {
+        layout: {
+            "type": "card",
+            "schema": CARD_SCHEMA,
+            "layout": layout,
+            "title": "Contract card",
+            "items": [CARD_ITEMS[layout].example],
+            **{arg.name: arg.example for arg in CARD_OWN.get(layout, ()) if arg.required},
+        }
+        for layout in CARD_LAYOUTS
+    }
+)
+
+
+def known_card_schema(card: Mapping[str, object]) -> bool:
+    return _is_number(card["schema"]) and card["schema"] == CARD_SCHEMA
+
+
+def card_refs(card: Mapping[str, Any]) -> tuple[str, ...]:
+    """The refs of a valid card in focus order."""
+    return tuple(e["ref"] for e in (*card.get("items", ()), *card.get("actions", ())) if "ref" in e)
+
+
+def card_problem(card: dict[str, Any], where: str = "content.") -> str | None:
+    """Why a card is `invalid_request`. One of another schema is not judged: it is `unsupported`."""
+    if "schema" in card and not known_card_schema(card):
+        return None
+    if _card_bytes(card) > MAX_CARD_BYTES:
+        return f"{where[:-1]} is larger than {MAX_CARD_BYTES} bytes"
+    layout = card.get("layout")
+    if layout not in CARD_LAYOUTS:
+        return f"{where}layout must be one of: {', '.join(CARD_LAYOUTS)}"
+    problem = object_problem(card_fields(layout), card, where)
+    if problem:
+        return problem
+    items = card.get("items", [])
+    if card.get("state", "ready") == "ready":
+        if not items:
+            return f"{where}items needs at least one item"
+    elif items:
+        return f"{where}items: a card that is not ready has no items"
+    elif "summary" not in card:
+        return f"{where}summary is required in a card that is not ready"
+    if layout == "comparison" and any(len(item["values"]) != len(card["columns"]) for item in items):
+        return f"{where}items needs as many values as columns in every item"
+    if card_refs(card) and "expires" not in card:
+        return f"{where}expires is required with a ref"
+    return None
+
+
+def _card_bytes(card: Mapping[str, object]) -> int:
+    text = json.dumps(card, separators=(",", ":"), ensure_ascii=False)
+    return len(text.encode("utf-8", "surrogatepass"))
+
+
+def card_of_size(size: int) -> dict[str, object]:
+    """A card of exactly `size` bytes (about 12000), with every text inside its character bound."""
+    row = {"label": "\u6f22" * 120, "detail": "\u6f22" * 40}  # three bytes a character
+    card = {**CARD_EXAMPLES["list"], "items": [row] * 23, "summary": ""}
+    return {**card, "summary": "s" * (size - _card_bytes(card))}
+
+
 PRESENTATIONS = ("passive", "interactive", "fullscreen")
 OVERLAY_ID = Arg("overlay_id", "str", example="o-1", **ID_RULE)
+# The arguments of the request `select` (section 6).
+SELECT_ARGS = (replace(OVERLAY_ID, required=True), replace(CARD_REF, required=True))
 GLANCE_COMMANDS = (
     Command(
         "show",

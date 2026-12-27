@@ -130,6 +130,10 @@ class ComponentModel:
     def on_lock(self) -> None:
         """Called when the session becomes locked."""
 
+    async def select(self, ref: str) -> bool:
+        """A person presses Select on `ref` of a card (section 2); whether that was delivered."""
+        raise ValueError(f"{self.spec.key} has no card with this ref")
+
     def reset(self) -> None:
         """Back to the quiet state (the Testing interface's Reset)."""
         self.forced_state = None

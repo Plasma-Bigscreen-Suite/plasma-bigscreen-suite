@@ -1,3 +1,4 @@
+import json
 import re
 from pathlib import Path
 
@@ -24,7 +25,8 @@ def all_args():
         for command in component.commands.values():
             for arg in command.args:
                 walk(arg)
-    for fields in (*spec.CONTENT_TYPES.values(), *spec.EXPERIENCE_PARAMS.values()):
+    cards = [spec.card_fields(layout) for layout in spec.CARD_LAYOUTS]
+    for fields in (*spec.CONTENT_TYPES.values(), *spec.EXPERIENCE_PARAMS.values(), *cards):
         for arg in fields:
             walk(arg)
     return seen
@@ -196,6 +198,91 @@ def test_content_rules():
     assert "sources" in spec.content_problem({**camera, "sources": []})
     sensor = spec.CONTENT_EXAMPLES["sensor"]
     assert "items" in spec.content_problem({**sensor, "items": [{"label": "x", "value": "1"}] * 9})
+
+
+CARD_SECTION = CONTRACTS.split("### Cards")[1].split("\n## ")[0]
+
+
+def card(layout="text", **changes):
+    return {**spec.CARD_EXAMPLES[layout], **changes}
+
+
+def test_the_card_tables_of_section_2():
+    keys = CARD_SECTION.split("| Key |")[1].split("\n\n")[0]
+    named = set(re.findall(r"^\| `([a-z_]+)` \|", keys, re.M))
+    assert named == {arg.name for layout in spec.CARD_LAYOUTS for arg in spec.card_fields(layout)}
+    items = CARD_SECTION.split("| Layout |")[1].split("`image` follows")[0]
+    assert set(re.findall(r"^\| `([a-z_]+)` \|", items, re.M)) == set(spec.CARD_LAYOUTS)
+    assert f"at most {spec.MAX_CARD_BYTES} bytes" in CARD_SECTION
+
+
+@pytest.mark.parametrize("layout", spec.CARD_LAYOUTS)
+def test_every_layout_has_a_valid_example(layout):
+    assert spec.content_problem(card(layout)) is None
+    assert "zz is not a known field" in spec.content_problem(card(layout, zz=1))
+
+
+@pytest.mark.parametrize(
+    "value, text",
+    [
+        (card(title="a" * 201), "title"),
+        (card(summary="a" * 501), "summary"),
+        ({**card(), "layout": "table"}, "layout"),
+        ({k: v for k, v in card().items() if k != "layout"}, "layout"),
+        ({k: v for k, v in card().items() if k != "schema"}, "schema is required"),
+        (card("list", items=[{"label": "x"}] * 25), "at most 24"),
+        (card("poster_grid", items=[{"label": "x"}] * 13), "at most 12"),
+        (card(page_size=0), "page_size"),
+        (card(page_size=9), "page_size"),
+        (card(page_size=1.5), "whole number"),
+        (card(expires=4), "expires"),
+        (card(expires=3601), "expires"),
+        (card(actions=[{"label": "x", "ref": "a" * 22}] * 5, expires=60), "at most 4"),
+        (card(actions=[{"label": "x", "ref": "a" * 21}], expires=60), "ref"),
+        (card(actions=[{"label": "x", "ref": "a" * 22}]), "expires is required"),
+        (card("list", items=[{"label": "x", "ref": "a" * 22}]), "expires is required"),
+        (card("comparison", items=[{"label": "x", "values": ["1", "2", "3"]}]), "as many values"),
+        (card(columns=["a", "b"]), "columns is not a known field"),
+        (card(unit="W"), "unit is not a known field"),
+        (card("chart", items=[{"label": "x", "value": True}]), "value"),
+        (card("chart", items=[{"label": "x", "value": float("nan")}]), "value"),
+        (card("poster_grid", items=[{"label": "x", "image": "https://h/" + "a" * 1015}]), "1024"),
+        (card("poster_grid", items=[{"label": "x", "image": "ftp://h/x"}]), "http"),
+        (card(items=[]), "at least one item"),
+        ({k: v for k, v in card().items() if k != "items"}, "at least one item"),
+        (card(state="empty", summary="None"), "no items"),
+        (card(state="offline", items=[]), "summary is required"),
+    ],
+)
+def test_card_rules(value, text):
+    assert text in spec.content_problem(value)
+
+
+def test_cards_the_rules_allow():
+    ref = "aZ09_-" + "a" * 16
+    for good in (
+        card(state="empty", items=[], summary="No active alerts"),
+        card("list", items=[{"label": "x", "ref": ref}], expires=5, page_size=8),
+        card("poster_grid", items=[{"label": "x", "image": "https://elsewhere.invalid/a.jpg"}]),
+        card("comparison", columns=["a", "b", "c"], items=[{"label": "x", "values": ["", "2", "3"]}]),
+        card("chart", unit="W"),
+    ):
+        assert spec.content_problem(good) is None
+
+
+def test_a_card_is_measured_in_bytes():
+    for size in (spec.MAX_CARD_BYTES, spec.MAX_CARD_BYTES + 1):
+        sized = spec.card_of_size(size)
+        assert len(json.dumps(sized, separators=(",", ":"), ensure_ascii=False).encode()) == size
+        assert (spec.content_problem(sized) is None) == (size == spec.MAX_CARD_BYTES)
+    assert "12000 bytes" in spec.content_problem(sized)
+    assert spec.content_problem(card(title="\ud800")) is None  # a lone surrogate is measured too
+
+
+@pytest.mark.parametrize("schema", [2, 0, "1", True, None])
+def test_another_card_schema_is_left_to_glance(schema):
+    assert not spec.known_card_schema({"schema": schema})
+    assert spec.content_problem({"type": "card", "schema": schema, "later": 1}) is None
 
 
 def test_experiences_of_the_registry():

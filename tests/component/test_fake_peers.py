@@ -208,6 +208,20 @@ async def test_couchloom_cast_guards_while_its_name_is_on_the_bus(bridge, privat
         ),
         ({"request_id": "r", "command": "dismiss", "arguments": {}}, "invalid_request"),
         ({"request_id": "r", "command": "show", "arguments": []}, "invalid_request"),
+        ({"request_id": "r", "command": "select", "arguments": {"overlay_id": "o-1", "ref": "a" * 22}}, None),
+        (
+            {"request_id": "r", "command": "select", "arguments": {"overlay_id": "o-1", "ref": "a" * 21}},
+            "invalid_request",
+        ),
+        ({"request_id": "r", "command": "select", "arguments": {"ref": "a" * 22}}, "invalid_request"),
+        (
+            {
+                "request_id": "r",
+                "command": "select",
+                "arguments": {"overlay_id": "o-1", "ref": "a" * 22, "url": "x"},
+            },
+            "invalid_request",
+        ),
         ({"command": "show"}, "invalid_request"),
         ("not json", "invalid_request"),
     ],

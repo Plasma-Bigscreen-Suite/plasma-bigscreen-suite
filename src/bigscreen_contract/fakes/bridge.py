@@ -12,6 +12,7 @@ from dbus_next.aio import MessageBus
 from dbus_next.errors import DBusError
 from dbus_next.service import ServiceInterface, method
 
+from .. import spec
 from .service import BRIDGE, BRIDGE_PATH, BUSY, INVALID_ARGS, UNKNOWN_METHOD, own
 
 OWNERS = {
@@ -120,12 +121,14 @@ def _envelope(request_id: str, code: str | None = None, message: str = "") -> st
     return json.dumps({"id": request_id, "ok": False, "error": {"code": code, "message": message}})
 
 
-def _camera_only(request: dict[str, Any]) -> bool:
-    """Section 6: only camera content without `url` or `sources` can be requested."""
-    arguments = request.get("arguments")
-    if not isinstance(arguments, dict):
+def _allowed(request: dict[str, Any]) -> bool:
+    """Section 6: the ref of a card, or camera content without `url` or `sources`."""
+    command, arguments = request.get("command"), request.get("arguments")
+    if command == "select":
+        return spec.object_problem(spec.SELECT_ARGS, arguments) is None
+    if command not in ("show", "open") or not isinstance(arguments, dict):
         return False
-    if request.get("command") == "show":
+    if command == "show":
         content = arguments.get("content")
         target = content if isinstance(content, dict) and content.get("type") == "camera" else None
     else:
@@ -275,8 +278,8 @@ class FakeBridge:
             return _envelope("", "invalid_request", "not a request")
         self.record("Glance", request)
         request_id = request["request_id"]
-        if request.get("command") not in ("show", "open") or not _camera_only(request):
-            return _envelope(request_id, "invalid_request", "only camera content without sources")
+        if not _allowed(request):
+            return _envelope(request_id, "invalid_request", "only a card's ref or a camera without sources")
         if not self.connected:
             return _envelope(request_id, "unavailable", "no Home Assistant client is connected")
         self.requests.append(request)

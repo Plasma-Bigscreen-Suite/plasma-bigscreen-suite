@@ -9,8 +9,8 @@ from __future__ import annotations
 import json
 import time
 from collections import OrderedDict
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Awaitable, Callable
+from typing import Any, Protocol
 
 from .. import spec
 from ..spec import ComponentSpec
@@ -59,10 +59,19 @@ def parse_request(text: str, limit: int = spec.MAX_REQUEST_BYTES) -> tuple[str, 
     return request_id, request
 
 
+class InterruptionPort(Protocol):
+    """The bridge's `Interruptions` interface (section 5); None from a call means no hold."""
+
+    def take(self, owner: str, reason: str) -> Awaitable[str | None]: ...
+    def guard(self, owner: str, reason: str) -> Awaitable[str | None]: ...
+    def end(self, interruption: str) -> Awaitable[None]: ...
+
+
 class ComponentModel:
     """Section 1 for any component; subclasses implement `handle` and the extra state."""
 
     MAX_REQUEST_BYTES = spec.MAX_REQUEST_BYTES
+    FEATURES: tuple[str, ...] = ()  # get_state has `features` only when there are any
 
     # Subclasses set their own attributes before calling this __init__: it reads get_state().
 
@@ -73,11 +82,17 @@ class ComponentModel:
         version: str = "0.0.0+fake",
         clock: Callable[[], float] = time.monotonic,
         wall: Callable[[], float] = time.time,
+        interruptions: InterruptionPort | None = None,
     ) -> None:
         self.spec = component
         self.version = version
         self.clock = clock
         self.wall = wall
+        self.interruptions = interruptions
+        self.hold: str | None = None  # the id `take_sound` got
+        self.pending_ends: list[str] = []
+        # What the bus does not show: ("surface" | "sound", time.monotonic()). For tests only.
+        self.journal: list[tuple[str, float]] = []
         self.ready = True
         self.locked = False
         self.forced_state: str | None = None
@@ -101,7 +116,12 @@ class ComponentModel:
         raise Refusal("unsupported", f"{command} is not implemented")
 
     async def settle(self) -> None:
-        """Finish what timers left to do on the bus (the adapter calls it after `advance`)."""
+        """Send the `End` calls owed, each id once; called after the focus has been given back and
+        by the adapter after `advance`."""
+        while self.pending_ends:
+            interruption = self.pending_ends.pop(0)
+            if self.interruptions is not None:
+                await self.interruptions.end(interruption)
 
     def on_lock(self) -> None:
         """Called when the session becomes locked."""
@@ -111,7 +131,25 @@ class ComponentModel:
         self.forced_state = None
         self._fail.clear()
         self._timers.clear()
+        self.journal.clear()
+        self.give_back()
         self.changed()
+
+    # --- taking the sound (section 5), for a component with one interruption at a time ---------
+
+    async def take_sound(self, reason: str) -> None:
+        """Ask for the sound output and wait for the answer; go on whatever it is."""
+        if self.interruptions is not None:
+            self.hold = await self.interruptions.take(self.spec.key, reason)
+
+    def give_back(self) -> None:
+        """Owe the `End` of what is held; `settle` sends it."""
+        if self.hold is not None:
+            self.pending_ends.append(self.hold)
+            self.hold = None
+
+    def log(self, event: str) -> None:
+        self.journal.append((event, time.monotonic()))
 
     # --- section 1 -----------------------------------------------------------------------------
 
@@ -130,6 +168,7 @@ class ComponentModel:
             "ready": self.ready,
             "state": self.state,
             "capabilities": self.capabilities(),
+            **({"features": list(self.FEATURES)} if self.FEATURES else {}),
             **self.extra_state(),
         }
 

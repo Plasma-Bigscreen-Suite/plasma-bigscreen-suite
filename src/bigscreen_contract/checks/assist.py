@@ -1,10 +1,11 @@
-"""Assist: sections 4 and 9."""
+"""Assist: sections 4, 5 (the client side) and 9."""
 
 from __future__ import annotations
 
 from ..client import Target
-from ..registry import EXPIRY_WINDOW, check, expect
+from ..registry import EXPIRY_WINDOW, Skipped, check, expect
 from .common import expect_code, expect_ok
+from .takeover import expect_after_reply, expect_one_end, expect_take, prepare
 
 
 @check("s4.mute", "4", components=["assist"])
@@ -49,6 +50,21 @@ async def activate_cancel(target: Target) -> None:
         outcome = (await target.state())["last_outcome"]
         expect(outcome == "cancelled", f"last_outcome after a cancel must be cancelled, got {outcome!r}")
     expect_ok(await target.call("cancel"), "cancel while idle")
+
+
+@check("assist.speech_takes_the_sound", "5", components=["assist"], needs=["bridge"])
+async def speech_takes_the_sound(target: Target) -> None:
+    """A turn asks for the sound at its start, is silent until the reply, and sends one End."""
+    since = await prepare(target)
+    reply = await target.call("activate", source="remote")
+    if reply.code == "unavailable":
+        raise Skipped("activate is unavailable here: no turn could start")
+    expect_ok(reply, "activate")
+    call = await expect_take(target, "assist", "assist_speech")
+    expect_ok(await target.call("cancel"), "cancel")
+    await expect_one_end(target, call)
+    # Nothing need be spoken in a turn without an answer.
+    await expect_after_reply(target, call, "sound", since, required=False)
 
 
 @check("s9.lock", "9", components=["assist"], needs=["lock"])

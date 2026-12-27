@@ -4,7 +4,7 @@ from bigscreen_contract.fakes.ambient import AmbientModel
 from bigscreen_contract.fakes.glance import GlanceModel
 from bigscreen_contract.fakes.service import serve
 from bigscreen_contract.registry import load, run_check
-from tests.fixtures.mutants import MUTANTS, PASSING
+from tests.fixtures.mutants import FULLSCREEN, MANUAL, MUTANTS, PASSING, RELEASED
 
 from .kit import fake_target, make, run
 
@@ -26,6 +26,26 @@ async def test_variants_the_contract_allows_pass(name):
         return
     assert result.status == "passed", result.detail
     assert text in result.detail
+
+
+@pytest.mark.parametrize("name", list(RELEASED))
+async def test_a_component_without_the_feature_passes_as_before(name):
+    model, check_ids = RELEASED[name]
+    for check_id in check_ids:
+        result = await run(make(model), check_id)
+        assert result.status == "skipped" and "sound_takeover" in result.detail, result.detail
+
+
+async def test_a_released_glance_still_passes_the_older_interruption_check():
+    result = await run(make(RELEASED["ReleasedGlance"][0]), "g5.interruption")
+    assert result.status == "passed", result.detail
+
+
+@pytest.mark.parametrize("model, check_id", [(GlanceModel, FULLSCREEN), (AmbientModel, MANUAL)])
+async def test_a_component_without_the_journal_passes_with_a_note(monkeypatch, model, check_id):
+    monkeypatch.setattr("bigscreen_contract.checks.takeover.TESTING_NAME", "org.example.NotServed")
+    result = await run(make(model), check_id)
+    assert result.status == "passed" and "order not checked" in result.detail
 
 
 @pytest.mark.parametrize("check_id", ["c1.arguments.show", "c1.arguments.open", "g2.open", "g9.lock"])

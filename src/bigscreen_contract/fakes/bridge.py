@@ -12,7 +12,7 @@ from dbus_next.aio import MessageBus
 from dbus_next.errors import DBusError
 from dbus_next.service import ServiceInterface, method
 
-from .service import BRIDGE, BRIDGE_PATH, own
+from .service import BRIDGE, BRIDGE_PATH, INVALID_ARGS, UNKNOWN_METHOD, own
 
 OWNERS = {
     "glance": "org.bigscreen.Glance",
@@ -21,8 +21,6 @@ OWNERS = {
     "cast": "org.bigscreen.Cast",  # Couchloom Cast, section 14
 }
 UNKNOWN_OWNER = f"{BRIDGE}.Error.UnknownOwner"
-INVALID_ARGS = "org.freedesktop.DBus.Error.InvalidArgs"
-UNKNOWN_METHOD = "org.freedesktop.DBus.Error.UnknownMethod"
 OPTIONS_LIMIT = 16384  # bytes
 
 
@@ -33,6 +31,8 @@ class Call:
     arguments: tuple[Any, ...]
     observed: Any = None
     options: dict[str, bool] | None = None  # None: the form without options was called
+    id: str | None = None  # the interruption `Begin` or `Guard` started, or `End` named
+    replied: float | None = None  # when it was answered; None while it runs and after an error
 
 
 @dataclass
@@ -134,7 +134,7 @@ def _camera_only(request: dict[str, Any]) -> bool:
 
 
 class FakeBridge:
-    """Owns `org.bigscreen.Bridge` and records every call it gets.
+    """Owns `org.bigscreen.Bridge` and records every call it gets, with its `time.monotonic()`.
 
     `on_begin` and `on_end` run inside the call, before it answers, so a check can read the
     component's `State` at that moment; what they return is stored as the call's `observed`.
@@ -234,14 +234,16 @@ class FakeBridge:
             entry.observed = await self.on_begin(entry)
         interruption = Interruption(f"fake-{next(self._ids)}", owner, reason, member.lower())
         self.interruptions[interruption.id] = interruption
+        entry.id, entry.replied = interruption.id, time.monotonic()
         return interruption.id
 
     async def _end(self, interruption: str, options: dict[str, bool] | None = None) -> None:
         entry = self.record("End", interruption)
-        entry.options = options
+        entry.options, entry.id = options, interruption
         if self.on_end is not None:
             entry.observed = await self.on_end(entry)
         self._remove(interruption, (options or {}).get("resume"))
+        entry.replied = time.monotonic()
 
     def _remove(self, interruption: str, resume: bool | None = None) -> None:
         held = self.interruptions.pop(interruption, None)

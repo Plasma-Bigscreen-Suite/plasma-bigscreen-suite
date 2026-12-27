@@ -304,3 +304,81 @@ async def test_player(connection, client):
     await asyncio.sleep(0.1)
     assert player.calls == ["Pause", "PlayPause", "PlayPause", "Play", "Stop"]
     assert [m for m, _ in signals].count("PropertiesChanged") == 6
+
+
+# --- taking the sound: the shared interface of section 5 ------------------------------------------
+
+ASKED = {"release_audio": True, "resume": True}
+
+
+@pytest.fixture
+async def glance_ports(client):
+    await client.request_name("org.bigscreen.Glance")
+    return BridgePorts(client)
+
+
+async def test_take_and_end(bridge, glance_ports):
+    held = await glance_ports.take("glance", "glance_fullscreen")
+    (begin,) = bridge.calls
+    assert (begin.member, begin.arguments) == ("Begin", ("glance", "glance_fullscreen"))
+    assert begin.options == ASKED and begin.id == held and begin.time <= begin.replied
+    await glance_ports.end(held)
+    assert [c.member for c in bridge.calls] == ["Begin", "End"] and bridge.interruptions == {}
+    assert bridge.calls[1].replied >= bridge.calls[1].time and bridge.calls[1].id == held
+
+
+@pytest.mark.parametrize(
+    "known, asked", [({"release_audio"}, {"release_audio": True}), (None, None)], ids=["0.14", "0.13"]
+)
+async def test_take_from_an_older_bridge(bridge, glance_ports, known, asked):
+    bridge.begin_options = known
+    held = await glance_ports.take("glance", "glance_fullscreen")
+    assert held in bridge.interruptions
+    assert [(c.member, c.options) for c in bridge.calls] == [("Begin", asked)]
+
+
+async def test_a_take_without_an_answer_is_not_repeated_and_leaves_nothing_behind(
+    bridge, glance_ports, client, monkeypatch
+):
+    monkeypatch.setattr("bigscreen_contract.fakes.service.TAKE_TIMEOUT", 0.1)
+    await client.request_name("org.bigscreen.Assist")
+    kept = await glance_ports.guard("glance", "glance_interactive")
+    other = await BridgePorts(client).guard("assist", "assist_speech")
+
+    async def late(_call):  # started, and answered too late
+        await asyncio.sleep(0.3)
+
+    bridge.on_begin = late
+    assert await glance_ports.take("glance", "glance_fullscreen") is None
+    assert [c.member for c in bridge.calls] == ["Guard", "Guard", "Begin"]
+    await asyncio.sleep(0.4)
+    assert len(bridge.interruptions) == 3
+    await glance_ports.reconcile("glance")
+    assert set(bridge.interruptions) == {kept, other}
+
+
+async def test_a_take_with_another_error_is_not_repeated(bridge, client):
+    ports = BridgePorts(client)
+    assert await ports.take("glance", "glance_fullscreen") is None  # the name is not on the bus
+    assert [c.member for c in bridge.calls] == ["Begin"] and bridge.calls[0].replied is None
+
+
+@pytest.mark.parametrize("answer", ["nope", "[]", "{}"])
+async def test_an_answer_that_is_not_understood_is_no_hold(client, connection, answer):
+    from dbus_next.service import ServiceInterface, method
+
+    class Odd(ServiceInterface):
+        def __init__(self):
+            super().__init__(f"{BRIDGE}.Interruptions")
+
+        @method()
+        def Begin(self, owner: "s", reason: "s", options: "s") -> "s":
+            return answer
+
+        @method()
+        def List(self) -> "s":
+            return "nope"
+
+    connection.export(BRIDGE_PATH, Odd())
+    await connection.request_name(BRIDGE)
+    assert await BridgePorts(client).take("glance", "x") is None

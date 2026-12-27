@@ -100,8 +100,8 @@ Commands:
 
 | Command | Arguments | Result |
 | --- | --- | --- |
-| `show` | `content` (object, below); `presentation` `passive` (default), `interactive`, `fullscreen`; `position` `top_right` (default), `top_left`, `bottom_right`, `bottom_left`, `center`; `width` 0.10..1.0 fraction of the screen width (default 0.28); `aspect` `"16:9"` (default), `"4:3"`, `"1:1"`, `"auto"`; `margin` 0..400 px at 1080p scale (default: the overscan-safe margin); `radius` 0..64; `opacity` 0.2..1.0; `duration` 0..3600 s, 0 = until dismissed (default 30); `priority` 0..100 (default 50); `muted` bool (default true); `pause_media` bool (default false, used only while fullscreen); `expandable` bool (default true); `animation` `fade` (default), `slide`, `none`; `key` 1..64 chars `[a-z0-9_.-]` | `{"overlay_id"}` |
-| `open` | `experience` (id); `params` (object, per experience); `presentation` (default `fullscreen`); `pause_media` bool (default: the experience's policy) | `{"overlay_id"}` |
+| `show` | `content` (object, below); `presentation` `passive` (default), `interactive`, `fullscreen`; `position` `top_right` (default), `top_left`, `bottom_right`, `bottom_left`, `center`; `width` 0.10..1.0 fraction of the screen width (default 0.28); `aspect` `"16:9"` (default), `"4:3"`, `"1:1"`, `"auto"`; `margin` 0..400 px at 1080p scale (default: the overscan-safe margin); `radius` 0..64; `opacity` 0.2..1.0; `duration` 0..3600 s, 0 = until dismissed (default 30); `priority` 0..100 (default 50); `muted` bool (default true); `pause_media` bool (used only while fullscreen; default false, or as section 5 "Who takes the sound" says in a Glance that lists `sound_takeover`); `expandable` bool (default true); `animation` `fade` (default), `slide`, `none`; `key` 1..64 chars `[a-z0-9_.-]` | `{"overlay_id"}` |
+| `open` | `experience` (id); `params` (object, per experience); `presentation` (default `fullscreen`); `pause_media` bool (default: the experience's policy; in a Glance that lists `sound_takeover`, as section 5 "Who takes the sound" says) | `{"overlay_id"}` |
 | `expand` | `overlay_id` optional (default: the active overlay) | `{}`; `invalid_request` for an overlay shown with `expandable: false` |
 | `minimize` | `overlay_id` optional | `{}`; a fullscreen experience opened directly is dismissed instead |
 | `dismiss` | `overlay_id` optional; `all` bool | `{}` |
@@ -457,8 +457,8 @@ and the component carries on.
 
 ### Who owns the sound output
 
-Added by the next releases of the bridge and Stremio TV. The contract-test kit does not check it
-yet; its fake bridge offers it.
+Bridge 0.14 has the options without `resume` on `Begin`; bridge 0.15 and Stremio TV 0.15 have all of
+this, and are the oldest builds with which a release is confirmed.
 
 **The problem.** With Dolby or DTS passthrough, one application has the television's sound output
 to itself. Stremio TV often opens the ALSA device directly, past PipeWire, and a plain pause leaves
@@ -510,15 +510,54 @@ interruption. Music Assistant's player is never paused this way.
   them. One interruption that ends with `false` is enough, in whatever order they end and whatever
   the others say, and one dropped after 6 hours counts.
 
-**Who needs the sound** (Couchloom Cast, before any session that makes sound):
+**Who takes the sound.** A component that follows this policy lists the string `sound_takeover` in
+`features`, a list of strings in `get_state`. The contract-test kit checks the policy only for a
+component that lists it; one without it is an older release, to which nothing below applies.
 
-1. Own its bus name, call `Begin` with `release_audio` and with `resume` from its setting, and wait
-   for the reply before opening the sound output. The default is to keep the film paused
-   (`"resume": false`), and it then holds if the owner crashes.
-2. Start anyway when a player reports `false` or `null`, and if the output cannot be opened, say
-   that the sound is unavailable and why.
-3. When the session ends, close its own output first, then call `End` with `resume` from its
-   setting, which may have changed meanwhile.
+| Situation | Call |
+| --- | --- |
+| Glance, passive card, silent | none |
+| Glance, interactive (focus only) | `Guard` |
+| Glance, fullscreen, `pause_media` absent or `true` | take the sound |
+| Glance, fullscreen, `pause_media: false` given explicitly | `Guard` (the sounds mix through PipeWire if they can) |
+| Assist, a turn | take the sound at the start of the exchange, held across its follow-ups |
+| Ambient, started by a person's request (`start`) | take the sound |
+| Ambient, started by idle | none (idle already waits for playback) |
+| Couchloom Cast, before any session that makes sound | take the sound, `resume` from its setting (section 14) |
+
+- An experience whose media interruption policy is `never` (section 2: `tv-controls`, `timer`,
+  `weather`) never takes the sound: fullscreen it calls `Guard`. With either `optional` policy the
+  table applies to `open` as it does to `show`: absent means take.
+- Glance's stored setting `default_pause_media` stands in for an absent `pause_media` of a `show`. A
+  settings file that contains the key keeps its meaning, for both values: with `false`, a fullscreen
+  `show` without `pause_media` calls `Guard`. Only when the file has no such key does the default for
+  fullscreen become `true`.
+- The reasons are `assist_speech`, `glance_fullscreen`, `glance_interactive` and `ambient_manual`. A
+  reason has at most 128 characters.
+
+**Taking the sound.**
+
+1. Own the bus name, then call `Begin(owner, reason, '{"release_audio":true,"resume":true}')` with a
+   timeout of 4.5 seconds. `resume` is `true` for Glance, Assist and Ambient. Couchloom Cast gives its
+   setting, by default `false`, which then also holds if it crashes.
+2. Wait for the reply, or for the timeout, before mapping the surface that takes the keyboard and
+   before making any sound. Assist may listen meanwhile: its overlay takes no keyboard.
+3. The output is `busy` when any `released` is `false`, else `unknown` when any is `null`, else `free`.
+   Go on in every case, and if the output cannot be opened, say that the sound is unavailable and
+   why.
+4. If `Begin` fails with `org.freedesktop.DBus.Error.UnknownMethod`, call the plain
+   `Begin(owner, reason)` (timeout 1.5 seconds); the output is `unknown`. If it fails with
+   `org.freedesktop.DBus.Error.InvalidArgs`, call it once more with `{"release_audio":true}`. After a
+   timeout or any other error there is no second `Begin`: the owner holds nothing, the output is
+   `unknown`, and it reconciles.
+
+**Giving it back.** Close the own sound output, then give the keyboard focus back, then call `End`:
+exactly once for each id, waiting for the reply for at most 5 seconds. A failure is logged and not
+repeated. Couchloom Cast gives `End` the `resume` of its setting, which may have changed meanwhile.
+
+**Reconciling.** A `Begin` that timed out may still have started an interruption whose id the
+owner never learned, and that would keep the player paused. The owner calls `List` and ends every
+entry that has its own `owner` and an id it does not hold. It never ends another owner's entry.
 
 **Older peers.**
 
@@ -1085,5 +1124,10 @@ Before a session that makes sound it takes the sound output as section 5 describ
 sound output"), with owner `cast`, and ends that interruption when the session ends. It gives
 `resume` from the television's setting for what happens after a cast to `Begin` as well as to `End`:
 by default `false`, so a film stays paused also when the receiver crashes or restarts. This is
-separate from the `Guard` of a decision on the television. Not built yet: it follows the bridge's
-and Stremio TV's releases.
+separate from the `Guard` of a decision on the television.
+
+It waits up to 4.5 seconds for `Begin`, and the session starts whatever the answer was. With a bridge
+that refuses `resume` at `Begin` (`InvalidArgs`) it asks again with `release_audio` alone; with one
+that has no options (`UnknownMethod`) it calls the plain `Begin`. When the film is to stay paused, it
+follows either with an explicit `pause` (section 5, "Older peers"). When the session ends it calls
+`End` with `{"resume": bool}`, or the plain `End` after a plain `Begin`.

@@ -25,8 +25,13 @@ TESTING_PATH = "/org/bigscreen/Testing"
 SCREENSAVER = "org.freedesktop.ScreenSaver"
 BRIDGE = "org.bigscreen.Bridge"
 BRIDGE_PATH = "/org/bigscreen/Bridge"
-# Section 5: callers of Begin and Guard time out no sooner than 1.5 seconds.
+# Section 5: callers of Begin and Guard time out no sooner than 1.5 seconds, and of Begin with
+# options no sooner than 4.
 BRIDGE_TIMEOUT = 2.0
+TAKE_TIMEOUT = 4.5
+END_TIMEOUT = 5.0
+UNKNOWN_METHOD = "org.freedesktop.DBus.Error.UnknownMethod"
+INVALID_ARGS = "org.freedesktop.DBus.Error.InvalidArgs"
 TICK = 0.05
 
 
@@ -40,13 +45,18 @@ async def own(bus: MessageBus, name: str) -> None:
         raise NameTaken(f"{name} already has an owner")
 
 
-async def call(bus: MessageBus, message: Message, timeout: float = BRIDGE_TIMEOUT) -> Message | None:  # noqa: ASYNC109
-    """A method call; None for an error, a missing peer or no answer in time."""
+async def answer(bus: MessageBus, message: Message, timeout: float = BRIDGE_TIMEOUT) -> Message | None:  # noqa: ASYNC109
+    """The reply to a method call, also an error; None without an answer in time."""
     try:
-        reply = await asyncio.wait_for(bus.call(message), timeout)
+        return await asyncio.wait_for(bus.call(message), timeout)
     except TimeoutError:
         return None
-    return None if reply.message_type == MessageType.ERROR else reply
+
+
+async def call(bus: MessageBus, message: Message, timeout: float = BRIDGE_TIMEOUT) -> Message | None:  # noqa: ASYNC109
+    """A method call; None for an error, a missing peer or no answer in time."""
+    reply = await answer(bus, message, timeout)
+    return None if reply is None or reply.message_type == MessageType.ERROR else reply
 
 
 class ContractInterface(ServiceInterface):
@@ -103,42 +113,90 @@ class TestingInterface(ServiceInterface):
         self._guard(self.model.fail_next, command, code)
 
     @method()
+    def Journal(self) -> "s":
+        return json.dumps(self.model.journal)
+
+    @method()
     async def Reset(self):
         self.model.reset()
         await self.model.settle()
 
 
 class BridgePorts:
-    """Glance's view of the bridge (sections 5 and 6) over the bus."""
+    """A component's view of the bridge (sections 5 and 6) over the bus."""
 
     def __init__(self, bus: MessageBus) -> None:
         self.bus = bus
+        self.held: set[str] = set()  # the interruptions this component knows it has
 
-    async def _call(self, interface: str, member: str, signature: str, body: list[Any]) -> Any:
-        reply = await call(
-            self.bus,
-            Message(
-                destination=BRIDGE,
-                path=BRIDGE_PATH,
-                interface=f"{BRIDGE}.{interface}",
-                member=member,
-                signature=signature,
-                body=body,
-            ),
+    @staticmethod
+    def _message(interface: str, member: str, *body: str) -> Message:
+        return Message(
+            destination=BRIDGE,
+            path=BRIDGE_PATH,
+            interface=f"{BRIDGE}.{interface}",
+            member=member,
+            signature="s" * len(body),
+            body=list(body),
         )
+
+    async def _call(self, interface: str, member: str, *body: str) -> Any:
+        reply = await call(self.bus, self._message(interface, member, *body))
         return reply.body[0] if reply is not None and reply.body else None
 
-    async def begin(self, owner: str, reason: str) -> str | None:
-        return await self._call("Interruptions", "Begin", "ss", [owner, reason])
+    async def _begin(
+        self, owner: str, reason: str, options: dict[str, bool] | None
+    ) -> tuple[str | None, str]:
+        """The id or None, and the name of the D-Bus error or `""`."""
+        body = [owner, reason] if options is None else [owner, reason, json.dumps(options)]
+        timeout = BRIDGE_TIMEOUT if options is None else TAKE_TIMEOUT
+        reply = await answer(self.bus, self._message("Interruptions", "Begin", *body), timeout)
+        if reply is None or reply.message_type == MessageType.ERROR:
+            return None, "" if reply is None else reply.error_name
+        try:
+            interruption = reply.body[0] if options is None else json.loads(reply.body[0])["interruption_id"]
+        except (ValueError, TypeError, KeyError):
+            return None, ""
+        self.held.add(interruption)
+        return interruption, ""
+
+    async def begin(self, owner: str, reason: str, options: dict[str, bool] | None = None) -> str | None:
+        """One `Begin`, plain or with `options`, without any fallback."""
+        return (await self._begin(owner, reason, options))[0]
+
+    async def take(self, owner: str, reason: str) -> str | None:
+        """Section 5, "Taking the sound": the newest `Begin`, and the older forms by their error."""
+        interruption, error = await self._begin(owner, reason, {"release_audio": True, "resume": True})
+        if error == INVALID_ARGS:
+            interruption, error = await self._begin(owner, reason, {"release_audio": True})
+        elif error == UNKNOWN_METHOD:
+            interruption, error = await self._begin(owner, reason, None)
+        if interruption is None:
+            await self.reconcile(owner)
+        return interruption
+
+    async def reconcile(self, owner: str) -> None:
+        """End what the bridge holds for `owner` and this component does not know."""
+        try:
+            rows = json.loads(await self._call("Interruptions", "List") or "[]")
+        except ValueError:
+            return
+        for row in rows:
+            if row["owner"] == owner and row["id"] not in self.held:
+                await self.end(row["id"])
 
     async def guard(self, owner: str, reason: str) -> str | None:
-        return await self._call("Interruptions", "Guard", "ss", [owner, reason])
+        interruption = await self._call("Interruptions", "Guard", owner, reason)
+        if interruption is not None:
+            self.held.add(interruption)
+        return interruption
 
     async def end(self, interruption: str) -> None:
-        await self._call("Interruptions", "End", "s", [interruption])
+        self.held.discard(interruption)
+        await call(self.bus, self._message("Interruptions", "End", interruption), END_TIMEOUT)
 
     async def glance(self, request: dict[str, Any]) -> dict[str, Any] | None:
-        text = await self._call("Requests", "Glance", "s", [json.dumps(request)])
+        text = await self._call("Requests", "Glance", json.dumps(request))
         if text is None:
             return None
         try:
@@ -257,16 +315,16 @@ async def connect(address: str | None) -> MessageBus:
 def build(
     key: str, bus: MessageBus, *, trusted_origins: tuple[str, ...] = (), **options: Any
 ) -> ComponentModel:
-    """The fake model for a component key, wired to the bridge on `bus` (Glance)."""
+    """The fake model for a component key, wired to the bridge on `bus`."""
     from .ambient import AmbientModel
     from .assist import AssistModel
     from .glance import GlanceModel
 
+    ports = BridgePorts(bus)
     if key == "glance":
-        ports = BridgePorts(bus)
         return GlanceModel(trusted_origins=trusted_origins, interruptions=ports, requests=ports, **options)
     if key == "ambient":
-        return AmbientModel(**options)
+        return AmbientModel(interruptions=ports, **options)
     if key == "assist":
-        return AssistModel(**options)
+        return AssistModel(interruptions=ports, **options)
     raise ValueError(f"no fake component named {key}")

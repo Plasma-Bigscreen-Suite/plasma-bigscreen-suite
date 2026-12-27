@@ -13,7 +13,7 @@ ORIGIN = "http://127.0.0.1:9"
 
 
 def make(cls, **options):
-    """A factory: cls(**options), with the bridge ports when it is a Glance model."""
+    """A factory: cls(**options) with the bridge ports, and what only a Glance model takes."""
 
     def factory(bus):
         from bigscreen_contract.fakes.glance import GlanceModel
@@ -21,7 +21,7 @@ def make(cls, **options):
         if issubclass(cls, GlanceModel):
             ports = BridgePorts(bus)
             return cls(trusted_origins=(ORIGIN,), interruptions=ports, requests=ports, **options)
-        return cls(**options)
+        return cls(interruptions=BridgePorts(bus), **options)
 
     return factory
 

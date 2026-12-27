@@ -719,4 +719,7 @@ ASSIST = ComponentSpec(
 )
 
 SPECS: Mapping[str, ComponentSpec] = MappingProxyType({s.key: s for s in (GLANCE, AMBIENT, ASSIST)})
+# In get_state's `features`: the component follows "Who takes the sound" (section 5).
+SOUND_TAKEOVER = "sound_takeover"
+
 BASE_STATE_KEYS = ("protocol", "component", "version", "ready", "state", "capabilities")

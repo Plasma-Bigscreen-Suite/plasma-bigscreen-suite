@@ -10,6 +10,7 @@ from .. import spec
 from ..client import Target
 from ..registry import EXPIRY_WINDOW, QUIET_WINDOW, SIGNAL_WINDOW, check, expect
 from .common import expect_code, expect_ok, with_trusted
+from .takeover import expect_after_reply, expect_guard, expect_one_end, expect_take, prepare
 
 FOCUSED = ("interactive", "fullscreen")
 
@@ -283,6 +284,33 @@ async def interruption(target: Target) -> None:
         await target.state()
     interrupting = [c for c in bridge.calls if c.member in ("Begin", "Guard")]
     expect(not interrupting, f"a passive overlay must not call Begin or Guard (calls: {_calls(bridge)})")
+
+
+@check("glance.fullscreen_takes_the_sound", "5", components=["glance"], needs=["bridge"])
+async def fullscreen_takes_the_sound(target: Target) -> None:
+    """Fullscreen, pause_media absent or true: Begin asks for the sound, its reply is awaited, one End."""
+    for asked in ({}, {"pause_media": True}):
+        since = await prepare(target)
+        request = note_content("sound", presentation="fullscreen", **asked)
+        expect_ok(await target.call("show", **request), f"show fullscreen with {asked or 'no pause_media'}")
+        call = await expect_take(target, "glance", "glance_fullscreen")
+        await target.wait_state("fullscreen")
+        expect_ok(await target.call("dismiss"), "dismiss")
+        await expect_one_end(target, call)
+        await expect_after_reply(target, call, "surface", since)
+
+
+@check("glance.explicit_opt_out_guards", "5", components=["glance"], needs=["bridge"])
+async def explicit_opt_out_guards(target: Target) -> None:
+    """Fullscreen with pause_media: false calls Guard, never Begin, awaits its reply, one End."""
+    since = await prepare(target)
+    request = note_content("opt out", presentation="fullscreen", pause_media=False)
+    expect_ok(await target.call("show", **request), "show fullscreen with pause_media: false")
+    call = await expect_guard(target, "glance")
+    await target.wait_state("fullscreen")
+    expect_ok(await target.call("dismiss"), "dismiss")
+    await expect_one_end(target, call)
+    await expect_after_reply(target, call, "surface", since)
 
 
 @check("g5.no-bridge", "5", components=["glance"], needs=["bridge"])

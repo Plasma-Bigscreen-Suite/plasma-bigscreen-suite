@@ -12,6 +12,8 @@ from .model import ComponentModel, Refusal
 
 # Content refused while the session is locked (section 9).
 PRIVATE_TYPES = frozenset({"camera", "image", "video", "notification"})
+# Experiences whose media interruption policy is `never` (section 2): fullscreen is a Guard.
+NEVER_INTERRUPT = frozenset({"tv-controls"})
 PRIVATE_EXPERIENCES = frozenset({"camera", "cameras", "image", "video", "dashboard", "tv-controls"})
 EXPERIENCE_TYPES = {
     "camera": "camera",
@@ -21,14 +23,6 @@ EXPERIENCE_TYPES = {
     "video": "video",
     "dashboard": "experience",
 }
-
-
-class InterruptionPort(Protocol):
-    """The bridge's `Interruptions` interface (section 5); None from a call means no bridge."""
-
-    def begin(self, owner: str, reason: str) -> Awaitable[str | None]: ...
-    def guard(self, owner: str, reason: str) -> Awaitable[str | None]: ...
-    def end(self, interruption: str) -> Awaitable[None]: ...
 
 
 class RequestPort(Protocol):
@@ -54,28 +48,29 @@ class Overlay:
     started: float = 0.0
     timer: int | None = None
     expires_at: float = 0.0
+    called: str | None = None  # "take" or "guard" while focused, also when no bridge answered
     interruption: str | None = field(default=None, repr=False)
 
 
 class GlanceModel(ComponentModel):
     MAX_QUEUED = 8
+    FEATURES = (spec.SOUND_TAKEOVER,)
 
     def __init__(
         self,
         *,
         trusted_origins: Sequence[str] = (),
-        interruptions: InterruptionPort | None = None,
         requests: RequestPort | None = None,
         dashboard: bool = False,
+        default_pause_media: bool = True,  # the stored setting; True without the key (section 5)
         **kw: Any,
     ) -> None:
         self.trusted_origins = tuple(o.rstrip("/") for o in trusted_origins)
-        self.interruptions = interruptions
         self.requests = requests
         self.dashboard = dashboard
+        self.default_pause_media = default_pause_media
         self.active: Overlay | None = None
         self.queue: list[Overlay] = []
-        self.pending_ends: list[str] = []
         self._ids = itertools.count(1)
         self._request_ids = itertools.count(1)
         super().__init__(spec.GLANCE, **kw)
@@ -216,7 +211,7 @@ class GlanceModel(ComponentModel):
             priority=arguments.get("priority", 50),
             expandable=arguments.get("expandable", True),
             duration=arguments.get("duration", 30),
-            pause_media=arguments.get("pause_media", False),
+            pause_media=arguments.get("pause_media", self.default_pause_media),
             experience=experience,
         )
         return await self._arrive(overlay)
@@ -239,7 +234,7 @@ class GlanceModel(ComponentModel):
             priority=100,
             expandable=True,
             duration=0,
-            pause_media=arguments.get("pause_media", experience in ("camera", "cameras", "video")),
+            pause_media=arguments.get("pause_media", True),
             experience=experience,
             direct=True,
         )
@@ -316,30 +311,45 @@ class GlanceModel(ComponentModel):
 
     async def _activate(self, overlay: Overlay, presentation: str) -> None:
         await self._interrupt(overlay, presentation)
-        overlay.presentation = presentation
+        self._map(overlay, presentation)
         self.active = overlay
         self._start_timer(overlay)
 
     async def _interrupt(self, overlay: Overlay, presentation: str) -> None:
-        """Begin (or Guard) and wait for the reply before taking the keyboard (section 5)."""
-        if presentation == "passive" or overlay.presentation != "passive" or self.interruptions is None:
+        """Take the sound, or Guard, and wait for the reply before taking the keyboard (section 5)."""
+        if presentation == "passive" or self.interruptions is None:
             return
-        reason = f"glance:{overlay.experience or overlay.content_type}"
-        if overlay.pause_media and presentation == "fullscreen":
-            overlay.interruption = await self.interruptions.begin("glance", reason)
-        else:
-            overlay.interruption = await self.interruptions.guard("glance", reason)
+        takes = (
+            presentation == "fullscreen" and overlay.pause_media and overlay.experience not in NEVER_INTERRUPT
+        )
+        wanted = "take" if takes else "guard"
+        if overlay.called in ("take", wanted):  # what is held is enough
+            return
+        call = self.interruptions.take if takes else self.interruptions.guard
+        overlay.called = wanted
+        interruption = await call("glance", f"glance_{presentation}")
+        # A guard held until now ends only after the take was answered.
+        guard, overlay.interruption = overlay.interruption, interruption
+        if guard:
+            self.pending_ends.append(guard)
+            await self.settle()
+
+    def _map(self, overlay: Overlay, presentation: str) -> None:
+        if presentation != "passive" and overlay.presentation == "passive":
+            self.log("surface")
+        overlay.presentation = presentation
 
     async def _present(self, overlay: Overlay, presentation: str) -> None:
         focused = overlay.presentation != "passive"
         await self._interrupt(overlay, presentation)
         # State changes before the focus surface would be mapped (section 9).
-        overlay.presentation = presentation
+        self._map(overlay, presentation)
         if presentation == "passive" and focused:
             self._release(overlay)
             await self.settle()
 
     def _release(self, overlay: Overlay) -> None:
+        overlay.called = None
         if overlay.interruption:
             self.pending_ends.append(overlay.interruption)
             overlay.interruption = None
@@ -369,13 +379,6 @@ class GlanceModel(ComponentModel):
         self.active = None
         self._next()
         await self.settle()
-
-    async def settle(self) -> None:
-        """Send the `End` calls owed; called after the focus has been given back."""
-        while self.pending_ends:
-            interruption = self.pending_ends.pop(0)
-            if self.interruptions is not None:
-                await self.interruptions.end(interruption)
 
     # --- lock and test hooks -------------------------------------------------------------------
 

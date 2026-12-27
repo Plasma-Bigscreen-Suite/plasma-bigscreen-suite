@@ -54,3 +54,53 @@ async def test_lock_refuses_start_and_stops_a_session(ambient, ask):
     await ask("start")
     ambient.reset()
     assert ambient.state == "idle"
+
+
+class Port:
+    """A recording bridge; `during` runs inside `take`, before it answers."""
+
+    def __init__(self):
+        self.calls = []
+        self.during = lambda: None
+
+    async def take(self, owner, reason):
+        self.calls.append(("take", owner, reason))
+        self.during()
+        return "i1"
+
+    async def end(self, interruption):
+        self.calls.append(("end", interruption))
+
+
+TAKE = ("take", "ambient", "ambient_manual")
+
+
+async def test_a_start_takes_the_sound_and_a_stop_gives_it_back():
+    port = Port()
+    model = AmbientModel(interruptions=port)
+    ask = Asker(model)
+    port.during = lambda: port.calls.append(("shown", model.active))
+    await ask("start", reason="remote")
+    await ask("start")  # already shown: nothing more to take
+    assert port.calls == [TAKE, ("shown", False)]
+    assert model.active and [event for event, _ in model.journal] == ["surface"]
+    await ask("stop")
+    await ask("stop")
+    assert port.calls[2:] == [("end", "i1")]
+
+
+async def test_a_lock_while_taking_gives_the_sound_back():
+    port = Port()
+    model = AmbientModel(interruptions=port)
+    port.during = lambda: model.set_locked(True)
+    assert await Asker(model)("start") == "locked"
+    assert not model.active and port.calls == [TAKE, ("end", "i1")] and model.journal == []
+
+
+async def test_a_lock_gives_the_sound_back():
+    port = Port()
+    model = AmbientModel(interruptions=port)
+    await Asker(model)("start")
+    model.set_locked(True)
+    await model.settle()
+    assert port.calls == [TAKE, ("end", "i1")]

@@ -22,14 +22,17 @@ class Port:
 
     def __init__(self, model_ref):
         self.calls = []
+        self.reasons = []
         self.model_ref = model_ref
         self.reply = {"ok": True, "result": {"delivered": True}}
 
-    async def begin(self, owner, reason):
-        self.calls.append(("begin", owner, self.model_ref[0].state))
+    async def take(self, owner, reason):
+        self.reasons.append(reason)
+        self.calls.append(("take", owner, self.model_ref[0].state))
         return f"i{len(self.calls)}"
 
     async def guard(self, owner, reason):
+        self.reasons.append(reason)
         self.calls.append(("guard", owner, self.model_ref[0].state))
         return f"i{len(self.calls)}"
 
@@ -121,16 +124,65 @@ async def test_preemption_refused_when_the_queue_is_full(glance, ask):
     assert await ask("show", **note("high", priority=99)) == "busy"
 
 
-async def test_fullscreen_with_pause_media_begins_before_focus(glance, ask, port):
+async def test_fullscreen_with_pause_media_takes_the_sound_before_focus(glance, ask, port):
     await ask("show", content=IMAGE, presentation="fullscreen", pause_media=True)
-    assert port.calls == [("begin", "glance", "idle")]
+    assert port.calls == [("take", "glance", "idle")] and port.reasons == ["glance_fullscreen"]
     assert glance.get_state()["interruption"] is True and glance.state == "fullscreen"
     await ask("dismiss")
     assert port.calls[-1] == ("end", "i1", "idle")
 
 
+@pytest.mark.parametrize(
+    "stored, asked, call",
+    [
+        (None, {}, "take"),  # a settings file without the key
+        (True, {}, "take"),
+        (False, {}, "guard"),
+        (False, {"pause_media": True}, "take"),
+        (None, {"pause_media": False}, "guard"),
+    ],
+)
+async def test_the_stored_default_stands_in_for_an_absent_pause_media(clock, port, stored, asked, call):
+    kw = {} if stored is None else {"default_pause_media": stored}
+    model = port.model_ref[0] = GlanceModel(interruptions=port, clock=clock, wall=clock, **kw)
+    await Asker(model)("show", **note(presentation="fullscreen", **asked))
+    assert [c[0] for c in port.calls] == [call]
+
+
+async def test_an_experience_that_never_interrupts_is_a_guard(glance, ask, port):
+    await ask("open", experience="tv-controls")
+    assert port.calls == [("guard", "glance", "idle")]
+    await ask("dismiss")
+    show = {"content": {"type": "experience", "experience": "tv-controls"}, "presentation": "fullscreen"}
+    await ask("show", pause_media=True, **show)
+    assert [c[0] for c in port.calls] == ["guard", "end", "guard"]
+
+
+async def test_interactive_to_fullscreen_takes_the_sound_and_then_ends_the_guard(glance, ask, port):
+    await ask("show", content=IMAGE, presentation="interactive")
+    await ask("expand")
+    assert [c[:2] for c in port.calls] == [("guard", "glance"), ("take", "glance"), ("end", "i1")]
+    assert port.reasons == ["glance_interactive", "glance_fullscreen"]
+    await ask("dismiss")
+    assert port.calls[-1] == ("end", "i2", "idle") and len(port.calls) == 4
+
+
+async def test_the_guard_is_not_ended_while_the_sound_is_being_taken(glance, ask, port):
+    await ask("show", content=IMAGE, presentation="interactive")
+    take = port.take
+
+    async def slow(owner, reason):
+        await glance.settle()  # as the adapter's timer does at any time
+        assert port.calls == [("guard", "glance", "idle")]
+        return await take(owner, reason)
+
+    port.take = slow
+    await ask("expand")
+    assert [c[0] for c in port.calls] == ["guard", "take", "end"]
+
+
 async def test_focus_without_pause_media_is_a_guard(glance, ask, port):
-    await ask("show", content=CAMERA)
+    await ask("show", content=CAMERA, pause_media=False)
     assert port.calls == []
     await ask("expand")
     assert port.calls == [("guard", "glance", "passive")] and glance.state == "fullscreen"

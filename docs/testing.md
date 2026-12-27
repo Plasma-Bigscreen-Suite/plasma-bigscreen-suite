@@ -129,15 +129,27 @@ part of the contract and no real component has it:
 | `SetState(s state)` | Forces the `State` property and `get_state.state` (for example Glance `fullscreen`), until `Reset`. |
 | `SetLocked(b locked)` | Acts as if the screensaver lock changed. |
 | `FailNext(s command, s code)` | The next call of `command` answers with that error code. |
-| `Reset()` | Back to the quiet state. |
+| `Journal() -> s` | A JSON list of `["surface" \| "sound", time]`: when a surface that takes the keyboard was mapped, or a sound started, in seconds of the monotonic clock (Python's `time.monotonic()`). |
+| `Reset()` | Back to the quiet state, with an empty journal. |
 
-The fake Glance calls the bridge's `Begin` (fullscreen with `pause_media`) or `Guard` (other
-focused overlays) before it changes `State` and `End` after it gives focus back; it forwards a
-camera without `sources` through `Requests.Glance`. The kit's fake bridge
-(`bigscreen_contract.fakes.bridge.FakeBridge`) takes the options of `Begin` and `End`: set `sound` to
-what it answers as `players`, read `ended` for the `resume` that applied to each interruption, and
-set `begin_options` to act as an older bridge. The fake Assist activates when it has a
-microphone and Home Assistant and stays `listening` until `cancel`. The fake Ambient starts on
+The checks of "Who takes the sound" (section 5) read `Journal`, because neither a mapped surface nor
+a sound shows on the bus, and `State` may change before the bridge answers. A component's own launch
+script for the kit can serve that one method at the same object path to have its order checked.
+Without it those checks still cover the calls, their options and the `End`, and their result says
+"order not checked".
+
+The fakes follow "Who takes the sound" (section 5) and list `sound_takeover` in `features`. The fake
+Glance takes the sound (fullscreen, unless `pause_media` is false) or calls `Guard` (other focused
+overlays) before it changes `State`, and calls `End` after it gives focus back; `GlanceModel`'s
+`default_pause_media` is the stored setting. The fake Assist holds the sound for a turn, the fake
+Ambient from `start` to `stop`. The fake Glance forwards a camera without `sources` through
+`Requests.Glance`.
+
+The kit's fake bridge (`bigscreen_contract.fakes.bridge.FakeBridge`) takes the options of `Begin` and
+`End`: set `sound` to what it answers as `players`, read `ended` for the `resume` that applied to each
+interruption and `calls` for every `Begin`, `Guard` and `End` with its arguments, options, id, `time`
+and `replied`, and set `begin_options` to act as an older bridge. The fake Assist activates when it
+has a microphone and Home Assistant and stays `listening` until `cancel`. The fake Ambient starts on
 an explicit `start` whatever else runs; only the lock refuses it.
 
 From Python, `bigscreen_contract.fakes.service.serve(bus, model)` serves a model on a `dbus-next`
@@ -179,11 +191,13 @@ Generated with `bigscreen-contract list --markdown`. Sections are those of contr
 | `c1.arguments.set_muted` | 4 | assist | - | Every invalid argument of set_muted is refused, valid ones are accepted. |
 | `a3.start-stop` | 3 | ambient | - | start is active, stop is idle, next needs a session, reason has a fixed form. |
 | `a3.configure` | 3 | ambient | - | Each setting round-trips into the result and into get_state; immich shows ids only. |
+| `ambient.manual_takes_the_sound` | 5 | ambient | bridge | A start by a person asks for the sound, maps nothing before the reply, and sends one End. |
 | `a9.lock` | 9 | ambient | lock | Locked: a running session stops and start is refused. |
 | `a9.start-overrides` | 9 | ambient | peers | An explicit start runs even while Glance is fullscreen, Assist listens and a video plays. |
 | `s4.mute` | 4 | assist | - | set_muted answers {muted} and microphone.muted follows. |
 | `s4.wake-word` | 4 | assist | - | set_wake_word answers the wake_word object; enabled with mode off and unknown modes are refused. |
 | `s4.activate-cancel` | 4 | assist | - | activate is ok or unavailable; cancel is always ok and returns to idle. |
+| `assist.speech_takes_the_sound` | 5 | assist | bridge | A turn asks for the sound at its start, is silent until the reply, and sends one End. |
 | `s9.lock` | 9 | assist | lock | Locked: activate is refused. |
 | `g2.show-notification` | 2 | glance | - | show of a notification: an overlay_id, State passive, active describes it. |
 | `g2.content-rules` | 2 | glance | - | Content rules of section 2: types, message length, item and camera counts. |
@@ -198,6 +212,8 @@ Generated with `bigscreen-contract list --markdown`. Sections are those of contr
 | `g2.toggle` | 2 | glance | - | toggle: not_found when idle, passive to fullscreen and back. |
 | `g2.dismiss` | 2 | glance | - | dismiss of the active overlay, of a queued one by id, and of all. |
 | `g5.interruption` | 5 | glance | bridge | Fullscreen with pause_media calls Begin, End after focus is back; passive calls neither. |
+| `glance.fullscreen_takes_the_sound` | 5 | glance | bridge | Fullscreen, pause_media absent or true: Begin asks for the sound, its reply is awaited, one End. |
+| `glance.explicit_opt_out_guards` | 5 | glance | bridge | Fullscreen with pause_media: false calls Guard, never Begin, awaits its reply, one End. |
 | `g5.no-bridge` | 5 | glance | bridge | Without the bridge on the bus, pause_media does nothing and Glance carries on. |
 | `g6.forward` | 6 | glance | bridge | A camera with an entity and no sources goes to Home Assistant through the bridge. |
 | `g9.lock` | 9 | glance | lock | Locked: what shows is dismissed; private content and tv-controls are refused. |
@@ -222,6 +238,11 @@ text message.
 - `busy`, `timeout`, `internal`, `not_ready` (except Ambient `next` while idle): they cannot be
   forced from outside; every reply is still checked against the closed list.
 - Floats for whole-number arguments (`50.0` for a priority): JSON parsers differ.
+- Whether a component waits for the bridge before it maps a surface or makes a sound, unless it
+  serves `Journal` (above). `glance.fullscreen_takes_the_sound` also assumes that no stored
+  `default_pause_media: false` is in the settings of the component under test.
+- The fallbacks for older bridges, the reconciling and the held follow-ups of section 5, against a
+  real component: the kit's bridge is a current one.
 - Mapping and focus (section 9: State before the focus surface is mapped, Begin before mapping,
   stacking): there is no compositor in the kit. These belong to the cross-repository tests under
   a headless KWin.

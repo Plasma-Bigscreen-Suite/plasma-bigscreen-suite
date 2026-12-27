@@ -77,3 +77,64 @@ async def test_locked(assist, ask):
     assist.set_locked(True)
     assert assist.state == "idle" and assist.last_outcome == "cancelled"
     assert await ask("activate") == "locked"
+
+
+class Port:
+    """A recording bridge; `during` runs inside `take`, before it answers."""
+
+    def __init__(self):
+        self.calls = []
+        self.during = lambda: None
+
+    async def take(self, owner, reason):
+        self.calls.append(("take", owner, reason))
+        self.during()
+        return "i1"
+
+    async def end(self, interruption):
+        self.calls.append(("end", interruption))
+
+
+TAKE = ("take", "assist", "assist_speech")
+
+
+async def test_a_turn_holds_the_sound_from_its_start_to_its_end():
+    port = Port()
+    model = AssistModel(interruptions=port)
+    ask = Asker(model)
+    await ask("activate")
+    await ask("activate")
+    assert port.calls == [TAKE] and model.get_state()["features"] == ["sound_takeover"]
+    assert model.step() == "processing" and model.journal == []
+    assert model.step() == "responding" and [event for event, _ in model.journal] == ["sound"]
+    model.step()
+    await model.settle()
+    await ask("cancel")
+    assert port.calls == [TAKE, ("end", "i1")]
+
+
+async def test_nothing_is_spoken_while_the_sound_is_being_taken():
+    port = Port()
+    model = AssistModel(interruptions=port)
+    seen = []
+    port.during = lambda: seen.extend(model.step() for _ in range(3))
+    await Asker(model)("activate")
+    assert seen == ["processing"] * 3 and model.journal == []
+    assert model.step() == "responding"
+
+
+async def test_a_turn_that_ended_while_taking_gives_the_sound_back():
+    port = Port()
+    model = AssistModel(interruptions=port)
+    port.during = lambda: model.set_locked(True)
+    await Asker(model)("activate")
+    assert model.state == "idle" and port.calls == [TAKE, ("end", "i1")] and model.hold is None
+
+
+async def test_reset_gives_the_sound_back():
+    port = Port()
+    model = AssistModel(interruptions=port)
+    await Asker(model)("activate")
+    model.reset()
+    await model.settle()
+    assert port.calls == [TAKE, ("end", "i1")]

@@ -394,7 +394,136 @@ class SlowCancel(AssistModel):
         return await super().handle(command, arguments)
 
 
+# --- taking the sound (section 5) ---------------------------------------------------------------
+
+
+class ReleasedGlance(GlanceModel):
+    """As released before the policy: no feature, and a fullscreen show only guards."""
+
+    FEATURES = ()
+
+    def __init__(self, **kw):
+        super().__init__(default_pause_media=False, **kw)
+
+
+class ReleasedAssist(AssistModel):
+    FEATURES = ()
+
+    async def take_sound(self, reason):
+        pass
+
+
+class ReleasedAmbient(AmbientModel):
+    FEATURES = ()
+
+    async def take_sound(self, reason):
+        pass
+
+
+class MapsBeforeReply(GlanceModel):
+    async def _interrupt(self, overlay, presentation):
+        if presentation != "passive":
+            self.log("surface")
+        await super()._interrupt(overlay, presentation)
+
+
+class OptOutTakes(GlanceModel):
+    async def _show(self, arguments):
+        return await super()._show({**arguments, "pause_media": True})
+
+
+class DefaultOnlyGuards(GlanceModel):
+    def __init__(self, **kw):
+        super().__init__(default_pause_media=False, **kw)
+
+
+class SpeaksBeforeReply(AssistModel):
+    async def take_sound(self, reason):
+        self.log("sound")
+        await super().take_sound(reason)
+
+
+class AssistTakesNothing(AssistModel):
+    async def take_sound(self, reason):
+        pass
+
+
+class AssistPlainBegin(AssistModel):
+    async def take_sound(self, reason):
+        self.hold = await self.interruptions.begin("assist", reason)
+
+
+class AssistForgetsResume(AssistModel):
+    async def take_sound(self, reason):
+        self.hold = await self.interruptions.begin("assist", reason, {"release_audio": True})
+
+
+class AmbientMapsBeforeReply(AmbientModel):
+    async def take_sound(self, reason):
+        self.log("surface")
+        await super().take_sound(reason)
+
+
+class AmbientNeverMaps(AmbientModel):
+    def log(self, event):
+        pass
+
+
+class AmbientOwnReason(AmbientModel):
+    async def take_sound(self, reason):
+        await super().take_sound("slideshow")
+
+
+class AmbientTakesTwice(AmbientModel):
+    async def take_sound(self, reason):
+        await super().take_sound(reason)
+        self.give_back()
+        await super().take_sound(reason)
+
+
+class AmbientNeverEnds(AmbientModel):
+    async def settle(self):
+        self.pending_ends.clear()
+
+
+def ending_twice(base):
+    """A subclass of `base` that sends every `End` two times."""
+
+    class EndsTwice(base):
+        async def settle(self):
+            self.pending_ends[:] = [held for held in self.pending_ends for _ in range(2)]
+            await super().settle()
+
+    return EndsTwice
+
+
+GlanceEndsTwice = ending_twice(GlanceModel)
+AssistEndsTwice = ending_twice(AssistModel)
+AmbientEndsTwice = ending_twice(AmbientModel)
+
+FULLSCREEN = "glance.fullscreen_takes_the_sound"
+OPT_OUT = "glance.explicit_opt_out_guards"
+SPEECH = "assist.speech_takes_the_sound"
+MANUAL = "ambient.manual_takes_the_sound"
+
 MUTANTS = {
+    "MapsBeforeReply": (MapsBeforeReply, None, FULLSCREEN, "before the bridge answered"),
+    "DefaultOnlyGuards": (DefaultOnlyGuards, None, FULLSCREEN, "must call Begin"),
+    "GlanceEndsTwice": (GlanceEndsTwice, None, FULLSCREEN, "exactly one End"),
+    "OptOutTakes": (OptOutTakes, None, OPT_OUT, "must call Guard"),
+    "OptOutMapsBeforeReply": (MapsBeforeReply, None, OPT_OUT, "before the bridge answered"),
+    "OptOutEndsTwice": (GlanceEndsTwice, None, OPT_OUT, "exactly one End"),
+    "SpeaksBeforeReply": (SpeaksBeforeReply, None, SPEECH, "before the bridge answered"),
+    "AssistTakesNothing": (AssistTakesNothing, None, SPEECH, "no Begin or Guard"),
+    "AssistPlainBegin": (AssistPlainBegin, None, SPEECH, "release_audio: true"),
+    "AssistForgetsResume": (AssistForgetsResume, None, SPEECH, "resume: true"),
+    "AssistEndsTwice": (AssistEndsTwice, None, SPEECH, "exactly one End"),
+    "AmbientMapsBeforeReply": (AmbientMapsBeforeReply, None, MANUAL, "before the bridge answered"),
+    "AmbientNeverMaps": (AmbientNeverMaps, None, MANUAL, "recorded no surface"),
+    "AmbientOwnReason": (AmbientOwnReason, None, MANUAL, "ambient_manual"),
+    "AmbientTakesTwice": (AmbientTakesTwice, None, MANUAL, "exactly one Begin or Guard"),
+    "AmbientNeverEnds": (AmbientNeverEnds, None, MANUAL, "no End"),
+    "AmbientEndsTwice": (AmbientEndsTwice, None, MANUAL, "exactly one End"),
     "CoercesTypes": (CoercesTypes, None, "c1.arguments.configure", 'interval="50"'),
     "ForgetsIds": (ForgetsIds, None, "c1.idempotent", "must return exactly the first reply"),
     "ExecutesTwice": (ExecutesTwice, None, "c1.idempotent", "ran the command again"),
@@ -451,6 +580,13 @@ MUTANTS = {
     "WrongOutcome": (WrongOutcome, None, "s4.activate-cancel", "must be cancelled"),
 }
 
+# Released before section 5's policy: (model, the checks that must be skipped).
+RELEASED = {
+    "ReleasedGlance": (ReleasedGlance, (FULLSCREEN, OPT_OUT)),
+    "ReleasedAssist": (ReleasedAssist, (SPEECH,)),
+    "ReleasedAmbient": (ReleasedAmbient, (MANUAL,)),
+}
+
 # Allowed by the contract: (model, check id, a text the passing detail contains).
 PASSING = {
     "ExtraCapability": (ExtraCapability, "c1.capabilities", "zz_extra"),
@@ -459,6 +595,7 @@ PASSING = {
     "NoMicrophone": (NoMicrophone, "s4.activate-cancel", "activate: unavailable"),
     "NoMicrophoneLocked": (NoMicrophone, "s9.lock", ""),
     "NoMicrophoneState": (NoMicrophone, "c1.state-property", None),
+    "NoMicrophoneTakeover": (NoMicrophone, SPEECH, None),
     "OtherEndsAround": (OtherEndsAround, "g5.interruption", "State seen during Begin"),
     "LateInterruption": (LateInterruption, "g5.interruption", "State seen during Begin"),
     "SlowCancel": (SlowCancel, "s4.activate-cancel", "activate: ok"),

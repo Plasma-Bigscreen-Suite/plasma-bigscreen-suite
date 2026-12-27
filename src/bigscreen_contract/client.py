@@ -64,10 +64,12 @@ def parse_reply(text: str, seconds: float = 0.0) -> Reply:
 class SignalLog:
     state_changed: list[float] = field(default_factory=list)
     properties: list[tuple[float, dict[str, Any], list[str]]] = field(default_factory=list)
+    overlay_events: list[str] = field(default_factory=list)  # Glance's OverlayEvent (section 2)
 
     def clear(self) -> None:
         self.state_changed.clear()
         self.properties.clear()
+        self.overlay_events.clear()
 
     def state_updates(self, interface: str) -> list[float]:
         """Times of PropertiesChanged signals naming State (changed or invalidated)."""
@@ -169,6 +171,8 @@ class Target:
         now = time.monotonic()
         if message.interface == self.spec.interface and message.member == "StateChanged":
             self.signals.state_changed.append(now)
+        elif message.interface == self.spec.interface and message.member == "OverlayEvent":
+            self.signals.overlay_events.append(str(message.body))
         elif message.interface == PROPERTIES and message.member == "PropertiesChanged":
             interface, changed, invalidated = message.body
             if interface == self.spec.interface:

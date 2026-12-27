@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import uuid
 from collections.abc import Awaitable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -77,7 +78,6 @@ class GlanceModel(ComponentModel):
         self.active: Overlay | None = None
         self.queue: list[Overlay] = []
         self._ids = itertools.count(1)
-        self._request_ids = itertools.count(1)
         self._selecting = False
         super().__init__(spec.GLANCE, **kw)
 
@@ -195,7 +195,7 @@ class GlanceModel(ComponentModel):
         """Ask Home Assistant through the bridge (section 6); whether that was delivered."""
         if self.requests is None:
             return False
-        request_id = f"r-{next(self._request_ids)}"
+        request_id = str(uuid.uuid4())  # never one of before a restart (section 6)
         reply = await self.requests.glance(
             {"request_id": request_id, "command": command, "arguments": arguments}
         )
@@ -276,6 +276,7 @@ class GlanceModel(ComponentModel):
                     existing.priority = overlay.priority
                     existing.expandable = overlay.expandable
                     existing.refs = overlay.refs
+                    self._restart(existing, overlay.duration)
                     return {"overlay_id": existing.overlay_id}
         active = self.active
         preempts = active is not None and not active.direct and overlay.priority > active.priority
@@ -332,6 +333,15 @@ class GlanceModel(ComponentModel):
         overlay.expires_at = round(self.wall() + overlay.remaining, 3)
         if overlay.duration:
             overlay.timer = self.schedule(overlay.remaining, lambda: self._expire(overlay))
+
+    def _restart(self, overlay: Overlay, duration: float) -> None:
+        """What replaced the content of `overlay` brings its own time."""
+        overlay.duration = overlay.remaining = duration
+        if overlay is self.active:
+            if overlay.timer is not None:
+                self.cancel(overlay.timer)
+                overlay.timer = None
+            self._start_timer(overlay)
 
     def _expire(self, overlay: Overlay) -> None:
         if self.active is overlay:

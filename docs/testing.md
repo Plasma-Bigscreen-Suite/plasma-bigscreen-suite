@@ -151,7 +151,8 @@ The kit's fake bridge (`bigscreen_contract.fakes.bridge.FakeBridge`) takes the o
 `End`: set `sound` to what it answers as `players`, read `ended` for the `resume` that applied to each
 interruption and `calls` for every `Begin`, `Guard` and `End` with its arguments, options, id, `time`
 and `replied`, set `begin_options` to act as an older bridge, and set `limit` (64) to the number of
-interruptions from which `Begin` and `Guard` answer `Busy`. The fake Assist activates when it
+interruptions from which `Begin` and `Guard` answer `Busy`, and `card_select` to `False` for a Glance
+that does not list it. The fake Assist activates when it
 has a microphone and Home Assistant and stays `listening` until `cancel`. The fake Ambient starts on
 an explicit `start` whatever else runs; only the lock refuses it.
 
@@ -219,9 +220,9 @@ Generated with `bigscreen-contract list --markdown`. Sections are those of contr
 | `glance.explicit_opt_out_guards` | 5 | glance | bridge | Fullscreen with pause_media: false, and tv-controls always: Guard, its reply awaited, one End. |
 | `glance.card_strict` | 2 | glance | - | A malformed card is invalid_request; another schema or an unknown layout is unsupported. |
 | `glance.card_size` | 2 | glance | - | A card of 12000 bytes of compact UTF-8 JSON is shown; one byte more is invalid_request. |
-| `glance.card_layouts` | 2 | glance | - | get_state names schema 1, the seven layouts and card_select, and shows a card of each layout. |
-| `glance.card_locked` | 2 | glance | lock | Locked: a card is refused, whatever its layout. |
-| `glance.card_expiry` | 2 | glance | - | A card with a ref needs expires, and goes after the shorter of duration and expires. |
+| `glance.card_layouts` | 2 | glance | - | get_state names schema 1, the seven layouts and card_select; a small and a full card of each show. |
+| `glance.card_locked` | 2 | glance | lock | Locking dismisses a card that is shown, and a card is refused, whatever its layout. |
+| `glance.card_expiry` | 2 | glance | - | A ref needs expires; a card goes after min(duration, expires), also replaced by key; no ref is told. |
 | `g5.no-bridge` | 5 | glance | bridge | Without the bridge on the bus, pause_media does nothing and Glance carries on. |
 | `g6.forward` | 6 | glance | bridge | A camera with an entity and no sources goes to Home Assistant through the bridge. |
 | `g9.lock` | 9 | glance | lock | Locked: what shows is dismissed; private content and tv-controls are refused. |

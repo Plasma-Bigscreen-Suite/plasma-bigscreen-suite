@@ -142,7 +142,8 @@ class FakeBridge:
 
     `on_begin` and `on_end` run inside the call, before it answers, so a check can read the
     component's `State` at that moment; what they return is stored as the call's `observed`.
-    `connected` is whether a Home Assistant client is connected (it decides `Requests.Glance`).
+    `connected` is whether a Home Assistant client is connected (it decides `Requests.Glance`), and
+    `card_select` whether Glance's features list that name (the real bridge reads its state).
 
     It has no players. `sound` is what `Begin` answers as `players` when asked for the sound, and
     `ended` lists each interruption that ended with the `resume` that applied: what `End` said, else
@@ -163,6 +164,7 @@ class FakeBridge:
         self.on_begin: Hook | None = None
         self.on_end: Hook | None = None
         self.connected = True
+        self.card_select = True
         self._ids = itertools.count(1)
         self._interfaces = (_Interruptions(self), _Requests(self))
         self.running = False
@@ -278,6 +280,8 @@ class FakeBridge:
             return _envelope("", "invalid_request", "not a request")
         self.record("Glance", request)
         request_id = request["request_id"]
+        if request.get("command") == "select" and not self.card_select:
+            return _envelope(request_id, "unsupported", "this Glance does not offer selections")
         if not _allowed(request):
             return _envelope(request_id, "invalid_request", "only a card's ref or a camera without sources")
         if not self.connected:

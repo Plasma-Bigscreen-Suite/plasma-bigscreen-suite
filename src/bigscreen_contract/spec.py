@@ -13,8 +13,10 @@ from __future__ import annotations
 import json
 import math
 import re
+import unicodedata
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from ipaddress import IPv4Address, IPv6Address
 from types import MappingProxyType
 from typing import Any
 from urllib.parse import urlsplit
@@ -64,6 +66,7 @@ class Arg:
     minimum: float | None = None
     maximum: float | None = None
     integer: bool = False  # only whole numbers
+    plain: bool = False  # the text rules of a card, and for a URL those of its image
     pattern: str | None = None  # full match
     min_length: int | None = None
     max_length: int | None = None
@@ -110,7 +113,24 @@ class ComponentSpec:
 
 
 def _is_number(value: object) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # an integer no double can hold
+        return False
+
+
+def _is_integral(value: object) -> bool:
+    """`1` and `1.0` are the same number; `True` is none."""
+    return (isinstance(value, int) and not isinstance(value, bool)) or (
+        isinstance(value, float) and value.is_integer()
+    )
+
+
+def _is_plain(text: str) -> bool:
+    """No character of the Unicode category Cc and no lone surrogate."""
+    return not any(unicodedata.category(c) in ("Cc", "Cs") for c in text)
 
 
 def _has_control(text: str) -> bool:
@@ -131,6 +151,32 @@ def url_problem(value: object) -> str | None:
         return "must be an http or https URL"
     if parts.username is not None or parts.password is not None:
         return "must not carry a user name or password"
+    return None
+
+
+_LABEL = r"(?!-)[A-Za-z0-9_-]{1,63}(?<!-)"
+_HOST_NAME = re.compile(rf"(?=.{{1,253}}\Z){_LABEL}(?:\.{_LABEL})*\.?")
+
+
+def card_image_problem(value: object) -> str | None:
+    """Section 2 "Cards", the rules of `image`, on their own: no URL library is asked."""
+    if not isinstance(value, str) or not re.fullmatch(r"(?:[!#$&-;=?-\[\]_a-z~]|%[0-9A-Fa-f]{2})+", value):
+        return "has a character a URL cannot have"
+    parts = re.match(
+        r"(?i:https?)://(?:\[([0-9A-Fa-f:.]+)\]|([A-Za-z0-9._-]+))(?::([0-9]*))?(?=[/?#]|$)", value
+    )
+    if parts is None or (parts[3] and not 1 <= int(parts[3]) <= 65535):
+        return "must be an http or https URL with a host, a valid port if any, and no user name"
+    address, name = parts[1], parts[2]
+    try:
+        if address:
+            IPv6Address(address)
+        elif name.removesuffix(".").rpartition(".")[2].isdecimal():
+            IPv4Address(name)
+        elif not _HOST_NAME.fullmatch(name):
+            return "has a host that is not a valid name"
+    except ValueError:
+        return "has a host that is not a valid IP address"
     return None
 
 
@@ -184,7 +230,7 @@ def value_problem(arg: Arg, value: object, where: str = "") -> str | None:
             return f"{name} must be a string"
         if arg.choices and value not in arg.choices:
             return f"{name} must be one of: {', '.join(arg.choices)}"
-        if _has_control(value):
+        if _has_control(value) or (arg.plain and not _is_plain(value)):
             return f"{name} must not contain control characters"
         if arg.max_length is not None and len(value) > arg.max_length:
             return f"{name} is longer than {arg.max_length} characters"
@@ -211,7 +257,7 @@ def value_problem(arg: Arg, value: object, where: str = "") -> str | None:
             return f"{name} must be a string of 1 to 64 characters or a number"
         return None
     if kind == "url":
-        problem = url_problem(value)
+        problem = card_image_problem(value) if arg.plain else url_problem(value)
         if problem is None and arg.max_length is not None and len(value) > arg.max_length:
             problem = f"is longer than {arg.max_length} characters"
         return f"{name} {problem}" if problem else None
@@ -254,8 +300,15 @@ def _candidates(arg: Arg) -> list[object]:
     if kind == "url":
         # Scheme and user-info are probed by the Glance checks: they may also answer `untrusted`.
         out: list[object] = [1, True, [], {}, "", "not a url", EXAMPLE_ORIGIN + "/" + "a" * MAX_URL_LENGTH]
+        if arg.max_length is not None:
+            out.append(EXAMPLE_ORIGIN + "/" + "a" * (arg.max_length - len(EXAMPLE_ORIGIN)))
+        if arg.plain:
+            broken = ("\n", "\x85", "\u00e9", " ", "|", "%", "%4", "%zz")
+            out += [f"{EXAMPLE_ORIGIN}/a{text}" for text in broken]
     elif kind == "str":
         out = [1, True, [], {}, "a\x07b", "zz not valid!", ""]
+        if arg.plain:
+            out += ["a\nb", "a\x85b"]
         if arg.max_length is not None:
             out.append("a" * (arg.max_length + 1))
         if arg.min_length:
@@ -489,6 +542,7 @@ EXPERIENCE_PARAMS: Mapping[str, tuple[Arg, ...]] = MappingProxyType(
 CARDS = "cards"  # in get_state's `features`
 CARD_SELECT = "card_select"  # likewise
 CARD_SCHEMA = 1
+MAX_CARD_NUMBER = 1e308  # in a chart, either side of zero
 MAX_CARD_BYTES = 12000  # the whole content object, as compact JSON in UTF-8
 CARD_LAYOUTS = ("text", "key_value", "list", "poster_grid", "chart", "comparison", "steps")
 CARD_REF = Arg(
@@ -497,10 +551,11 @@ CARD_REF = Arg(
 
 
 def _text(name: str, longest: int, example: str, *, required: bool = False, shortest: int = 1) -> Arg:
-    return Arg(name, "str", required=required, min_length=shortest, max_length=longest, example=example)
+    bounds = {"min_length": shortest, "max_length": longest}
+    return Arg(name, "str", required=required, plain=True, example=example, **bounds)
 
 
-CARD_IMAGE = Arg("image", "url", max_length=1024, example=IMAGE_URL)
+CARD_IMAGE = Arg("image", "url", plain=True, max_length=1024, example=IMAGE_URL)
 # What an item of each layout may have, and the required part of an example.
 _ITEM_FIELDS: Mapping[str, tuple[Arg, ...]] = MappingProxyType(
     {
@@ -523,7 +578,14 @@ _ITEM_FIELDS: Mapping[str, tuple[Arg, ...]] = MappingProxyType(
         ),
         "chart": (
             _text("label", 32, "Monday", required=True),
-            Arg("value", "number", required=True, example=3.5),
+            Arg(
+                "value",
+                "number",
+                required=True,
+                minimum=-MAX_CARD_NUMBER,
+                maximum=MAX_CARD_NUMBER,
+                example=3.5,
+            ),
         ),
         "comparison": (
             _text("label", 64, "Target", required=True),
@@ -561,7 +623,7 @@ CARD_COMMON = (
     TYPE,
     Arg("schema", "number", required=True, minimum=CARD_SCHEMA, maximum=CARD_SCHEMA, example=CARD_SCHEMA),
     Arg("layout", "str", required=True, choices=CARD_LAYOUTS, example="text"),
-    Arg("title", "str", required=True, example="Answer", **TEXT),
+    _text("title", 200, "Answer", required=True),
     _text("summary", 500, "In short"),
     Arg("state", "str", choices=("ready", "empty", "offline", "error"), example="ready"),
     Arg("page_size", "number", minimum=1, maximum=8, integer=True, example=6),
@@ -612,7 +674,7 @@ CARD_EXAMPLES: Mapping[str, Mapping[str, object]] = MappingProxyType(
 def card_unsupported(card: Mapping[str, Any]) -> str | None:
     """Why a card is `unsupported`: a well-formed schema or layout this Glance does not offer."""
     schema, layout = card.get("schema"), card.get("layout")
-    if not _is_number(schema) or schema % 1:
+    if not _is_integral(schema):
         return None
     if schema != CARD_SCHEMA:
         return f"schema must be {CARD_SCHEMA}"
@@ -630,11 +692,11 @@ def card_problem(card: dict[str, Any], where: str = "content.") -> str | None:
     """Why a card is `invalid_request`. One that is `unsupported` is not judged further."""
     if card_unsupported(card):
         return None
-    if _card_bytes(card) > MAX_CARD_BYTES:
-        return f"{where[:-1]} is larger than {MAX_CARD_BYTES} bytes"
     layout = card.get("layout")
     if layout not in CARD_LAYOUTS:
         return f"{where}layout must be one of: {', '.join(CARD_LAYOUTS)}"
+    if _card_bytes(card) > MAX_CARD_BYTES:
+        return f"{where[:-1]} is larger than {MAX_CARD_BYTES} bytes"
     problem = object_problem(card_fields(layout), card, where)
     if problem:
         return problem
@@ -656,6 +718,36 @@ def card_problem(card: dict[str, Any], where: str = "content.") -> str | None:
 def _card_bytes(card: Mapping[str, object]) -> int:
     text = json.dumps(card, separators=(",", ":"), ensure_ascii=False)
     return len(text.encode("utf-8", "surrogatepass"))
+
+
+def _longest(arg: Arg) -> object:
+    """The value of a card field at its upper bound."""
+    if arg.kind == "url":
+        return EXAMPLE_ORIGIN + "/" + "a" * (arg.max_length - len(EXAMPLE_ORIGIN) - 1)  # type: ignore[operator]
+    if arg.kind == "number":
+        return arg.maximum
+    if arg.kind == "list":
+        return [_longest(arg.items)] * arg.max_items  # type: ignore[arg-type, operator]
+    if arg.kind == "object":
+        return {sub.name: _longest(sub) for sub in arg.fields or ()}
+    if arg.pattern or arg.choices:
+        return arg.example
+    return "a" * arg.max_length  # type: ignore[operator]
+
+
+def full_card(layout: str) -> dict[str, Any]:
+    """A card with every field at its upper bound. Only the first item is (the size rule); the others
+    are as short as they can be. No Glance trusts the origin of its image."""
+    card = {arg.name: _longest(arg) for arg in card_fields(layout) if arg.name not in ("type", "items")}
+    fields = CARD_ITEMS[layout].fields or ()
+    shortest: dict[str, object] = {arg.name: "a" for arg in fields if arg.required}
+    if layout == "chart":
+        shortest["value"] = -MAX_CARD_NUMBER
+    if layout == "comparison":
+        shortest["values"] = [""] * 4
+    count = next(arg.max_items for arg in card_fields(layout) if arg.name == "items")
+    items = [_longest(CARD_ITEMS[layout]), *[shortest] * (count - 1)]  # type: ignore[operator]
+    return {**card, "type": "card", "layout": layout, "items": items}
 
 
 def card_of_size(size: int) -> dict[str, object]:

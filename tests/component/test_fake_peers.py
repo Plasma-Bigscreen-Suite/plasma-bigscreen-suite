@@ -241,6 +241,14 @@ async def test_glance_requests(bridge, client, request_, code):
         assert reply["error"]["code"] == code and bridge.requests == []
 
 
+async def test_a_selection_from_a_glance_without_card_select_is_unsupported(bridge, client):
+    bridge.card_select = False
+    arguments = {"overlay_id": "o-1", "ref": "a" * 22}
+    request = {"request_id": "r", "command": "select", "arguments": arguments}
+    assert (await BridgePorts(client).glance(request))["error"]["code"] == "unsupported"
+    assert bridge.requests == []
+
+
 async def test_glance_request_without_home_assistant(bridge, client):
     bridge.connected = False
     request = {

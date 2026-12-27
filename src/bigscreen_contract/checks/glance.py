@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+import uuid
 from collections.abc import Iterator
 from typing import Any
 
@@ -25,6 +26,7 @@ from .takeover import (
 )
 
 FOCUSED = ("interactive", "fullscreen")
+EMOJI = "\U0001f600"  # one code point, two UTF-16 units, four bytes
 
 
 def note_content(title: str, **extra: Any) -> dict[str, Any]:
@@ -424,9 +426,21 @@ def _card_probes() -> Iterator[tuple[str, dict[str, Any]]]:
         for name, value in (("unit", "kWh"), ("columns", ["Upstairs", "Downstairs"])):
             if name not in [arg.name for arg in spec.card_fields(layout)]:
                 yield f"a {layout} card with {name}", _card(layout, **{name: value})
-    for url in ("ftp://untrusted.invalid/x.jpg", "https://user:secret@untrusted.invalid/x.jpg"):
+    for url in (
+        "ftp://untrusted.invalid/x.jpg",
+        "https://user:secret@untrusted.invalid/x.jpg",
+        "https://@untrusted.invalid/x.jpg",
+        "https://untrusted.invalid:0/x.jpg",
+        "https://untrusted.invalid:99999/x.jpg",
+        "https:///x.jpg",
+        "https://192.168.1.999/x.jpg",
+        "https://-untrusted.invalid/x.jpg",
+    ):
         items = [{"label": "Dune", "image": url}]
         yield f"a card with the image {url}", _card("poster_grid", items=items)
+    yield "a label of 121 emoji", _card("list", items=[{"label": EMOJI * 121}])
+    for value in (1.1e308, -1.1e308):
+        yield f"a chart card with the value {value}", _card("chart", items=[{"label": "x", "value": value}])
     yield "a ready card without items", _card("text", items=[])
     yield "an empty card without a summary", _card("text", state="empty", items=[])
     yield "an offline card with items", _card("text", state="offline", summary="Offline")
@@ -435,12 +449,23 @@ def _card_probes() -> Iterator[tuple[str, dict[str, Any]]]:
 
 
 async def _show_card(target: Target, what: str, content: dict[str, Any], **extra: Any) -> dict[str, Any]:
-    """Show a card that must be accepted, and end it; what `active` said."""
+    """Show a card that must be accepted, and end it; what `active` said. Its refs are told nowhere."""
     reply = await target.call("show", content=content, **{"duration": 0, **extra})
     expect_ok(reply, f"show of {what}")
     described = await active(target)
+    state = json.dumps(await target.state())
     expect_ok(await target.call("dismiss", all=True), "dismiss all")
+    for ref in set(spec.card_refs(content)):
+        expect(ref not in state, f"get_state carries a ref of {what}")
+        told = any(ref in event for event in target.signals.overlay_events)
+        expect(not told, f"OverlayEvent carries a ref of {what}")
     return described
+
+
+async def _expect_malformed(target: Target, what: str, content: str) -> None:
+    """`content` is JSON text a parser may refuse as a whole, and then the reply has no id."""
+    request = f'{{"id": "{uuid.uuid4()}", "command": "show", "content": {content}}}'
+    expect_code(await target.send_text(request), "invalid_request", f"show of {what}")
 
 
 @check("glance.card_strict", "2", components=["glance"])
@@ -452,10 +477,17 @@ async def card_strict(target: Target) -> None:
     expect_code(await target.call("show", content=_card("text", schema=2)), "unsupported", "schema 2")
     reply = await target.call("show", content={**_card("text"), "layout": "zz_unknown"})
     expect_code(reply, "unsupported", "an unknown layout")
+    huge = json.dumps(_card("chart", items=[{"label": "x", "value": 10**400}]))
+    await _expect_malformed(target, "a chart card with an integer no double can hold", huge)
+    surrogate = json.dumps(_card("text", title="a\ud800b"))
+    await _expect_malformed(target, "a card with a lone surrogate", surrogate)
     for arg in spec.CARD_COMMON:
         for value in spec.boundary_values(arg):
             what = f"a card with {arg.name} at its bound ({_brief(value)})"
             await _show_card(target, what, _card("text", **{arg.name: value}))
+    pictured = [{"label": "Dune", "image": "https://untrusted.invalid:/x.jpg"}]
+    await _show_card(target, "an image with an empty port", _card("poster_grid", items=pictured))
+    await _show_card(target, "a label of 120 emoji", _card("list", items=[{"label": EMOJI * 120}]))
     for state in ("empty", "offline", "error"):
         content = _card("text", state=state, items=[], summary="Nothing here")
         await _show_card(target, f"a card in the state {state}", content)
@@ -473,7 +505,7 @@ async def card_size(target: Target) -> None:
 
 @check("glance.card_layouts", "2", components=["glance"])
 async def card_layouts(target: Target) -> None:
-    """get_state names schema 1, the seven layouts and card_select, and shows a card of each layout."""
+    """get_state names schema 1, the seven layouts and card_select; a small and a full card of each show."""
     state = await _need_cards(target)
     expect(state.get("card_schema") == spec.CARD_SCHEMA, f"card_schema must be {spec.CARD_SCHEMA}")
     expect(spec.CARD_SELECT in state["features"], f"features must list {spec.CARD_SELECT} beside cards")
@@ -483,15 +515,18 @@ async def card_layouts(target: Target) -> None:
         f"card_layouts must be the seven layouts, got {layouts!r}",
     )
     for layout in spec.CARD_LAYOUTS:
-        described = await _show_card(target, f"a {layout} card", _card(layout))
-        expect(described["content_type"] == "card", "active.content_type must be card")
+        cards = {f"a {layout} card": _card(layout), f"a full {layout} card": spec.full_card(layout)}
+        for what, content in cards.items():
+            described = await _show_card(target, what, content)
+            expect(described["content_type"] == "card", "active.content_type must be card")
 
 
 @check("glance.card_locked", "2", components=["glance"], needs=["lock"])
 async def card_locked(target: Target) -> None:
-    """Locked: a card is refused, whatever its layout."""
+    """Locking dismisses a card that is shown, and a card is refused, whatever its layout."""
     await _need_cards(target)
-    await show(target, "before the lock")
+    expect_ok(await target.call("show", content=_card("text"), duration=0), "show of a card")
+    await target.wait_state("passive")
     await target.lock(True)
     await target.wait_state("idle", timeout=SIGNAL_WINDOW)
     for layout in spec.CARD_LAYOUTS:
@@ -499,9 +534,17 @@ async def card_locked(target: Target) -> None:
         expect_code(reply, "locked", f"a {layout} card")
 
 
+def _expect_end(described: dict[str, Any], what: str, at: float) -> None:
+    ends = described["expires_at"]
+    expect(
+        isinstance(ends, int | float) and abs(ends - at) < 2,
+        f"expires_at of {what} must be about {at:.0f}, got {ends!r}",
+    )
+
+
 @check("glance.card_expiry", "2", components=["glance"])
 async def card_expiry(target: Target) -> None:
-    """A card with a ref needs expires, and goes after the shorter of duration and expires."""
+    """A ref needs expires; a card goes after min(duration, expires), also replaced by key; no ref is told."""
     await _need_cards(target)
     ref = spec.CARD_REF.example
     with_ref = {
@@ -515,11 +558,21 @@ async def card_expiry(target: Target) -> None:
             what = f"a card with duration {length} and expires {expires}"
             shown_at = time.time()
             described = await _show_card(target, what, {**content, "expires": expires}, duration=length)
-            ends = described["expires_at"]
-            expect(
-                isinstance(ends, int | float) and abs(ends - (shown_at + left)) < 2,
-                f"expires_at of {what} must be about now + {left}, got {ends!r}",
-            )
+            _expect_end(described, what, shown_at + left)
+
+    async def show_short(**extra: Any) -> None:
+        short = _card("text", expires=5)
+        expect_ok(await target.call("show", content=short, duration=0, **extra), "show of a short card")
+
+    await show_short()
+    await target.wait_state("idle", timeout=5 + EXPIRY_WINDOW)
+    old = await show(target, "without an end", key="contract-card")
+    replaced_at = time.time()
+    await show_short(key="contract-card")
+    described = await active(target)
+    expect(described["overlay_id"] == old, "a card shown with the key of an overlay must replace it")
+    _expect_end(described, "a card that replaces another overlay", replaced_at + 5)
+    await target.wait_state("idle", timeout=5 + EXPIRY_WINDOW)
 
 
 @check("g5.no-bridge", "5", components=["glance"], needs=["bridge"])

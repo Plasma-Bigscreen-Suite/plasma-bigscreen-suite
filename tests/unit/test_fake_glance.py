@@ -1,4 +1,5 @@
 import asyncio
+import uuid
 
 import pytest
 
@@ -507,3 +508,50 @@ async def test_only_glance_has_something_to_select():
 
     with pytest.raises(ValueError, match="no card"):
         await AmbientModel().select(REF)
+
+
+@pytest.mark.parametrize("queued", [False, True])
+async def test_a_keyed_show_applies_the_new_time(glance, ask, clock, queued):
+    if queued:
+        await ask("show", **note("first", duration=0))
+    await ask("show", key="k", **note(duration=0))
+    clock.now += 100
+    await ask("show", key="k", content=card(expires=60), duration=0)
+    if queued:
+        await ask("dismiss")
+    assert glance.get_state()["active"]["expires_at"] == clock.now + 60
+    clock.now += 30
+    await ask("show", key="k", content=card(expires=60), duration=0)
+    clock.now += 59
+    glance.advance()
+    assert glance.state == "passive"  # the timer it replaced is gone
+    clock.now += 1
+    glance.advance()
+    assert glance.state == "idle"
+
+
+async def test_a_keyed_show_without_an_end_removes_the_old_one(glance, ask, clock):
+    await ask("show", key="k", **note(duration=5))
+    await ask("show", key="k", **note(duration=0))
+    clock.now += 10
+    glance.advance()
+    assert glance.state == "passive" and glance.get_state()["active"]["expires_at"] is None
+
+
+async def test_every_selection_has_its_own_uuid(glance, ask):
+    seen = []
+
+    async def record(request):
+        seen.append(uuid.UUID(request["request_id"]))
+        return None
+
+    await ask("show", content=choices(), presentation="interactive")
+    glance.requests.glance = record
+    await glance.select(REF)
+    await glance.select(REF)
+    assert len(set(seen)) == 2
+
+
+async def test_a_chart_value_too_large_for_a_double_is_malformed(ask):
+    content = {**spec.CARD_EXAMPLES["chart"], "items": [{"label": "x", "value": 10**400}]}
+    assert await ask("show", content=content) == "invalid_request"

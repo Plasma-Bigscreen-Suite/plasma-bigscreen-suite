@@ -132,7 +132,8 @@ Assistant (section 6) and answers `{"overlay_id": null, "forwarded": true}`, or 
 when no Home Assistant client is connected to the bridge.
 
 Queueing: one overlay is visible at a time. A `show` with the `key` of the active or a queued
-overlay replaces it in place. A higher `priority` preempts the active overlay, which goes back to
+overlay replaces it in place: the new content's `duration` (and the `expires` of a card) applies, and
+the time starts again. A higher `priority` preempts the active overlay, which goes back to
 the head of the queue with its remaining time. Equal or lower priority queues first-in first-out,
 at most 8; a ninth is refused with `busy`. A fullscreen experience opened by a person (remote,
 voice, command line) is never preempted; overlays that arrive meanwhile queue.
@@ -186,17 +187,18 @@ A presentation that an experience does not list in `presentations` is refused wi
 `invalid_request`. The top-level `experience` in `get_state` names only an experience shown
 `fullscreen`; a client recognises an `interactive` experience it opened by `active.overlay_id`.
 
-Since the next release of Glance (not yet checked by the contract-test kit), `get_state` adds
-`features`, `["key_targets", "overlay_events"]` (also `sound_takeover`, section 5, and `cards` and
-`card_select`, "Cards" below), by which a client tells this Glance from an
-older one (the key is missing there), and:
+Since the next release of Glance, `get_state` adds `features`, `["key_targets", "overlay_events"]`
+(also `sound_takeover`, section 5, and `cards` and `card_select`, "Cards" below), by which a client
+tells this Glance from an older one (the key is missing there), and the following. The contract-test
+kit does not check these yet, except `sound_takeover`, `cards` and `card_select`.
 
 - Camera content defaults to `aspect` `"auto"`: the card takes the shape of the camera's picture
   and shows all of it, covering the area of a 16:9 card of `width`, inside the overscan-safe
   margin, never above twice the picture's size, with the name in a strip below. Until the first
   picture it is the 16:9 card. An explicit `"16:9"`, `"4:3"` or `"1:1"` keeps a fixed card with
   the picture fitted inside.
-- `duration` 0 keeps an overlay until it is dismissed (`active.expires_at` is `null`): by
+- `duration` 0 keeps an overlay, except a card with `expires` ("Cards" below), until it is dismissed
+  (`active.expires_at` is `null`): by
   `dismiss`, by Back while it has the keyboard, by a session lock, or by its camera giving up. A
   single-camera overlay whose sources all keep failing with no picture for 120 s gives up and is
   dismissed with the reason `error`, also with `duration` 0; a picture resets that clock.
@@ -236,16 +238,23 @@ gains `"cards"` and `"card_select"`. A client sends a card only to a Glance that
 the layout; an older Glance answers `invalid_request`.
 
 A card is for `show` only: it is not an experience. An unknown key anywhere in it is
-`invalid_request`. All text is plain text without control characters, shown as plain text (never as
-markup). The whole content object is at most 12000 bytes, counted as compact UTF-8 JSON; the bounds
-below do not guarantee that, so this rule is the binding one. A larger card is `invalid_request`.
+`invalid_request`. All text is plain text, shown as plain text (never as markup): no character of the
+Unicode category Cc (U+0000 to U+001F and U+007F to U+009F, so no newline) and no lone surrogate. The whole
+content object is at most 12000 bytes, counted as compact UTF-8 JSON; the bounds below do not guarantee
+that, so this rule is the binding one. A larger card is `invalid_request`.
 
-`unsupported` says that this Glance does not offer what was asked for: `schema` is another integer, or
-`layout` is a well-formed name (`[a-z0-9_]{1,64}`) that `card_layouts` does not have. These two are looked at
-first, because the rest of such a card cannot be judged. The bridge answers the same (section 6).
-Everything malformed is `invalid_request`: a `schema` or `layout` of the wrong type or form, an unknown
-key, a value out of its bounds, `columns` or `unit` on another layout than theirs, and an `image` that is
-not a URL these rules allow.
+Lengths of text in a card count Unicode code points, not UTF-16 units and not bytes: 120 emoji fit a label
+of 120. Only the size counts bytes. An integer in a card is a number with an integral value: `1` and `1.0`
+are the same. (This is for cards only; the numbers of other commands keep their own rules.) A boolean is
+never a number.
+
+A card is judged in this order, and the bridge and the integration judge it the same way:
+
+1. `schema`: an integer other than 1 is `unsupported`; missing or anything else but 1, `invalid_request`.
+2. `layout`: a well-formed name (`[a-z0-9_]{1,64}`) that `card_layouts` does not have is `unsupported`;
+   missing or anything else but one of those names, `invalid_request`.
+3. The size, then everything else, is `invalid_request`: an unknown key, a wrong type, a value out of its
+   bounds, `columns` or `unit` on another layout than theirs, and an `image` that is malformed.
 
 | Key | Type and bound | Notes |
 | --- | --- | --- |
@@ -272,21 +281,35 @@ itself. With `duration` 0 a card that has `expires` goes after `expires`. Items:
 | `list` | `{"label": 1..120, "detail"?: 1..160, "ref"?}` |
 | `steps` | `{"text": 1..400, "detail"?: 1..160}` (numbered by position) |
 | `poster_grid` | `{"label": 1..120, "detail"?: 1..80, "image"?: URL of at most 1024, "ref"?}` |
-| `chart` | `{"label": 1..32, "value": finite number}` |
+| `chart` | `{"label": 1..32, "value": number from -1e308 to 1e308}` |
 | `comparison` | `{"label": 1..64, "values": list of text 0..64, as many as columns}` |
 
-`image` follows the URL rules above (http or https, no user-info, an origin in `trusted_origins`); a
-well-formed `image` that is untrusted or fails to load leaves a text tile, never an error for the card.
+`image` is a URL of at most 1024 characters, and anything that breaks one of these rules is malformed:
+
+- every character is in U+0021 to U+007E, and none is `"`, `<`, `>`, `\`, `^`, `` ` ``, `{`, `|` or `}`;
+- every `%` is followed by two hexadecimal digits;
+- the scheme is `http` or `https`;
+- the authority (up to the first `/`, `?` or `#`) has no `@`, not even with an empty user name;
+- the host is exactly one of: a name of at most 253 characters, in labels of 1 to 63 characters of
+  `[A-Za-z0-9_-]` with no `-` at either end of a label, where one final dot is allowed and counts; a valid
+  IPv4 address; or a valid IPv6 address in brackets, without a zone. A host whose last label is digits only
+  is always read as IPv4, so `192.168.1.999` is malformed;
+- a port is 1 to 65535. An empty port (`https://h:/x`) counts as no port.
+
+It is loaded only from an origin in `trusted_origins`. A well-formed `image` that is untrusted or fails to
+load leaves a text tile, never an error for the card.
 
 Behaviour: `passive` shows page 1 and takes no keys. With `interactive` and `fullscreen` the focus
 order is the items with a `ref` in their order (`list`, `poster_grid`), then `actions`; for a layout
 without refs the page is the focus unit. Left/Up and Right/Down move; past the edge of a page they
 turn it. Select on a `ref` sends the request `select` (section 6) once; on `delivered` the overlay is
 dismissed with the reason `user`; on any error the footer shows the fixed sentence "Home Assistant
-did not answer" and the focus stays. Back follows the rule under Input. At expiry the overlay is
-dismissed with the reason `timeout`. A card is refused while the session is locked (`locked`), like a
-`notification`. It follows section 5 as any content of its presentation: it never asks for the sound
+did not answer" and the focus stays. Back dismisses a card shown `interactive` or `fullscreen`. At
+expiry the overlay is dismissed with the reason `timeout`. A card is refused while the session is
+locked (`locked`), like a `notification`, and locking dismisses one that is on the screen. It follows section 5 as any content of its presentation: it never asks for the sound
 itself unless it is shown `fullscreen`.
+
+A `ref` is for the bridge only: none appears in `get_state`, in `OverlayEvent` or in any log of Glance.
 
 ## 3. Ambient
 
@@ -769,8 +792,10 @@ Since the next release of the bridge (contract-test kit: only Glance's side, sec
   unchanged.
 - **Selections.** `Requests.Glance` also takes the command `select`, which Glance sends when a person
   presses Select on a `ref` of a card: `{"request_id": 1..128, "command": "select", "arguments":
-  {"overlay_id": id, "ref": ref}}`, with exactly those two arguments. The reply is the same envelope
-  (`delivered`, or `unavailable` when no client is connected). The bridge broadcasts it as the event
+  {"overlay_id": id, "ref": ref}}`, with exactly those two arguments. `request_id` is a new UUID for
+  every selection, so that none is repeated after Glance restarts: the integration drops a repeated id.
+  The reply is the same envelope (`delivered`; `unavailable` when no client is connected;
+  `unsupported` when the `features` of Glance do not list `card_select`). The bridge broadcasts it as the event
   `glance_request` with `data` holding the same three keys. `delivered` means sent, not played. An
   older bridge answers `invalid_request`.
 - **Interruptions.** `features` lists `interruption_list`, and the snapshot has `interruptions`, a

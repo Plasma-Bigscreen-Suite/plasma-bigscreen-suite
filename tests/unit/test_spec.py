@@ -198,7 +198,8 @@ def test_content_rules():
 
 
 def test_experiences_of_the_registry():
-    assert set(spec.EXPERIENCE_PARAMS) == {"camera", "cameras", "tv-controls", "image", "video", "dashboard"}
+    names = {"camera", "cameras", "tv-controls", "image", "video", "dashboard", "timer", "weather"}
+    assert set(spec.EXPERIENCE_PARAMS) == names
     for fields in spec.EXPERIENCE_PARAMS.values():
         params = {arg.name: arg.example for arg in fields if arg.required}
         assert spec.object_problem(fields, params) is None

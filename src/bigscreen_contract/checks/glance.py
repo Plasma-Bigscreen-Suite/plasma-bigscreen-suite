@@ -286,31 +286,55 @@ async def interruption(target: Target) -> None:
     expect(not interrupting, f"a passive overlay must not call Begin or Guard (calls: {_calls(bridge)})")
 
 
-@check("glance.fullscreen_takes_the_sound", "5", components=["glance"], needs=["bridge"])
-async def fullscreen_takes_the_sound(target: Target) -> None:
-    """Fullscreen, pause_media absent or true: Begin asks for the sound, its reply is awaited, one End."""
-    for asked in ({}, {"pause_media": True}):
-        since = await prepare(target)
-        request = note_content("sound", presentation="fullscreen", **asked)
-        expect_ok(await target.call("show", **request), f"show fullscreen with {asked or 'no pause_media'}")
-        call = await expect_take(target, "glance", "glance_fullscreen")
-        await target.wait_state("fullscreen")
-        expect_ok(await target.call("dismiss"), "dismiss")
-        await expect_one_end(target, call)
-        await expect_after_reply(target, call, "surface", since)
-
-
-@check("glance.explicit_opt_out_guards", "5", components=["glance"], needs=["bridge"])
-async def explicit_opt_out_guards(target: Target) -> None:
-    """Fullscreen with pause_media: false calls Guard, never Begin, awaits its reply, one End."""
+async def _fullscreen(target: Target, takes: bool, what: str, command: str, **arguments: Any) -> None:
+    """Show `what` fullscreen: the right call, its reply awaited, and one End after a dismiss."""
     since = await prepare(target)
-    request = note_content("opt out", presentation="fullscreen", pause_media=False)
-    expect_ok(await target.call("show", **request), "show fullscreen with pause_media: false")
-    call = await expect_guard(target, "glance")
+    expect_ok(await target.call(command, **arguments), f"{command} of {what}")
+    if takes:
+        call = await expect_take(target, what, "glance", "glance_fullscreen")
+    else:
+        call = await expect_guard(target, what, "glance")
     await target.wait_state("fullscreen")
     expect_ok(await target.call("dismiss"), "dismiss")
     await expect_one_end(target, call)
     await expect_after_reply(target, call, "surface", since)
+
+
+async def _cards(target: Target) -> list[tuple[str, dict[str, Any]]]:
+    """The silent cards this Glance offers, with params for `open`."""
+    weather = {"condition": "sunny", "temperature": 21, "unit": "°C"}
+    cards = [
+        ("timer", {"ends_at": int(time.time()) + 600, "duration": 600}),
+        ("weather", {"current": weather}),
+    ]
+    offered = [e["id"] for e in (await target.state())["experiences"]]
+    for name, _ in cards:
+        if name not in offered:
+            target.note(f"this build offers no {name}")
+    return [card for card in cards if card[0] in offered]
+
+
+@check("glance.fullscreen_takes_the_sound", "5", components=["glance"], needs=["bridge"])
+async def fullscreen_takes_the_sound(target: Target) -> None:
+    """Fullscreen, also a timer or weather card: Begin asks for the sound, its reply is awaited, one End."""
+    for asked in ({}, {"pause_media": True}):
+        what = f"a fullscreen overlay with {'pause_media: true' if asked else 'no pause_media'}"
+        await _fullscreen(
+            target, True, what, "show", **note_content("sound", presentation="fullscreen", **asked)
+        )
+    for name, params in await _cards(target):
+        await _fullscreen(target, True, f"a fullscreen {name}", "open", experience=name, params=params)
+
+
+@check("glance.explicit_opt_out_guards", "5", components=["glance"], needs=["bridge"])
+async def explicit_opt_out_guards(target: Target) -> None:
+    """Fullscreen with pause_media: false, and tv-controls always: Guard, its reply awaited, one End."""
+    request = note_content("opt out", presentation="fullscreen", pause_media=False)
+    await _fullscreen(target, False, "a fullscreen overlay with pause_media: false", "show", **request)
+    await _fullscreen(target, False, "a fullscreen tv-controls", "open", experience="tv-controls")
+    for name, params in await _cards(target):
+        opened = {"experience": name, "params": params, "pause_media": False}
+        await _fullscreen(target, False, f"a fullscreen {name} with pause_media: false", "open", **opened)
 
 
 @check("g5.no-bridge", "5", components=["glance"], needs=["bridge"])

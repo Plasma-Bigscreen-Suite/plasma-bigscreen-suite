@@ -416,6 +416,15 @@ CONTENT_EXAMPLES: Mapping[str, Mapping[str, object]] = MappingProxyType(
     }
 )
 
+CONDITION = Arg("condition", "str", required=True, pattern=r"[a-z-]{1,32}", example="rainy")
+TEMPERATURE = Arg("temperature", "number", required=True, example=14.5)
+HOUR_FIELDS = (
+    Arg("time", "str", required=True, pattern=r"([01][0-9]|2[0-3]):[0-5][0-9]", example="18:00"),
+    CONDITION,
+    TEMPERATURE,
+)
+HOUR_EXAMPLE = {"time": "18:00", "condition": "rainy", "temperature": 14.5}
+
 # Built-in experiences and their params (section 2, "Experience registry").
 EXPERIENCE_PARAMS: Mapping[str, tuple[Arg, ...]] = MappingProxyType(
     {
@@ -435,6 +444,32 @@ EXPERIENCE_PARAMS: Mapping[str, tuple[Arg, ...]] = MappingProxyType(
         "image": (Arg("url", "url", required=True, example=IMAGE_URL), TITLE),
         "video": (Arg("url", "url", required=True, example=f"{EXAMPLE_ORIGIN}/clip.mp4"), TITLE),
         "dashboard": (Arg("url", "url", required=True, example=f"{EXAMPLE_ORIGIN}/dashboard"),),
+        "timer": (
+            Arg("ends_at", "number", required=True, minimum=0, maximum=253402300799, example=4102444800),
+            Arg("duration", "number", required=True, minimum=1, maximum=86400, example=600),
+            Arg("label", "str", min_length=1, max_length=200, example="Pasta"),
+        ),
+        "weather": (
+            TITLE,
+            Arg(
+                "current",
+                "object",
+                required=True,
+                example={"condition": "rainy", "temperature": 14.5, "unit": "°C"},
+                fields=(
+                    CONDITION,
+                    TEMPERATURE,
+                    Arg("unit", "str", required=True, min_length=1, max_length=16, example="°C"),
+                ),
+            ),
+            Arg(
+                "hours",
+                "list",
+                max_items=8,
+                example=[HOUR_EXAMPLE],
+                items=Arg("hour", "object", example=HOUR_EXAMPLE, fields=HOUR_FIELDS),
+            ),
+        ),
     }
 )
 

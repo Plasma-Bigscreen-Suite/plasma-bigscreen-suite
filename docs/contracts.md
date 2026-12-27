@@ -147,7 +147,7 @@ behaviour, and whether it is refused while the session is locked.
 
 Since the next release of Glance, the registry also has `timer` and `weather`. A client tells an
 older Glance by their absence from `experiences`; an older Glance answers `open` for them with
-`not_found`. The contract-test kit does not check them yet.
+`not_found`. The contract-test kit checks only how they take the sound (section 5).
 
 - `timer`: `params` `{"ends_at", "duration", "label"}`. `ends_at` (required) is the end in UTC
   seconds, a number 0..253402300799; `duration` (required) whole seconds 1..86400; `label` an
@@ -162,9 +162,10 @@ older Glance by their absence from `experiences`; an older Glance answers `open`
   name.
 - Both support the presentations `interactive` (a card centred over the application, half the
   width of the screen) and `fullscreen`; `open` still defaults to `fullscreen`. An unknown key, a
-  value out of range or a boolean where a number belongs is `invalid_request`. Both have the media
-  interruption policy `never` and are refused while the session is locked (`locked`), as text
-  content is (section 9).
+  value out of range or a boolean where a number belongs is `invalid_request`. Both follow
+  section 5 "Who takes the sound" in a Glance that lists `sound_takeover`: fullscreen they take the
+  sound unless `pause_media` is `false`. In an older Glance their media interruption policy is
+  `never`. They are refused while the session is locked (`locked`), as text content is (section 9).
 
 Since the next release of Glance, the `tv-controls` experience is the quick menu: a translucent
 panel on the left edge (Assist uses the right edge), wide tiles in two columns. Its first level
@@ -518,16 +519,19 @@ component that lists it; one without it is an older release, to which nothing be
 | --- | --- |
 | Glance, passive card, silent | none |
 | Glance, interactive (focus only) | `Guard` |
-| Glance, fullscreen, `pause_media` absent or `true` | take the sound |
+| Glance, fullscreen, `pause_media` absent or `true`, also a silent card (`timer`, `weather`) | take the sound |
 | Glance, fullscreen, `pause_media: false` given explicitly | `Guard` (the sounds mix through PipeWire if they can) |
+| Glance, `tv-controls` fullscreen (focus only), whatever `pause_media` says | `Guard` |
 | Assist, a turn | take the sound at the start of the exchange, held across its follow-ups |
 | Ambient, started by a person's request (`start`) | take the sound |
 | Ambient, started by idle | none (idle already waits for playback) |
 | Couchloom Cast, before any session that makes sound | take the sound, `resume` from its setting (section 14) |
 
-- An experience whose media interruption policy is `never` (section 2: `tv-controls`, `timer`,
-  `weather`) never takes the sound: fullscreen it calls `Guard`. With either `optional` policy the
-  table applies to `open` as it does to `show`: absent means take.
+- `tv-controls`, the quick menu, is the only experience with the media interruption policy `never`
+  (section 2): it controls what plays, so it never takes the sound. Glance may refuse an explicit
+  `pause_media: true` for it with `invalid_request`. Every other experience, `timer` and `weather`
+  included, follows the table with `open` as with `show`: absent means take, and an explicit
+  `pause_media: false` means `Guard`.
 - Glance's stored setting `default_pause_media` stands in for an absent `pause_media` of a `show`. A
   settings file that contains the key keeps its meaning, for both values: with `false`, a fullscreen
   `show` without `pause_media` calls `Guard`. Only when the file has no such key does the default for

@@ -139,10 +139,10 @@ Without it those checks still cover the calls, their options and the `End`, and 
 "order not checked".
 
 The fakes follow "Who takes the sound" (section 5) and list `sound_takeover` in `features`. The fake
-Glance takes the sound (fullscreen, unless `pause_media` is false) or calls `Guard` (other focused
-overlays) before it changes `State`, and calls `End` after it gives focus back; `GlanceModel`'s
-`default_pause_media` is the stored setting. The fake Assist holds the sound for a turn, the fake
-Ambient from `start` to `stop`. The fake Glance forwards a camera without `sources` through
+Glance takes the sound (fullscreen, unless `pause_media` is false or it is `tv-controls`) or calls
+`Guard` (other focused overlays) before it changes `State`, and calls `End` after it gives focus back;
+`GlanceModel`'s `default_pause_media` is the stored setting. The fake Assist holds the sound for a turn,
+the fake Ambient from `start` to `stop`. The fake Glance forwards a camera without `sources` through
 `Requests.Glance`.
 
 The kit's fake bridge (`bigscreen_contract.fakes.bridge.FakeBridge`) takes the options of `Begin` and
@@ -212,8 +212,8 @@ Generated with `bigscreen-contract list --markdown`. Sections are those of contr
 | `g2.toggle` | 2 | glance | - | toggle: not_found when idle, passive to fullscreen and back. |
 | `g2.dismiss` | 2 | glance | - | dismiss of the active overlay, of a queued one by id, and of all. |
 | `g5.interruption` | 5 | glance | bridge | Fullscreen with pause_media calls Begin, End after focus is back; passive calls neither. |
-| `glance.fullscreen_takes_the_sound` | 5 | glance | bridge | Fullscreen, pause_media absent or true: Begin asks for the sound, its reply is awaited, one End. |
-| `glance.explicit_opt_out_guards` | 5 | glance | bridge | Fullscreen with pause_media: false calls Guard, never Begin, awaits its reply, one End. |
+| `glance.fullscreen_takes_the_sound` | 5 | glance | bridge | Fullscreen, also a timer or weather card: Begin asks for the sound, its reply is awaited, one End. |
+| `glance.explicit_opt_out_guards` | 5 | glance | bridge | Fullscreen with pause_media: false, and tv-controls always: Guard, its reply awaited, one End. |
 | `g5.no-bridge` | 5 | glance | bridge | Without the bridge on the bus, pause_media does nothing and Glance carries on. |
 | `g6.forward` | 6 | glance | bridge | A camera with an entity and no sources goes to Home Assistant through the bridge. |
 | `g9.lock` | 9 | glance | lock | Locked: what shows is dismissed; private content and tv-controls are refused. |
@@ -238,8 +238,9 @@ text message.
 - `busy`, `timeout`, `internal`, `not_ready` (except Ambient `next` while idle): they cannot be
   forced from outside; every reply is still checked against the closed list.
 - Floats for whole-number arguments (`50.0` for a priority): JSON parsers differ.
-- Whether a component waits for the bridge before it maps a surface or makes a sound, unless it
-  serves `Journal` (above). `glance.fullscreen_takes_the_sound` also assumes that no stored
+- Whether a component waits for the bridge before it maps a surface or makes a sound: the four checks
+  of "Who takes the sound" verify that order only for a component that serves `Journal` (above). Each
+  component proves it in its own tests. `glance.fullscreen_takes_the_sound` also assumes that no stored
   `default_pause_media: false` is in the settings of the component under test.
 - The fallbacks for older bridges, the reconciling and the held follow-ups of section 5, against a
   real component: the kit's bridge is a current one.

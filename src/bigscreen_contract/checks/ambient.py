@@ -80,7 +80,7 @@ async def manual_takes_the_sound(target: Target) -> None:
     """A start by a person asks for the sound, maps nothing before the reply, and sends one End."""
     since = await prepare(target)
     expect_ok(await target.call("start", reason="remote"), "start")
-    call = await expect_take(target, "ambient", "ambient_manual")
+    call = await expect_take(target, "a start", "ambient", "ambient_manual")
     await target.wait_state("active")
     expect_ok(await target.call("stop"), "stop")
     await expect_one_end(target, call)

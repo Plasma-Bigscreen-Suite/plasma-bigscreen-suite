@@ -42,12 +42,12 @@ def _openings(target: Target) -> list[Call]:
     return [c for c in target.bridge.calls if c.member in ("Begin", "Guard")]
 
 
-async def _opened(target: Target, owner: str, reason: str | None, member: str) -> Call:
+async def _opened(target: Target, what: str, owner: str, reason: str | None, member: str) -> Call:
     calls = await target.wait_for(
         lambda: _openings(target), SIGNAL_WINDOW, "no Begin or Guard reached the bridge"
     )
     call = calls[0]
-    expect(call.member == member, f"the component must call {member}, not {call.member}")
+    expect(call.member == member, f"{what} must call {member}, not {call.member}")
     expect(call.arguments[0] == owner, f"the owner must be {owner}, got {call.arguments[0]!r}")
     if reason is not None:
         expect(call.arguments[1] == reason, f"the reason must be {reason}, got {call.arguments[1]!r}")
@@ -58,18 +58,18 @@ async def _opened(target: Target, owner: str, reason: str | None, member: str) -
     return call
 
 
-async def expect_take(target: Target, owner: str, reason: str) -> Call:
+async def expect_take(target: Target, what: str, owner: str, reason: str) -> Call:
     """The first call is `Begin` with the options that ask for the sound."""
-    call = await _opened(target, owner, reason, "Begin")
+    call = await _opened(target, what, owner, reason, "Begin")
     options = call.options or {}
     expect(options.get("release_audio") is True, f"Begin needs release_audio: true, got {call.options}")
     expect(options.get("resume") is True, f"Begin needs resume: true, got {call.options}")
     return call
 
 
-async def expect_guard(target: Target, owner: str) -> Call:
+async def expect_guard(target: Target, what: str, owner: str) -> Call:
     """The first call is `Guard`: the players go on."""
-    return await _opened(target, owner, None, "Guard")
+    return await _opened(target, what, owner, None, "Guard")
 
 
 async def _journal(target: Target) -> list[tuple[str, float]] | None:

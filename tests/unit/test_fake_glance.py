@@ -1,5 +1,6 @@
 import pytest
 
+from bigscreen_contract import spec
 from bigscreen_contract.fakes.glance import GlanceModel
 
 from .helpers import Asker
@@ -149,13 +150,28 @@ async def test_the_stored_default_stands_in_for_an_absent_pause_media(clock, por
     assert [c[0] for c in port.calls] == [call]
 
 
-async def test_an_experience_that_never_interrupts_is_a_guard(glance, ask, port):
+async def test_the_quick_menu_is_always_a_guard(glance, ask, port):
     await ask("open", experience="tv-controls")
     assert port.calls == [("guard", "glance", "idle")]
     await ask("dismiss")
     show = {"content": {"type": "experience", "experience": "tv-controls"}, "presentation": "fullscreen"}
     await ask("show", pause_media=True, **show)
     assert [c[0] for c in port.calls] == ["guard", "end", "guard"]
+
+
+@pytest.mark.parametrize("experience", ["timer", "weather"])
+async def test_a_silent_card_takes_the_sound_only_fullscreen(glance, ask, port, experience):
+    params = {a.name: a.example for a in spec.EXPERIENCE_PARAMS[experience]}
+    for asked in ({}, {"pause_media": False}, {"presentation": "interactive"}):
+        await ask("open", experience=experience, params=params, **asked)
+        assert glance.get_state()["active"]["content_type"] == experience
+        await ask("dismiss")
+    assert [c[0] for c in port.calls] == ["take", "end", "guard", "end", "guard", "end"]
+    passive = await ask("open", experience=experience, params=params, presentation="passive")
+    content = {"type": "experience", "experience": experience, "params": params}
+    assert passive == await ask("show", content=content) == "invalid_request"
+    glance.set_locked(True)
+    assert await ask("open", experience=experience, params=params) == "locked"
 
 
 async def test_interactive_to_fullscreen_takes_the_sound_and_then_ends_the_guard(glance, ask, port):

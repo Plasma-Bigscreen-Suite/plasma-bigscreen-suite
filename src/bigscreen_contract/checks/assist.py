@@ -60,7 +60,7 @@ async def speech_takes_the_sound(target: Target) -> None:
     if reply.code == "unavailable":
         raise Skipped("activate is unavailable here: no turn could start")
     expect_ok(reply, "activate")
-    call = await expect_take(target, "assist", "assist_speech")
+    call = await expect_take(target, "a turn", "assist", "assist_speech")
     expect_ok(await target.call("cancel"), "cancel")
     await expect_one_end(target, call)
     # Nothing need be spoken in a turn without an answer.

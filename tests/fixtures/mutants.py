@@ -437,6 +437,28 @@ class DefaultOnlyGuards(GlanceModel):
         super().__init__(default_pause_media=False, **kw)
 
 
+class CardOptOutTakes(GlanceModel):
+    async def _open(self, arguments):
+        return await super()._open({**arguments, "pause_media": True})
+
+
+class QuickMenuTakes(GlanceModel):
+    NEVER_INTERRUPT = frozenset()
+
+
+class TimerOnlyGuards(GlanceModel):
+    NEVER_INTERRUPT = frozenset({"tv-controls", "timer"})
+
+
+class WeatherOnlyGuards(GlanceModel):
+    NEVER_INTERRUPT = frozenset({"tv-controls", "weather"})
+
+
+class WithoutCards(GlanceModel):
+    def experiences(self):
+        return [e for e in super().experiences() if e["id"] not in ("timer", "weather")]
+
+
 class SpeaksBeforeReply(AssistModel):
     async def take_sound(self, reason):
         self.log("sound")
@@ -510,6 +532,15 @@ MUTANTS = {
     "MapsBeforeReply": (MapsBeforeReply, None, FULLSCREEN, "before the bridge answered"),
     "DefaultOnlyGuards": (DefaultOnlyGuards, None, FULLSCREEN, "must call Begin"),
     "GlanceEndsTwice": (GlanceEndsTwice, None, FULLSCREEN, "exactly one End"),
+    "TimerOnlyGuards": (TimerOnlyGuards, None, FULLSCREEN, "a fullscreen timer must call Begin"),
+    "WeatherOnlyGuards": (WeatherOnlyGuards, None, FULLSCREEN, "a fullscreen weather must call Begin"),
+    "QuickMenuTakes": (QuickMenuTakes, None, OPT_OUT, "a fullscreen tv-controls must call Guard"),
+    "CardOptOutTakes": (
+        CardOptOutTakes,
+        None,
+        OPT_OUT,
+        "a fullscreen timer with pause_media: false must call Guard",
+    ),
     "OptOutTakes": (OptOutTakes, None, OPT_OUT, "must call Guard"),
     "OptOutMapsBeforeReply": (MapsBeforeReply, None, OPT_OUT, "before the bridge answered"),
     "OptOutEndsTwice": (GlanceEndsTwice, None, OPT_OUT, "exactly one End"),
@@ -592,6 +623,8 @@ PASSING = {
     "ExtraCapability": (ExtraCapability, "c1.capabilities", "zz_extra"),
     "RefusesUnknownAlbums": (RefusesUnknownAlbums, "a3.configure", "albums: not_found"),
     "DashboardBuild": (DashboardBuild, "g2.open", "offers dashboard"),
+    "WithoutCardsTakes": (WithoutCards, FULLSCREEN, "offers no timer"),
+    "WithoutCardsOptOut": (WithoutCards, OPT_OUT, "offers no weather"),
     "NoMicrophone": (NoMicrophone, "s4.activate-cancel", "activate: unavailable"),
     "NoMicrophoneLocked": (NoMicrophone, "s9.lock", ""),
     "NoMicrophoneState": (NoMicrophone, "c1.state-property", None),

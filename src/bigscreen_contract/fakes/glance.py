@@ -12,9 +12,8 @@ from .model import ComponentModel, Refusal
 
 # Content refused while the session is locked (section 9).
 PRIVATE_TYPES = frozenset({"camera", "image", "video", "notification"})
-# Experiences whose media interruption policy is `never` (section 2): fullscreen is a Guard.
-NEVER_INTERRUPT = frozenset({"tv-controls"})
-PRIVATE_EXPERIENCES = frozenset({"camera", "cameras", "image", "video", "dashboard", "tv-controls"})
+CARDS = frozenset({"timer", "weather"})  # never passive
+PRIVATE_EXPERIENCES = CARDS | {"camera", "cameras", "image", "video", "dashboard", "tv-controls"}
 EXPERIENCE_TYPES = {
     "camera": "camera",
     "cameras": "camera",
@@ -22,6 +21,8 @@ EXPERIENCE_TYPES = {
     "image": "image",
     "video": "video",
     "dashboard": "experience",
+    "timer": "timer",
+    "weather": "weather",
 }
 
 
@@ -55,6 +56,8 @@ class Overlay:
 class GlanceModel(ComponentModel):
     MAX_QUEUED = 8
     FEATURES = (spec.SOUND_TAKEOVER,)
+    # The media interruption policy `never` (section 5): fullscreen is a Guard whatever was asked.
+    NEVER_INTERRUPT = frozenset({"tv-controls"})
 
     def __init__(
         self,
@@ -85,7 +88,9 @@ class GlanceModel(ComponentModel):
         return [
             {
                 "id": e,
-                "presentations": ["fullscreen"] if e == "tv-controls" else list(spec.PRESENTATIONS),
+                "presentations": ["fullscreen"]
+                if e == "tv-controls"
+                else [p for p in spec.PRESENTATIONS if p != "passive" or e not in CARDS],
                 "params": [a.name for a in spec.EXPERIENCE_PARAMS[e] if a.required],
             }
             for e in ids
@@ -164,7 +169,7 @@ class GlanceModel(ComponentModel):
             for item in value:
                 self._check_urls(item)
 
-    def _check_experience(self, experience: str, params: dict[str, Any]) -> None:
+    def _check_experience(self, experience: str, params: dict[str, Any], presentation: str) -> None:
         if experience == "dashboard" and not self.dashboard:
             raise Refusal("unsupported", "this build has no web engine")
         fields = spec.EXPERIENCE_PARAMS.get(experience)
@@ -173,6 +178,8 @@ class GlanceModel(ComponentModel):
         problem = spec.object_problem(fields, params, "params.")
         if problem:
             raise Refusal("invalid_request", problem)
+        if experience in CARDS and presentation == "passive":
+            raise Refusal("invalid_request", f"{experience} is interactive or fullscreen")
 
     def _needs_resolving(self, experience: str | None, content: dict[str, Any]) -> bool:
         if experience == "cameras":
@@ -195,7 +202,8 @@ class GlanceModel(ComponentModel):
         kind = content["type"]
         experience = content.get("experience") if kind == "experience" else None
         if experience is not None:
-            self._check_experience(experience, content.get("params", {}))
+            presentation = arguments.get("presentation", "passive")
+            self._check_experience(experience, content.get("params", {}), presentation)
         private = kind in PRIVATE_TYPES or experience in PRIVATE_EXPERIENCES
         if self.locked and private:
             raise Refusal("locked", "the session is locked")
@@ -219,7 +227,7 @@ class GlanceModel(ComponentModel):
     async def _open(self, arguments: dict[str, Any]) -> dict[str, Any]:
         experience = arguments["experience"]
         params = arguments.get("params", {})
-        self._check_experience(experience, params)
+        self._check_experience(experience, params, arguments.get("presentation", "fullscreen"))
         if self.locked and experience in PRIVATE_EXPERIENCES:
             raise Refusal("locked", "the session is locked")
         self._check_urls(params)
@@ -320,7 +328,9 @@ class GlanceModel(ComponentModel):
         if presentation == "passive" or self.interruptions is None:
             return
         takes = (
-            presentation == "fullscreen" and overlay.pause_media and overlay.experience not in NEVER_INTERRUPT
+            presentation == "fullscreen"
+            and overlay.pause_media
+            and overlay.experience not in self.NEVER_INTERRUPT
         )
         wanted = "take" if takes else "guard"
         if overlay.called in ("take", wanted):  # what is held is enough

@@ -3,6 +3,7 @@ import json
 
 import pytest
 from dbus_next import MessageType
+from dbus_next.errors import DBusError
 
 from bigscreen_contract import spec
 from bigscreen_contract.fakes.bridge import BUSY, INVALID_ARGS, UNKNOWN_METHOD, UNKNOWN_OWNER, FakeBridge
@@ -442,7 +443,7 @@ async def test_a_late_reply_is_adopted_while_what_asked_is_active(bridge, glance
     bridge.sound = [{"player": "p", "app": None, "released": False}]
     adopted = []
     late = lambda interruption: not adopted.append(interruption)  # noqa: E731
-    assert await glance_ports.take("glance", "x", adopt=late) is None and glance_ports.output == "unknown"
+    assert await glance_ports.take("glance", "x", adopt=late) is None and glance_ports.held == set()
     assert await glance_ports.reconcile("glance") is False and bridge.lists == []
     slow.set()
     await asyncio.sleep(0.1)
@@ -548,13 +549,13 @@ async def test_an_expanded_overlay_keeps_its_guard_until_a_late_reply(
 
 
 @pytest.mark.parametrize("answers", [True, False])
-async def test_ambient_says_unknown_after_the_deadline(bridge, client, private_bus, slow, answers):
+async def test_ambient_says_nothing_is_held_after_the_deadline(bridge, client, private_bus, slow, answers):
     from bigscreen_contract.fakes.service import build, serve
 
     bus = await private_bus.connect()
     served = await serve(bus, build("ambient", bus))
     await execute(client, spec.AMBIENT, {"id": "1", "command": "start"})
-    assert served.model.state == "active" and served.model.get_state()["sound"] == "unknown"
+    assert served.model.state == "active" and served.model.get_state()["sound"] is None
     if answers:
         slow.set()
         await asyncio.sleep(0.1)
@@ -600,6 +601,19 @@ async def test_a_take_with_another_error_is_not_repeated(bridge, client):
     ports = BridgePorts(client)
     assert await ports.take("glance", "glance_fullscreen") is None  # the name is not on the bus
     assert [c.member for c in bridge.calls] == ["Begin"] and bridge.calls[0].replied is None
+
+
+@pytest.mark.parametrize("known", [{"release_audio", "resume"}, {"release_audio"}, None])
+async def test_an_unclear_error_waits_for_the_end_of_what_asked(bridge, glance_ports, known):
+    async def fails(_call):
+        raise DBusError("org.freedesktop.DBus.Error.NoReply", "lost")
+
+    bridge.begin_options, bridge.on_reply = known, fails
+    assert await glance_ports.take("glance", "x", adopt=lambda _late: True) is None
+    (started,) = bridge.interruptions
+    assert bridge.lists == [] and await glance_ports.reconcile("glance") is False
+    await glance_ports.released()
+    assert len(bridge.lists) == 1 and ends(bridge) == [started]
 
 
 async def test_a_full_bridge_answers_busy(bridge, client):
@@ -694,7 +708,10 @@ async def test_an_answer_that_is_not_understood_is_no_hold(client, connection, a
 
     connection.export(BRIDGE_PATH, Odd())
     await connection.request_name(BRIDGE)
-    assert await BridgePorts(client).take("glance", "x") is None
+    ports = BridgePorts(client)
+    assert await ports.take("glance", "x") is None and ports.owed is None
+    await ports.released()
+    assert ports.owed == "glance"  # the list was not understood either: again at the next transition
 
 
 async def test_a_list_that_fails_is_tried_again_at_the_next_transition(bridge, client):

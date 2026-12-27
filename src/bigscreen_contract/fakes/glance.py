@@ -53,6 +53,7 @@ class Overlay:
     asked: object = None  # stands for its last call, until it gives the keyboard back
     called: str | None = None  # "take" or "guard" while focused, also when no bridge answered
     interruption: str | None = field(default=None, repr=False)
+    took: bool = False  # `interruption` is a take, not a guard
     refs: tuple[str, ...] = ()  # what a person can select on a card
 
 
@@ -391,7 +392,7 @@ class GlanceModel(ComponentModel):
             self.pending_ends.append(interruption)
         else:
             # The guard ends only now that the take was answered, with the focus still here.
-            guard, overlay.interruption = overlay.interruption, interruption
+            guard, overlay.interruption, overlay.took = overlay.interruption, interruption, takes
             if guard:
                 self.pending_ends.append(guard)
         await self.settle()
@@ -402,8 +403,12 @@ class GlanceModel(ComponentModel):
             return False
         if overlay.interruption:  # the guard it had until now
             self.pending_ends.append(overlay.interruption)
-        overlay.interruption = interruption
+        overlay.interruption, overlay.took = interruption, True
         return True
+
+    def sound(self) -> str | None:
+        held = self.active is not None and self.active.interruption and self.active.took
+        return self.interruptions.output if self.interruptions and held else None
 
     def _map(self, overlay: Overlay, presentation: str) -> None:
         if presentation != "passive" and overlay.presentation == "passive":

@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import time
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Sized
+from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
 from .. import spec
@@ -63,7 +63,6 @@ class InterruptionPort(Protocol):
     """The bridge's `Interruptions` interface (section 5); None from a call means no hold."""
 
     output: str  # after a take: "free", "busy" or "unknown" (section 5, "Taking the sound")
-    late: Sized  # the takes that timed out while what asked is still active
 
     # `wanted` says whether what asked is still active; `adopt` is offered the id of a late reply.
     def take(
@@ -196,6 +195,10 @@ class ComponentModel:
             self.hold = None
         self.asker, self.over = None, True
 
+    def sound(self) -> str | None:
+        """What the take that is held said about the sound output; None when none is held."""
+        return self.interruptions.output if self.interruptions and self.hold else None
+
     def log(self, event: str) -> None:
         self.journal.append((event, time.monotonic()))
 
@@ -217,6 +220,7 @@ class ComponentModel:
             "state": self.state,
             "capabilities": self.capabilities(),
             **({"features": list(self.FEATURES)} if self.FEATURES else {}),
+            **({"sound": self.sound()} if spec.SOUND_TAKEOVER in self.FEATURES else {}),
             **self.extra_state(),
         }
 

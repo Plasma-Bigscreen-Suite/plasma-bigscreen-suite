@@ -105,6 +105,7 @@ async def test_a_turn_holds_the_sound_from_its_start_to_its_end():
     await ask("activate")
     await ask("activate")
     assert port.calls == [TAKE] and model.get_state()["features"] == ["sound_takeover"]
+    assert model.get_state()["sound"] == "free"
     assert model.step() == "processing" and model.journal == []
     assert model.step() == "responding" and [event for event, _ in model.journal] == ["sound"]
     model.step()

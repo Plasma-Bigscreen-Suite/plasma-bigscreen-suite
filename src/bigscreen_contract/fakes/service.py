@@ -35,6 +35,7 @@ UNKNOWN_METHOD = "org.freedesktop.DBus.Error.UnknownMethod"
 INVALID_ARGS = "org.freedesktop.DBus.Error.InvalidArgs"
 BUSY = f"{BRIDGE}.Error.Busy"  # no room for another interruption
 TIMED_OUT = "timed out"  # instead of the name of an error
+STARTED_NOTHING = (UNKNOWN_METHOD, INVALID_ARGS, BUSY)  # any other error leaves that open
 TICK = 0.05
 
 
@@ -134,7 +135,7 @@ class TestingInterface(ServiceInterface):
 
 @dataclass(eq=False)
 class Late:
-    """A `Begin` that timed out while what asked for it is still active."""
+    """A `Begin` without a clear answer, while what asked for it is still active."""
 
     owner: str
     adopt: Callable[[str], bool]
@@ -206,17 +207,21 @@ class BridgePorts:
             await asyncio.wait({begin}, timeout=timeout)
         finally:
             self.unanswered -= 1
+        late = Late(owner, adopt)
         if not begin.done():
-            late = Late(owner, adopt)
             self.late.append(late)
             self._keep(asyncio.ensure_future(self._answered_late(late, begin, options)))
             return None, TIMED_OUT
         reply = begin.result()
         if reply.message_type == MessageType.ERROR:
+            if reply.error_name not in STARTED_NOTHING:
+                self.late.append(late)
             return None, reply.error_name
         self._seen(reply)
         interruption, self.output = _started(reply, options)
-        if interruption is not None:
+        if interruption is None:
+            self.late.append(late)
+        else:
             self.held.add(interruption)
         return interruption, ""
 
@@ -244,7 +249,7 @@ class BridgePorts:
         await self._end(interruption)
 
     async def released(self) -> None:
-        """What asked has ended: a take of it that timed out is not waited for any longer."""
+        """What asked has ended: a take of it without a clear answer is settled with `List`."""
         if self.late:
             owner = self.late[0].owner
             self.late.clear()
@@ -270,12 +275,7 @@ class BridgePorts:
             interruption, error = await self._begin(owner, reason, {"release_audio": True}, adopt)
         elif error == UNKNOWN_METHOD:
             interruption, error = await self._begin(owner, reason, None, adopt)
-        if error == TIMED_OUT:  # nothing more until `released` or a late reply
-            return None
-        if interruption is None and error != BUSY:
-            await self.reconcile(owner)
-        else:  # `Busy` started nothing, so it gives no new reason to reconcile
-            await self._reconcile_owed()
+        await self._reconcile_owed()  # which waits for `released` after an answer that is not clear
         return interruption
 
     async def reconcile(self, owner: str) -> bool:

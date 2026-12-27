@@ -251,6 +251,31 @@ async def test_a_timer_lasts_whole_seconds(ask):
     assert "overlay_id" in await ask("open", experience="timer", params={**params, "duration": 2})
 
 
+async def test_only_a_take_that_is_held_says_something_about_the_sound(glance, ask, port):
+    port.output = "busy"
+    assert glance.get_state()["sound"] is None
+    await ask("show", content=IMAGE, presentation="interactive")
+    assert glance.get_state()["interruption"] is True and glance.get_state()["sound"] is None  # a guard
+    offers = []
+
+    async def silent(owner, reason, wanted, adopt):
+        offers.append(adopt)
+
+    port.take = silent
+    await ask("expand")
+    assert glance.state == "fullscreen" and glance.get_state()["sound"] is None  # still the guard
+    assert offers[0]("late") is True and glance.get_state()["sound"] == "busy"
+    await ask("minimize")
+    assert glance.get_state()["sound"] is None
+
+
+async def test_a_take_answered_in_time_says_what_it_got(glance, ask, port):
+    await ask("show", content=IMAGE, presentation="fullscreen")
+    assert glance.get_state()["sound"] == "free"
+    await ask("dismiss")
+    assert glance.get_state()["sound"] is None
+
+
 async def test_a_late_reply_is_refused_as_soon_as_the_overlay_is_gone(glance, ask, port):
     offers = []
 

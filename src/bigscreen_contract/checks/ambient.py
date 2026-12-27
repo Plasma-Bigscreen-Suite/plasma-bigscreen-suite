@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from .. import spec
@@ -15,6 +14,7 @@ from .takeover import (
     expect_held,
     expect_late_reply,
     expect_one_end,
+    expect_sound_in_state,
     expect_take,
     prepare,
 )
@@ -100,41 +100,14 @@ async def manual_takes_the_sound(target: Target) -> None:
 
 @check("ambient.begin_timed_out", "5", components=["ambient"], needs=["bridge"])
 async def begin_timed_out(target: Target) -> None:
-    """Begin answered too late: its id is held while the asker is active, else List, and one End."""
+    """Begin without a clear answer: a late id is held while the asker is active, else List; one End."""
     await expect_late_reply(target, ("start", {"reason": "remote"}), ("stop", {}))
 
 
 @check("ambient.sound_in_state", "3", components=["ambient"], needs=["bridge"])
 async def sound_in_state(target: Target) -> None:
     """get_state.sound says free, busy or unknown while the sound is held, and null otherwise."""
-    await prepare(target)
-
-    async def expect_sound(value: str | None, when: str) -> None:
-        async def said() -> bool:  # `State` may change before the bridge has answered
-            state = await target.state()
-            expect("sound" in state, "get_state lacks 'sound'")
-            return state["sound"] == value
-
-        await target.wait_for(said, SIGNAL_WINDOW, f"get_state.sound must be {value!r} {when}")
-
-    async def session(value: str | None, when: str) -> None:
-        expect_ok(await target.call("start", reason="remote"), "start")
-        await target.wait_state("active")
-        await expect_sound(value, when)
-        expect_ok(await target.call("stop"), "stop")
-        await target.wait_state("idle")
-        await expect_sound(None, "after the stop")
-
-    await expect_sound(None, "while idle")
-    limit = target.bridge.limit
-    try:
-        for released, value in ((True, "free"), (False, "busy"), (None, "unknown")):
-            target.bridge.sound = [{"player": "contract", "app": None, "released": released}]
-            await session(value, f"when a player answered released: {json.dumps(released)}")
-        target.bridge.limit = 0  # `Busy`: the session shows, and nothing is held
-        await session(None, "when the bridge gave no hold")
-    finally:
-        target.bridge.sound, target.bridge.limit = [], limit
+    await expect_sound_in_state(target, ("start", {"reason": "remote"}), ("stop", {}))
 
 
 @check("a9.lock", "9", components=["ambient"], needs=["lock"])

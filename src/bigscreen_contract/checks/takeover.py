@@ -15,6 +15,7 @@ import time
 from typing import Any
 
 from dbus_next import MessageType
+from dbus_next.errors import DBusError
 
 from .. import spec
 from ..client import Target
@@ -161,23 +162,78 @@ async def expect_late_reply(
     target: Target, start: tuple[str, dict[str, Any]], stop: tuple[str, dict[str, Any]]
 ) -> None:
     """The bridge starts the interruption and answers too late: once while what asked is still active,
-    and once after it has ended."""
-    await _late_reply(target, start, stop, while_active=True)
-    await _late_reply(target, start, stop, while_active=False)
+    and once after it has ended. Then it answers in time, with an error that does not say so."""
+    await _late_reply(target, start, stop, "a late reply")
+    await _late_reply(target, start, stop, None)
+    await _late_reply(target, start, stop, "an unclear error")
+
+
+async def _starts(target: Target, starting: asyncio.Task, command: str) -> Call:
+    """The `Begin` of a session that must start, whatever the bridge says; Skipped when none can."""
+    message = "no Begin reached the bridge"
+    await target.wait_for(lambda: _openings(target) or starting.done(), SIGNAL_WINDOW, message)
+    reply = await starting
+    if reply.code == "unavailable":
+        raise Skipped(f"{command} is unavailable here")
+    expect(_openings(target), message)
+    expect(reply.ok, f"{command} must go on without the bridge's reply, got {reply.code}")
+    return _openings(target)[0]
+
+
+async def expect_sound(target: Target, value: str | None, when: str) -> None:
+    async def said() -> bool:  # `State` may change before the bridge has answered
+        state = await target.state()
+        expect("sound" in state, "get_state lacks 'sound'")
+        if value is not None and state["state"] == target.spec.quiet_state:
+            target.note("it finished by itself")
+            return True
+        return state["sound"] == value
+
+    await target.wait_for(said, SIGNAL_WINDOW, f"get_state.sound must be {value!r} {when}")
+
+
+async def expect_sound_in_state(
+    target: Target, start: tuple[str, dict[str, Any]], stop: tuple[str, dict[str, Any]]
+) -> None:
+    """`get_state.sound` for each answer of the bridge, and null while nothing is held."""
+    await prepare(target)
+
+    async def session(value: str | None, when: str) -> None:
+        target.bridge.calls.clear()
+        await _starts(target, asyncio.create_task(target.call(start[0], **start[1])), start[0])
+        await expect_sound(target, value, when)
+        reply = await target.call(stop[0], **stop[1])
+        expect(reply.ok, f"{stop[0]} must be ok, got {reply.code}")
+        await target.wait_state(target.spec.quiet_state)
+        await expect_sound(target, None, f"after the {stop[0]}")
+
+    await expect_sound(target, None, "while idle")
+    limit = target.bridge.limit
+    try:
+        for released, value in ((True, "free"), (False, "busy"), (None, "unknown")):
+            target.bridge.sound = [{"player": "contract", "app": None, "released": released}]
+            await session(value, f"when a player answered released: {json.dumps(released)}")
+        target.bridge.limit = 0  # `Busy`: it goes on, and nothing is held
+        await session(None, "when the bridge gave no hold")
+    finally:
+        target.bridge.sound, target.bridge.limit = [], limit
 
 
 async def _late_reply(
     target: Target,
     start: tuple[str, dict[str, Any]],
     stop: tuple[str, dict[str, Any]],
-    *,
-    while_active: bool,
+    answered: str | None,
 ) -> None:
+    """`answered`: what comes while what asked is still active, or None."""
+    failing = answered == "an unclear error"
     await prepare(target)
     target.bridge.lists.clear()
     answer = asyncio.Event()
 
     async def hold(_call: Call) -> None:
+        if failing:
+            raise DBusError("org.freedesktop.DBus.Error.NoReply", "the kit says nothing else")
         await answer.wait()
 
     async def expect_untouched(when: str) -> None:
@@ -191,29 +247,25 @@ async def _late_reply(
     target.bridge.on_reply = hold
     starting = asyncio.create_task(target.call(start[0], **start[1]))
     try:
-        await target.wait_for(
-            lambda: _openings(target) or starting.done(), SIGNAL_WINDOW, "no Begin reached the bridge"
-        )
-        reply = await starting
-        if reply.code == "unavailable":
-            raise Skipped(f"{start[0]} is unavailable here")
-        expect(_openings(target), "no Begin reached the bridge")
-        call = _openings(target)[0]
-        expect(reply.ok, f"{start[0]} must go on without the bridge's reply, got {reply.code}")
-        await asyncio.sleep(max(0.0, call.time + TAKE_DEADLINE + PAST_DEADLINE - time.monotonic()))
-        expect(len(_openings(target)) == 1, "a second Begin came after the one that timed out")
-        await expect_untouched("while what asked was still active")
-        if while_active:
+        call = await _starts(target, starting, start[0])
+        deadline = 0.0 if failing else TAKE_DEADLINE
+        await asyncio.sleep(max(0.0, call.time + deadline + PAST_DEADLINE - time.monotonic()))
+        expect(len(_openings(target)) == 1, "a second Begin came after the one without a clear answer")
+        when = "after an unclear error, " if failing else ""
+        await expect_untouched(when + "while what asked was still active")
+        await expect_sound(target, None, "while the bridge has named no interruption")
+        if answered == "a late reply":
             answer.set()
             await asyncio.sleep(QUIET_WINDOW / 3)
             await expect_untouched("after a late reply, while what asked was still active")
+            await expect_sound(target, "free", "after a late reply")
         reply = await target.call(stop[0], **stop[1])
         expect(reply.ok, f"{stop[0]} must be ok, got {reply.code}")
         await target.wait_state(target.spec.quiet_state)
-        if not while_active:
-            message = f"no List within {SIGNAL_WINDOW:g} s after the {stop[0]}, with Begin unanswered"
+        if answered != "a late reply":
+            message = f"no List within {SIGNAL_WINDOW:g} s after the {stop[0]}, with no clear answer"
             await target.wait_for(lambda: target.bridge.lists, SIGNAL_WINDOW, message)
-            message = f"the listed id {call.id} was not ended after the {stop[0]}, with Begin unanswered"
+            message = f"the listed id {call.id} was not ended after the {stop[0]}"
             await target.wait_for(lambda: ends_of(target, call), SIGNAL_WINDOW, message)
             answer.set()
         await expect_one_end(target, call)

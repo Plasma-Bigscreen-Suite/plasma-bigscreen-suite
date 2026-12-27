@@ -189,8 +189,9 @@ A presentation that an experience does not list in `presentations` is refused wi
 
 Since the next release of Glance, `get_state` adds `features`, `["key_targets", "overlay_events"]`
 (also `sound_takeover`, section 5, and `cards` and `card_select`, "Cards" below), by which a client
-tells this Glance from an older one (the key is missing there), and the following. The contract-test
-kit does not check these yet, except `sound_takeover`, `cards` and `card_select`.
+tells this Glance from an older one (the key is missing there), and the following. A Glance that lists
+`sound_takeover` also has `sound` in `get_state` (section 5, "`sound`"). The contract-test kit does not check
+these yet, except `sound_takeover`, `sound`, `cards` and `card_select`.
 
 - Camera content defaults to `aspect` `"auto"`: the card takes the shape of the camera's picture
   and shows all of it, covering the area of a 16:9 card of `width`, inside the overscan-safe
@@ -380,11 +381,7 @@ with `invalid_request`. The contract-test kit does not check these keys yet.
 
 Since the next release of Ambient, `get_state` also adds `features`, `["sound_takeover"]`: it follows
 section 5 "Who takes the sound". A client tells an older Ambient by the missing key. An Ambient that lists
-it also has `sound` in `get_state`: `"free"`, `"busy"` or `"unknown"`, what the bridge answered about the
-sound output for the session that is shown (section 5, "Taking the sound", step 3), or `null` when nothing is
-held: while idle, and in a session for which the bridge gave no interruption. The one exception is a session
-whose `Begin` timed out: it says `"unknown"`, although it holds nothing, unless a late reply is
-adopted. The contract-test kit checks both.
+it also has `sound` in `get_state` (section 5, "`sound`"). The contract-test kit checks both.
 
 `albums` and `tags` match ANY of the listed ids; `people_match` applies to people only.
 
@@ -426,6 +423,10 @@ ends at `finish`, after the setting `max_hold` (5..60 s), or when the caller tha
 leaves the bus. `prepare` opens the microphone and keeps up to 3 s in memory for the turn a
 remote's press or hold starts; the bridge does not forward it. The settings `max_hold` and
 `microphone` are in the local interface only (section 10).
+
+Since the next release of Assist, `get_state` adds `features`, `["sound_takeover"]`: it follows section 5
+"Who takes the sound". A client tells an older Assist by the missing key. An Assist that lists it also has
+`sound` in `get_state` (section 5, "`sound`"). The contract-test kit checks both.
 
 Since the next release of Assist (not yet checked by the contract-test kit):
 
@@ -666,30 +667,39 @@ differently is said below and in section 14.
    `Begin(owner, reason)` (timeout 1.5 seconds); the output is `unknown`. If it fails with
    `org.freedesktop.DBus.Error.InvalidArgs`, call it once more with `{"release_audio":true}`. Either
    call is sent only if the session, overlay or exchange that asked is still wanted. After a timeout or any
-   other error there is no second `Begin`: the owner holds nothing new and the output is `unknown`. After a
-   timeout "A `Begin` that timed out" below applies; after another error it reconciles, except after
-   `org.bigscreen.Bridge.Error.Busy`, which started nothing.
+   other error there is no second `Begin`, and the owner holds nothing new. After
+   `org.bigscreen.Bridge.Error.Busy`, which started nothing, that is all; otherwise "A `Begin` without a
+   clear answer" below applies.
 5. While it waits, `cancel` (Assist), `stop` (Ambient) and `dismiss` (Glance) are carried out and
    answered at once, without waiting for the bridge's reply: not refused with `busy`, and not queued
    behind it. The contract-test kit leaves `Begin` unanswered for 1 second and requires the answer to
    the command within that time. The owner then maps nothing and makes no sound, and ends the interruption
    exactly once when the reply names it.
 
+**`sound`.** `get_state` of a Glance, Ambient or Assist that lists `sound_takeover` has `sound`: the output
+of step 3 or 4, `"free"`, `"busy"` or `"unknown"`, while it holds an interruption by which it took the sound,
+and `null` while it holds none: when nothing is shown or running, while `Begin` is unanswered, after a `Begin`
+that failed or timed out (until a late reply is adopted), and while Glance holds only a `Guard`. So
+`"unknown"` always means a take that was answered without saying whether every player let go.
+
 **From interactive to fullscreen.** Glance holds a `Guard` and now takes the sound. The take comes
 first: only when its reply names an interruption is the `Guard` ended, while the surface still has the
 keyboard focus. This is the exception to the order below. When the take gives no hold, the `Guard` is
-kept until the surface gives the focus back.
+kept until the surface gives the focus back; when a late reply is then adopted (below), the `Guard` is ended
+at that moment, because the take replaces it.
 
 **Giving it back.** An interruption is held for as long as the surface is shown or the exchange lasts.
 Then the owner closes its own sound output, gives the keyboard focus back, and calls `End`: exactly
 once for each id, waiting for the reply for at most 5 seconds. A failure is logged and not repeated.
 Couchloom Cast gives `End` the `resume` of its setting, which may have changed meanwhile.
 
-**A `Begin` that timed out** may still have started an interruption whose id the owner never learned, and
-that would keep the player paused. Glance, Ambient and Assist do this:
+**A `Begin` without a clear answer** timed out, or failed with any other error than `UnknownMethod`,
+`InvalidArgs` and `Busy` (`NoReply`, `Disconnected`, a name the owner does not know). It may still have
+started an interruption whose id the owner never learned, and that would keep the player paused. Glance,
+Ambient and Assist do this:
 
-1. After the deadline (4.5 seconds) the owner goes on without a hold; its `sound` is `unknown`. It sends no
-   second `Begin`.
+1. After the deadline (4.5 seconds) or the error the owner goes on without a hold; its `sound` is `null`. It
+   sends no second `Begin`.
 2. While the session, overlay or exchange that asked is still active, the owner does not call `List`: ending
    that id now would let the film resume under what is on screen. A late reply that arrives in that time is
    adopted: its id is the hold, and is ended once when what asked ends, after the surface is unmapped.
@@ -702,10 +712,9 @@ An id for which `End` was sent is remembered until the bridge's bus name changes
 given to `End` again: not when that `End` failed or timed out, and not when a later `List` still has it.
 
 **Reconciling.** The owner calls `List` and ends every entry that has its own `owner` and an id it does not
-hold. It never ends another owner's entry. It does this at start-up, when what asked with a `Begin` that
-timed out has ended without a reply (above), and after a `Begin` that failed in another way that does not
-say whether it started anything; never while one of its own `Begin` or `Guard` calls is still unanswered,
-and a `Begin` that timed out counts as unanswered until what asked has ended. A `List`
+hold. It never ends another owner's entry. It does this at start-up, and when what asked with a `Begin`
+without a clear answer has ended (above); never while one of its own `Begin` or `Guard` calls is still
+unanswered, and a `Begin` without a clear answer counts as unanswered until what asked has ended. A `List`
 that fails is ignored and tried again at the next transition: the next time the owner takes, guards or
 ends. Couchloom Cast does not reconcile (section 14).
 

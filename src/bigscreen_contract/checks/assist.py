@@ -11,6 +11,7 @@ from .takeover import (
     expect_held,
     expect_late_reply,
     expect_one_end,
+    expect_sound_in_state,
     expect_take,
     prepare,
 )
@@ -79,8 +80,14 @@ async def speech_takes_the_sound(target: Target) -> None:
 
 @check("assist.begin_timed_out", "5", components=["assist"], needs=["bridge"])
 async def begin_timed_out(target: Target) -> None:
-    """Begin answered too late: its id is held while the asker is active, else List, and one End."""
+    """Begin without a clear answer: a late id is held while the asker is active, else List; one End."""
     await expect_late_reply(target, ("activate", {"source": "remote"}), ("cancel", {}))
+
+
+@check("assist.sound_in_state", "4", components=["assist"], needs=["bridge"])
+async def sound_in_state(target: Target) -> None:
+    """get_state.sound says free, busy or unknown while the sound is held, and null otherwise."""
+    await expect_sound_in_state(target, ("activate", {"source": "remote"}), ("cancel", {}))
 
 
 @check("s9.lock", "9", components=["assist"], needs=["lock"])

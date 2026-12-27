@@ -512,21 +512,41 @@ class AmbientNeverEnds(AmbientModel):
         self.pending_ends.clear()
 
 
-def ambient_saying(sound):
-    """An Ambient whose `get_state.sound` is `sound(held, output)`."""
+def saying(base, sound):
+    """A `base` whose `get_state.sound` is `sound(shown, held, output)`: whether it is in a session, what
+    it should say and what the bridge answered last."""
 
-    class Says(AmbientModel):
-        def extra_state(self):
-            state = super().extra_state()
+    class Says(base):
+        def get_state(self):
+            state = super().get_state()
+            shown = state["state"] != self.spec.quiet_state
             output = self.interruptions.output if self.interruptions else "unknown"
-            return {**state, "sound": sound(self.active, state["sound"], output)}
+            return {**state, "sound": sound(shown, state.get("sound"), output)}
 
     return Says
 
 
-class AmbientWithoutSound(AmbientModel):
-    def extra_state(self):
-        return {key: value for key, value in super().extra_state().items() if key != "sound"}
+def silent_about_sound(base):
+    class Omits(base):
+        def get_state(self):
+            return {key: value for key, value in super().get_state().items() if key != "sound"}
+
+    return Omits
+
+
+def _unknown_unless_held(shown, held, _output):
+    return held or ("unknown" if shown else None)
+
+
+GlanceSaysUnknown = saying(GlanceModel, _unknown_unless_held)
+AssistSaysUnknown = saying(AssistModel, _unknown_unless_held)
+AmbientSaysUnknown = saying(AmbientModel, _unknown_unless_held)
+
+
+class GlanceCountsTheGuard(GlanceModel):
+    def get_state(self):
+        state = super().get_state()
+        return {**state, "sound": state["sound"] or ("unknown" if state["interruption"] else None)}
 
 
 def ending_twice(base):
@@ -561,6 +581,14 @@ class ListsAtTheDeadline(BridgePorts):
         interruption = await super().take(*args)
         await self.released()
         return interruption
+
+
+class ListsAfterAnError(BridgePorts):
+    async def _begin(self, *args):
+        interruption, error = await super()._begin(*args)
+        if error != TIMED_OUT:
+            await self.released()
+        return interruption, error
 
 
 class NeverLists(BridgePorts):
@@ -687,7 +715,6 @@ FULLSCREEN = "glance.fullscreen_takes_the_sound"
 OPT_OUT = "glance.explicit_opt_out_guards"
 SPEECH = "assist.speech_takes_the_sound"
 MANUAL = "ambient.manual_takes_the_sound"
-SOUND = "ambient.sound_in_state"
 
 MUTANTS = {
     "MapsBeforeReply": (MapsBeforeReply, None, FULLSCREEN, "before the bridge answered"),
@@ -737,26 +764,31 @@ MUTANTS = {
     "AmbientTakesTwice": (AmbientTakesTwice, None, MANUAL, "exactly one Begin or Guard"),
     "AmbientNeverEnds": (AmbientNeverEnds, None, MANUAL, "no End"),
     "AmbientEndsTwice": (AmbientEndsTwice, None, MANUAL, "exactly one End"),
-    "AmbientWithoutSound": (AmbientWithoutSound, None, SOUND, "lacks 'sound'"),
-    "AmbientSaysFreeIdle": (ambient_saying(lambda *_: "free"), None, SOUND, "while idle"),
-    "AmbientSaysFree": (ambient_saying(lambda _, held, __: held and "free"), None, SOUND, "must be 'busy'"),
-    "AmbientSaysBusy": (
-        ambient_saying(lambda _, held, __: "busy" if held == "unknown" else held),
+    **{
+        f"{key}{name}": (mutant, None, f"{key}.sound_in_state", text)
+        for key, model in (("glance", GlanceModel), ("assist", AssistModel), ("ambient", AmbientModel))
+        for name, mutant, text in (
+            ("WithoutSound", silent_about_sound(model), "lacks 'sound'"),
+            ("SaysFreeIdle", saying(model, lambda *_: "free"), "while idle"),
+            ("SaysFree", saying(model, lambda _, held, __: held and "free"), "must be 'busy'"),
+            (
+                "SaysBusy",
+                saying(model, lambda _, held, __: "busy" if held == "unknown" else held),
+                "must be 'unknown'",
+            ),
+            ("SaysHeld", saying(model, _unknown_unless_held), "when the bridge gave no hold"),
+            (
+                "KeepsSound",
+                saying(model, lambda _, held, output: held or (output if output != "unknown" else None)),
+                "after the",
+            ),
+        )
+    },
+    "GlanceCountsTheGuard": (
+        GlanceCountsTheGuard,
         None,
-        SOUND,
-        "must be 'unknown'",
-    ),
-    "AmbientSaysHeld": (
-        ambient_saying(lambda active, _, output: output if active else None),
-        None,
-        SOUND,
-        "when the bridge gave no hold",
-    ),
-    "AmbientKeepsSound": (
-        ambient_saying(lambda _, held, output: held or (output if output != "unknown" else None)),
-        None,
-        SOUND,
-        "after the stop",
+        "glance.sound_in_state",
+        "while only a Guard is held",
     ),
     "CoercesTypes": (CoercesTypes, None, "c1.arguments.configure", 'interval="50"'),
     "ForgetsIds": (ForgetsIds, None, "c1.idempotent", "must return exactly the first reply"),
@@ -816,9 +848,9 @@ MUTANTS = {
 
 # Released before section 5's policy: (model, the checks that must be skipped).
 RELEASED = {
-    "ReleasedGlance": (ReleasedGlance, (FULLSCREEN, OPT_OUT)),
-    "ReleasedAssist": (ReleasedAssist, (SPEECH,)),
-    "ReleasedAmbient": (ReleasedAmbient, (MANUAL, SOUND)),
+    "ReleasedGlance": (ReleasedGlance, (FULLSCREEN, OPT_OUT, "glance.sound_in_state")),
+    "ReleasedAssist": (ReleasedAssist, (SPEECH, "assist.sound_in_state")),
+    "ReleasedAmbient": (ReleasedAmbient, (MANUAL, "ambient.sound_in_state")),
 }
 
 # Allowed by the contract: (model, check id, a text the passing detail contains).

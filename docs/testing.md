@@ -199,7 +199,7 @@ Generated with `bigscreen-contract list --markdown`. Sections are those of contr
 | `a3.start-stop` | 3 | ambient | - | start is active, stop is idle, next needs a session, reason has a fixed form. |
 | `a3.configure` | 3 | ambient | - | Each setting round-trips into the result and into get_state; immich shows ids only. |
 | `ambient.manual_takes_the_sound` | 5 | ambient | bridge | A start by a person asks for the sound, maps nothing before the reply, and sends one End. |
-| `ambient.begin_timed_out` | 5 | ambient | bridge | Begin answered too late: its id is held while the asker is active, else List, and one End. |
+| `ambient.begin_timed_out` | 5 | ambient | bridge | Begin without a clear answer: a late id is held while the asker is active, else List; one End. |
 | `ambient.sound_in_state` | 3 | ambient | bridge | get_state.sound says free, busy or unknown while the sound is held, and null otherwise. |
 | `a9.lock` | 9 | ambient | lock | Locked: a running session stops and start is refused. |
 | `a9.start-overrides` | 9 | ambient | peers | An explicit start runs even while Glance is fullscreen, Assist listens and a video plays. |
@@ -207,7 +207,8 @@ Generated with `bigscreen-contract list --markdown`. Sections are those of contr
 | `s4.wake-word` | 4 | assist | - | set_wake_word answers the wake_word object; enabled with mode off and unknown modes are refused. |
 | `s4.activate-cancel` | 4 | assist | - | activate is ok or unavailable; cancel is always ok and returns to idle. |
 | `assist.speech_takes_the_sound` | 5 | assist | bridge | A turn asks for the sound at its start, is silent until the reply, and sends one End. |
-| `assist.begin_timed_out` | 5 | assist | bridge | Begin answered too late: its id is held while the asker is active, else List, and one End. |
+| `assist.begin_timed_out` | 5 | assist | bridge | Begin without a clear answer: a late id is held while the asker is active, else List; one End. |
+| `assist.sound_in_state` | 4 | assist | bridge | get_state.sound says free, busy or unknown while the sound is held, and null otherwise. |
 | `s9.lock` | 9 | assist | lock | Locked: activate is refused. |
 | `g2.show-notification` | 2 | glance | - | show of a notification: an overlay_id, State passive, active describes it. |
 | `g2.content-rules` | 2 | glance | - | Content rules of section 2: types, message length, item and camera counts. |
@@ -224,7 +225,8 @@ Generated with `bigscreen-contract list --markdown`. Sections are those of contr
 | `g5.interruption` | 5 | glance | bridge | Fullscreen with pause_media calls Begin, End after focus is back; passive calls neither. |
 | `glance.fullscreen_takes_the_sound` | 5 | glance | bridge | Fullscreen, also a timer or weather card: Begin asks for the sound, its reply is awaited, one End. |
 | `glance.explicit_opt_out_guards` | 5 | glance | bridge | Fullscreen with pause_media: false, and tv-controls always: Guard, its reply awaited, one End. |
-| `glance.begin_timed_out` | 5 | glance | bridge | Begin answered too late: its id is held while the asker is active, else List, and one End. |
+| `glance.begin_timed_out` | 5 | glance | bridge | Begin without a clear answer: a late id is held while the asker is active, else List; one End. |
+| `glance.sound_in_state` | 2 | glance | bridge | get_state.sound says free, busy or unknown while the sound is held, and null otherwise. |
 | `glance.card_strict` | 2 | glance | - | A malformed card is invalid_request; another schema or an unknown layout is unsupported. |
 | `glance.card_size` | 2 | glance | - | A card of 12000 bytes is shown, one byte more is invalid_request; a number counts by its value. |
 | `glance.card_layouts` | 2 | glance | - | get_state names schema 1, the seven layouts and card_select; a small and a full card of each show. |
@@ -266,7 +268,7 @@ text message.
   a `ref`. The `glance.card_*` checks are skipped for a Glance whose `features` do not list `cards`.
 - The fallbacks for older bridges, the reconciling at start-up and the held follow-ups of section 5, against
   a real component: the kit's bridge is a current one. The reconciling after a `Begin` that timed out is
-  checked (`*.begin_timed_out`, about 13 seconds each), except that an `End` that failed is not repeated.
+  checked (`*.begin_timed_out`, about 15 seconds each), except that an `End` that failed is not repeated.
 - Mapping and focus (section 9: State before the focus surface is mapped, Begin before mapping,
   stacking): there is no compositor in the kit. These belong to the cross-repository tests under
   a headless KWin.

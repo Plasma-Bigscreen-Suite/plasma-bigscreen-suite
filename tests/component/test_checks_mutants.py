@@ -15,11 +15,15 @@ from tests.fixtures.mutants import (
     SPEECH,
     AmbientMapsBeforeReply,
     AmbientQueuesStop,
+    AmbientSaysUnknown,
     AsksAgain,
     AssistQueuesCancel,
+    AssistSaysUnknown,
     EndsTheLateId,
     ForgetsWhatItEnded,
     GlanceQueuesDismiss,
+    GlanceSaysUnknown,
+    ListsAfterAnError,
     ListsAtTheDeadline,
     NeverLists,
 )
@@ -166,11 +170,37 @@ async def test_a_begin_that_timed_out(short_deadline, model, key):
         (EndsTheLateId, "End was sent after a late reply"),
         (ForgetsWhatItEnded, "exactly one End"),
         (AsksAgain, "a second Begin"),
+        (ListsAfterAnError, "List was called after an unclear error"),
     ],
 )
 async def test_a_begin_that_timed_out_and_is_treated_wrongly(short_deadline, model, key, ports, text):
     result = await run(with_ports(model, ports), f"{key}.begin_timed_out")
     assert result.status == "failed" and text in result.detail, result.detail
+
+
+@pytest.mark.parametrize(
+    "model, key",
+    [(GlanceSaysUnknown, "glance"), (AssistSaysUnknown, "assist"), (AmbientSaysUnknown, "ambient")],
+)
+async def test_nothing_is_held_while_begin_is_unanswered(short_deadline, model, key):
+    result = await run(make(model), f"{key}.begin_timed_out")
+    assert result.status == "failed" and "sound must be None" in result.detail, result.detail
+
+
+@pytest.mark.parametrize("model, key", LATE)
+async def test_each_reference_says_what_it_holds(model, key):
+    result = await run(make(model), f"{key}.sound_in_state")
+    assert result.status == "passed", result.detail
+
+
+async def test_a_turn_that_ends_before_its_sound_is_asked_about():
+    class Ends(AssistModel):
+        async def take_sound(self, reason):
+            await super().take_sound(reason)
+            self._end("done")
+
+    result = await run(make(Ends), "assist.sound_in_state")
+    assert result.status == "passed" and "it finished by itself" in result.detail, result.detail
 
 
 async def test_a_turn_that_ends_before_a_late_reply(short_deadline):
@@ -183,6 +213,7 @@ async def test_a_turn_that_ends_before_a_late_reply(short_deadline):
     assert result.status == "passed" and "it finished by itself" in result.detail, result.detail
 
 
-async def test_a_late_reply_needs_a_turn():
-    result = await run(make(AssistModel, microphone=False), "assist.begin_timed_out")
+@pytest.mark.parametrize("check_id", ["assist.begin_timed_out", "assist.sound_in_state"])
+async def test_a_check_of_the_sound_needs_a_turn(check_id):
+    result = await run(make(AssistModel, microphone=False), check_id)
     assert result.status == "skipped" and "activate is unavailable" in result.detail

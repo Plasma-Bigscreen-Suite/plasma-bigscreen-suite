@@ -22,6 +22,8 @@ from .takeover import (
     expect_held,
     expect_late_reply,
     expect_one_end,
+    expect_sound,
+    expect_sound_in_state,
     expect_take,
     prepare,
 )
@@ -398,10 +400,21 @@ async def explicit_opt_out_guards(target: Target) -> None:
 
 @check("glance.begin_timed_out", "5", components=["glance"], needs=["bridge"])
 async def begin_timed_out(target: Target) -> None:
-    """Begin answered too late: its id is held while the asker is active, else List, and one End."""
+    """Begin without a clear answer: a late id is held while the asker is active, else List; one End."""
     await expect_late_reply(
         target, ("show", note_content("late", presentation="fullscreen", pause_media=True)), ("dismiss", {})
     )
+
+
+@check("glance.sound_in_state", "2", components=["glance"], needs=["bridge"])
+async def sound_in_state(target: Target) -> None:
+    """get_state.sound says free, busy or unknown while the sound is held, and null otherwise."""
+    shown = ("show", note_content("sound", presentation="fullscreen", pause_media=True))
+    await expect_sound_in_state(target, shown, ("dismiss", {}))
+    target.bridge.calls.clear()
+    expect_ok(await target.call("show", **note_content("guard", presentation="interactive")), "show")
+    await expect_guard(target, "an interactive overlay", "glance")
+    await expect_sound(target, None, "while only a Guard is held")
 
 
 async def _need_cards(target: Target) -> dict[str, Any]:

@@ -432,7 +432,9 @@ class OptOutTakes(GlanceModel):
         return await super()._show({**arguments, "pause_media": True})
 
 
-class DefaultOnlyGuards(GlanceModel):
+class StoredDefaultOff(GlanceModel):
+    """The setting `default_pause_media: false` is stored: allowed."""
+
     def __init__(self, **kw):
         super().__init__(default_pause_media=False, **kw)
 
@@ -499,8 +501,10 @@ class AmbientOwnReason(AmbientModel):
 class AmbientTakesTwice(AmbientModel):
     async def take_sound(self, reason):
         await super().take_sound(reason)
-        self.give_back()
+        first = self.hold
         await super().take_sound(reason)
+        self.give_back()  # the second; the first is held as it should be
+        self.hold = first
 
 
 class AmbientNeverEnds(AmbientModel):
@@ -519,6 +523,93 @@ def ending_twice(base):
     return EndsTwice
 
 
+def ending_at_once(base):
+    """A subclass of `base` that ends what it took as soon as it has it, and not again."""
+
+    class EndsHold(base):
+        async def take_sound(self, reason):
+            await super().take_sound(reason)
+            if not self.abandoned:
+                self.give_back()
+                await self.settle()
+
+    return EndsHold
+
+
+def refusing(base):
+    """A subclass of `base` that is `busy` while it waits for the bridge."""
+
+    class Refuses(base):
+        INTERRUPTS = frozenset()
+
+    return Refuses
+
+
+def forgetting(base):
+    """A subclass of `base` that carries on although it was stopped while it waited."""
+
+    class Forgets(base):
+        def abandon(self):
+            pass
+
+    return Forgets
+
+
+class GlanceEndsAtOnce(GlanceModel):
+    async def _interrupt(self, overlay, presentation):
+        await super()._interrupt(overlay, presentation)
+        if presentation == "fullscreen" and not self.abandoned:
+            self._release(overlay)
+            await self.settle()
+
+
+class ExplicitTrueOnlyGuards(GlanceModel):
+    async def _show(self, arguments):
+        return await super()._show({**arguments, "pause_media": False})
+
+
+class DropsGuardWhenTakeFailed(GlanceModel):
+    async def _interrupt(self, overlay, presentation):
+        guard = overlay.interruption
+        await super()._interrupt(overlay, presentation)
+        if guard and overlay.interruption == guard and presentation == "fullscreen":
+            self._release(overlay)
+            await self.settle()
+
+
+class KeepsGuardBesideTake(GlanceModel):
+    """Ends the guard only together with the take."""
+
+    late = None
+
+    async def _interrupt(self, overlay, presentation):
+        guard, overlay.interruption = overlay.interruption, None
+        self.late = guard
+        await super()._interrupt(overlay, presentation)
+
+    def _release(self, overlay):
+        super()._release(overlay)
+        if self.late:
+            self.pending_ends.append(self.late)
+            self.late = None
+
+
+class EndsGuardBeforeTake(GlanceModel):
+    async def _interrupt(self, overlay, presentation):
+        if presentation == "fullscreen" and overlay.interruption:
+            self._release(overlay)
+            await self.settle()
+        await super()._interrupt(overlay, presentation)
+
+
+GlanceRefusesDismiss = refusing(GlanceModel)
+AssistRefusesCancel = refusing(AssistModel)
+AmbientRefusesStop = refusing(AmbientModel)
+GlanceMapsAfterDismiss = forgetting(GlanceModel)
+AssistLeaksCancelledTake = forgetting(AssistModel)
+AmbientMapsAfterStop = forgetting(AmbientModel)
+AssistEndsAtOnce = ending_at_once(AssistModel)
+AmbientEndsAtOnce = ending_at_once(AmbientModel)
 GlanceEndsTwice = ending_twice(GlanceModel)
 AssistEndsTwice = ending_twice(AssistModel)
 AmbientEndsTwice = ending_twice(AmbientModel)
@@ -530,7 +621,25 @@ MANUAL = "ambient.manual_takes_the_sound"
 
 MUTANTS = {
     "MapsBeforeReply": (MapsBeforeReply, None, FULLSCREEN, "before the bridge answered"),
-    "DefaultOnlyGuards": (DefaultOnlyGuards, None, FULLSCREEN, "must call Begin"),
+    "ExplicitTrueOnlyGuards": (
+        ExplicitTrueOnlyGuards,
+        None,
+        FULLSCREEN,
+        "a fullscreen overlay with pause_media: true must call Begin",
+    ),
+    "GlanceEndsAtOnce": (GlanceEndsAtOnce, None, FULLSCREEN, "while it was still shown"),
+    "OptOutEndsAtOnce": (GlanceEndsAtOnce, None, OPT_OUT, "while it was still shown"),
+    "GlanceRefusesDismiss": (GlanceRefusesDismiss, None, FULLSCREEN, "dismiss while the bridge"),
+    "GlanceMapsAfterDismiss": (GlanceMapsAfterDismiss, None, FULLSCREEN, "after the dismiss"),
+    "DropsGuardWhenTakeFailed": (DropsGuardWhenTakeFailed, None, FULLSCREEN, "gave no hold"),
+    "KeepsGuardBesideTake": (KeepsGuardBesideTake, None, FULLSCREEN, "the Guard must be ended"),
+    "EndsGuardBeforeTake": (EndsGuardBeforeTake, None, FULLSCREEN, "before the take was answered"),
+    "AssistEndsAtOnce": (AssistEndsAtOnce, None, SPEECH, "while it was still shown"),
+    "AssistRefusesCancel": (AssistRefusesCancel, None, SPEECH, "cancel while the bridge"),
+    "AssistLeaksCancelledTake": (AssistLeaksCancelledTake, None, SPEECH, "no End"),
+    "AmbientEndsAtOnce": (AmbientEndsAtOnce, None, MANUAL, "while it was still shown"),
+    "AmbientRefusesStop": (AmbientRefusesStop, None, MANUAL, "stop while the bridge"),
+    "AmbientMapsAfterStop": (AmbientMapsAfterStop, None, MANUAL, "after the stop"),
     "GlanceEndsTwice": (GlanceEndsTwice, None, FULLSCREEN, "exactly one End"),
     "TimerOnlyGuards": (TimerOnlyGuards, None, FULLSCREEN, "a fullscreen timer must call Begin"),
     "WeatherOnlyGuards": (WeatherOnlyGuards, None, FULLSCREEN, "a fullscreen weather must call Begin"),
@@ -623,6 +732,7 @@ PASSING = {
     "ExtraCapability": (ExtraCapability, "c1.capabilities", "zz_extra"),
     "RefusesUnknownAlbums": (RefusesUnknownAlbums, "a3.configure", "albums: not_found"),
     "DashboardBuild": (DashboardBuild, "g2.open", "offers dashboard"),
+    "StoredDefaultOff": (StoredDefaultOff, FULLSCREEN, "State seen during Begin"),
     "WithoutCardsTakes": (WithoutCards, FULLSCREEN, "offers no timer"),
     "WithoutCardsOptOut": (WithoutCards, OPT_OUT, "offers no weather"),
     "NoMicrophone": (NoMicrophone, "s4.activate-cancel", "activate: unavailable"),

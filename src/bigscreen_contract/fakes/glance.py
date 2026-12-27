@@ -56,6 +56,7 @@ class Overlay:
 class GlanceModel(ComponentModel):
     MAX_QUEUED = 8
     FEATURES = (spec.SOUND_TAKEOVER,)
+    INTERRUPTS = frozenset({"dismiss"})
     # The media interruption policy `never` (section 5): fullscreen is a Guard whatever was asked.
     NEVER_INTERRUPT = frozenset({"tv-controls"})
 
@@ -180,6 +181,8 @@ class GlanceModel(ComponentModel):
             raise Refusal("invalid_request", problem)
         if experience in CARDS and presentation == "passive":
             raise Refusal("invalid_request", f"{experience} is interactive or fullscreen")
+        if experience == "timer" and params["duration"] % 1:
+            raise Refusal("invalid_request", "params.duration must be whole seconds")
 
     def _needs_resolving(self, experience: str | None, content: dict[str, Any]) -> bool:
         if experience == "cameras":
@@ -284,6 +287,8 @@ class GlanceModel(ComponentModel):
         return self.active
 
     async def _dismiss_command(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        if arguments.get("all") or arguments.get("overlay_id") is None:
+            self.abandon()  # an overlay that waits for the bridge and is not `active` yet
         if arguments.get("all"):
             self.queue.clear()
             if self.active:
@@ -319,12 +324,16 @@ class GlanceModel(ComponentModel):
 
     async def _activate(self, overlay: Overlay, presentation: str) -> None:
         await self._interrupt(overlay, presentation)
+        if self.abandoned:
+            self._next()
+            return
         self._map(overlay, presentation)
         self.active = overlay
         self._start_timer(overlay)
 
     async def _interrupt(self, overlay: Overlay, presentation: str) -> None:
         """Take the sound, or Guard, and wait for the reply before taking the keyboard (section 5)."""
+        self.abandoned = False
         if presentation == "passive" or self.interruptions is None:
             return
         takes = (
@@ -337,12 +346,17 @@ class GlanceModel(ComponentModel):
             return
         call = self.interruptions.take if takes else self.interruptions.guard
         overlay.called = wanted
-        interruption = await call("glance", f"glance_{presentation}")
-        # A guard held until now ends only after the take was answered.
-        guard, overlay.interruption = overlay.interruption, interruption
-        if guard:
-            self.pending_ends.append(guard)
-            await self.settle()
+        interruption = await self.asking(call("glance", f"glance_{presentation}"))
+        if interruption is None:  # a guard held until now stays
+            return
+        if self.abandoned:
+            self.pending_ends.append(interruption)
+        else:
+            # The guard ends only now that the take was answered, with the focus still here.
+            guard, overlay.interruption = overlay.interruption, interruption
+            if guard:
+                self.pending_ends.append(guard)
+        await self.settle()
 
     def _map(self, overlay: Overlay, presentation: str) -> None:
         if presentation != "passive" and overlay.presentation == "passive":
@@ -352,6 +366,8 @@ class GlanceModel(ComponentModel):
     async def _present(self, overlay: Overlay, presentation: str) -> None:
         focused = overlay.presentation != "passive"
         await self._interrupt(overlay, presentation)
+        if self.abandoned:
+            return
         # State changes before the focus surface would be mapped (section 9).
         self._map(overlay, presentation)
         if presentation == "passive" and focused:
@@ -369,6 +385,7 @@ class GlanceModel(ComponentModel):
             self.cancel(overlay.timer)
             overlay.timer = None
         overlay.presentation = "passive"
+        self.abandon()
         self._release(overlay)
 
     async def _shelve(self, overlay: Overlay) -> None:
@@ -393,6 +410,7 @@ class GlanceModel(ComponentModel):
     # --- lock and test hooks -------------------------------------------------------------------
 
     def on_lock(self) -> None:
+        self.abandon()
         self.queue.clear()
         if self.active is not None:
             self._leave(self.active)

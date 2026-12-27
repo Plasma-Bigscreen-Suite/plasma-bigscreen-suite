@@ -129,14 +129,14 @@ part of the contract and no real component has it:
 | `SetState(s state)` | Forces the `State` property and `get_state.state` (for example Glance `fullscreen`), until `Reset`. |
 | `SetLocked(b locked)` | Acts as if the screensaver lock changed. |
 | `FailNext(s command, s code)` | The next call of `command` answers with that error code. |
-| `Journal() -> s` | A JSON list of `["surface" \| "sound", time]`: when a surface that takes the keyboard was mapped, or a sound started, in seconds of the monotonic clock (Python's `time.monotonic()`). |
+| `Journal() -> s` | A JSON list of `["surface" \| "sound", time]`: when a surface that takes the keyboard was mapped, or a sound started, in seconds of `CLOCK_MONOTONIC` (Python's `time.monotonic()`). |
 | `Reset()` | Back to the quiet state, with an empty journal. |
 
 The checks of "Who takes the sound" (section 5) read `Journal`, because neither a mapped surface nor
 a sound shows on the bus, and `State` may change before the bridge answers. A component's own launch
 script for the kit can serve that one method at the same object path to have its order checked.
 Without it those checks still cover the calls, their options and the `End`, and their result says
-"order not checked".
+"order not checked". No released component serves `Journal`, and it is never required.
 
 The fakes follow "Who takes the sound" (section 5) and list `sound_takeover` in `features`. The fake
 Glance takes the sound (fullscreen, unless `pause_media` is false or it is `tv-controls`) or calls
@@ -240,8 +240,9 @@ text message.
 - Floats for whole-number arguments (`50.0` for a priority): JSON parsers differ.
 - Whether a component waits for the bridge before it maps a surface or makes a sound: the four checks
   of "Who takes the sound" verify that order only for a component that serves `Journal` (above). Each
-  component proves it in its own tests. `glance.fullscreen_takes_the_sound` also assumes that no stored
-  `default_pause_media: false` is in the settings of the component under test.
+  component proves it in its own tests.
+- What a fullscreen `show` without `pause_media` does: the stored setting `default_pause_media` decides,
+  and `Execute` does not show it. `glance.fullscreen_takes_the_sound` uses `open` for the default.
 - The fallbacks for older bridges, the reconciling and the held follow-ups of section 5, against a
   real component: the kit's bridge is a current one.
 - Mapping and focus (section 9: State before the focus surface is mapped, Begin before mapping,

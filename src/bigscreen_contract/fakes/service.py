@@ -128,6 +128,8 @@ class BridgePorts:
     def __init__(self, bus: MessageBus) -> None:
         self.bus = bus
         self.held: set[str] = set()  # the interruptions this component knows it has
+        self.unanswered = 0  # its own Begin and Guard calls that wait for the bridge
+        self.owed: str | None = None  # the owner whose reconciling could not be done yet
 
     @staticmethod
     def _message(interface: str, member: str, *body: str) -> Message:
@@ -150,7 +152,11 @@ class BridgePorts:
         """The id or None, and the name of the D-Bus error or `""`."""
         body = [owner, reason] if options is None else [owner, reason, json.dumps(options)]
         timeout = BRIDGE_TIMEOUT if options is None else TAKE_TIMEOUT
-        reply = await answer(self.bus, self._message("Interruptions", "Begin", *body), timeout)
+        self.unanswered += 1
+        try:
+            reply = await answer(self.bus, self._message("Interruptions", "Begin", *body), timeout)
+        finally:
+            self.unanswered -= 1
         if reply is None or reply.message_type == MessageType.ERROR:
             return None, "" if reply is None else reply.error_name
         try:
@@ -173,26 +179,48 @@ class BridgePorts:
             interruption, error = await self._begin(owner, reason, None)
         if interruption is None:
             await self.reconcile(owner)
+        else:
+            await self._reconcile_owed()
         return interruption
 
-    async def reconcile(self, owner: str) -> None:
-        """End what the bridge holds for `owner` and this component does not know."""
+    async def reconcile(self, owner: str) -> bool:
+        """End what the bridge holds for `owner` and this component does not know. False when that
+        is not possible now: the next take, guard or end tries again."""
+        self.owed = owner
+        text = None if self.unanswered else await self._call("Interruptions", "List")
+        if text is None or self.unanswered:
+            return False
         try:
-            rows = json.loads(await self._call("Interruptions", "List") or "[]")
+            rows = json.loads(text)
         except ValueError:
-            return
+            return False
+        self.owed = None
         for row in rows:
             if row["owner"] == owner and row["id"] not in self.held:
-                await self.end(row["id"])
+                await self._end(row["id"])
+        return True
+
+    async def _reconcile_owed(self) -> None:
+        if self.owed is not None:
+            await self.reconcile(self.owed)
 
     async def guard(self, owner: str, reason: str) -> str | None:
-        interruption = await self._call("Interruptions", "Guard", owner, reason)
+        self.unanswered += 1
+        try:
+            interruption = await self._call("Interruptions", "Guard", owner, reason)
+        finally:
+            self.unanswered -= 1
         if interruption is not None:
             self.held.add(interruption)
+        await self._reconcile_owed()
         return interruption
 
     async def end(self, interruption: str) -> None:
+        await self._end(interruption)
         self.held.discard(interruption)
+        await self._reconcile_owed()
+
+    async def _end(self, interruption: str) -> None:
         await call(self.bus, self._message("Interruptions", "End", interruption), END_TIMEOUT)
 
     async def glance(self, request: dict[str, Any]) -> dict[str, Any] | None:
@@ -273,6 +301,8 @@ async def serve(
         bus.unexport(model.spec.path)
         bus.unexport(TESTING_PATH)
         raise
+    if model.interruptions is not None and bus_name == model.spec.bus_name:
+        await model.interruptions.reconcile(model.spec.key)
     served = Served(bus, model, bus_name, interface)
     loop = asyncio.get_running_loop()
 

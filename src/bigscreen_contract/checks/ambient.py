@@ -8,7 +8,14 @@ from .. import spec
 from ..client import Target
 from ..registry import SIGNAL_WINDOW, Skipped, check, expect
 from .common import expect_code, expect_ok
-from .takeover import expect_after_reply, expect_one_end, expect_take, prepare
+from .takeover import (
+    expect_abandoned,
+    expect_after_reply,
+    expect_held,
+    expect_one_end,
+    expect_take,
+    prepare,
+)
 
 IN_STATE = ("enabled", "source", "collection", "style", "interval", "show_clock", "show_date", "show_music")
 IN_STATE += ("idle_timeout",)
@@ -82,9 +89,11 @@ async def manual_takes_the_sound(target: Target) -> None:
     expect_ok(await target.call("start", reason="remote"), "start")
     call = await expect_take(target, "a start", "ambient", "ambient_manual")
     await target.wait_state("active")
+    await expect_held(target, call, "a session")
     expect_ok(await target.call("stop"), "stop")
     await expect_one_end(target, call)
     await expect_after_reply(target, call, "surface", since)
+    await expect_abandoned(target, ("start", {"reason": "remote"}), ("stop", {}), "surface")
 
 
 @check("a9.lock", "9", components=["ambient"], needs=["lock"])

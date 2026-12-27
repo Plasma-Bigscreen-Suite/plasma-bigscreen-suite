@@ -6,11 +6,22 @@ import json
 import time
 from typing import Any
 
+from dbus_next.errors import DBusError
+
 from .. import spec
 from ..client import Target
 from ..registry import EXPIRY_WINDOW, QUIET_WINDOW, SIGNAL_WINDOW, check, expect
 from .common import expect_code, expect_ok, with_trusted
-from .takeover import expect_after_reply, expect_guard, expect_one_end, expect_take, prepare
+from .takeover import (
+    ends_of,
+    expect_abandoned,
+    expect_after_reply,
+    expect_guard,
+    expect_held,
+    expect_one_end,
+    expect_take,
+    prepare,
+)
 
 FOCUSED = ("interactive", "fullscreen")
 
@@ -295,9 +306,52 @@ async def _fullscreen(target: Target, takes: bool, what: str, command: str, **ar
     else:
         call = await expect_guard(target, what, "glance")
     await target.wait_state("fullscreen")
+    await expect_held(target, call, what)
     expect_ok(await target.call("dismiss"), "dismiss")
     await expect_one_end(target, call)
     await expect_after_reply(target, call, "surface", since)
+
+
+async def _guarded(target: Target) -> Any:
+    """An interactive overlay that takes the sound once it is expanded; its Guard."""
+    await prepare(target)
+    request = note_content("expand", presentation="interactive", pause_media=True)
+    expect_ok(await target.call("show", **request), "show interactive")
+    guard = await expect_guard(target, "an interactive overlay", "glance")
+    await target.wait_state("interactive")
+    target.bridge.calls.clear()
+    return guard
+
+
+async def _interactive_to_fullscreen(target: Target) -> None:
+    """The take comes first and the Guard ends after its reply; without a hold the Guard stays."""
+    guard = await _guarded(target)
+    expect_ok(await target.call("expand"), "expand")
+    take = await expect_take(target, "an expanded overlay", "glance", "glance_fullscreen")
+    ends = await target.wait_for(
+        lambda: ends_of(target, guard),
+        SIGNAL_WINDOW,
+        "the Guard must be ended once the expanded overlay has the sound",
+    )
+    expect(ends[0].time >= take.replied, "the Guard was ended before the take was answered")
+    await target.wait_state("fullscreen")
+    await expect_held(target, take, "an expanded overlay")
+    expect_ok(await target.call("dismiss"), "dismiss")
+    await expect_one_end(target, take)
+    expect(len(ends_of(target, guard)) == 1, "the Guard must be ended exactly once")
+
+    guard = await _guarded(target)
+
+    async def refuse(_call: Any) -> None:
+        raise DBusError("org.freedesktop.DBus.Error.Failed", "the kit refuses this Begin")
+
+    target.bridge.on_begin = refuse
+    expect_ok(await target.call("expand"), "expand")
+    await target.wait_for(lambda: target.bridge.calls, SIGNAL_WINDOW, "no Begin for the expanded overlay")
+    await target.wait_state("fullscreen")
+    await expect_held(target, guard, "an overlay whose take gave no hold and that still has its Guard")
+    expect_ok(await target.call("dismiss"), "dismiss")
+    await expect_one_end(target, guard)
 
 
 async def _cards(target: Target) -> list[tuple[str, dict[str, Any]]]:
@@ -317,13 +371,13 @@ async def _cards(target: Target) -> list[tuple[str, dict[str, Any]]]:
 @check("glance.fullscreen_takes_the_sound", "5", components=["glance"], needs=["bridge"])
 async def fullscreen_takes_the_sound(target: Target) -> None:
     """Fullscreen, also a timer or weather card: Begin asks for the sound, its reply is awaited, one End."""
-    for asked in ({}, {"pause_media": True}):
-        what = f"a fullscreen overlay with {'pause_media: true' if asked else 'no pause_media'}"
-        await _fullscreen(
-            target, True, what, "show", **note_content("sound", presentation="fullscreen", **asked)
-        )
+    # A `show` says pause_media: true, because a stored setting may stand in for an absent one.
+    request = note_content("sound", presentation="fullscreen", pause_media=True)
+    await _fullscreen(target, True, "a fullscreen overlay with pause_media: true", "show", **request)
     for name, params in await _cards(target):
         await _fullscreen(target, True, f"a fullscreen {name}", "open", experience=name, params=params)
+    await _interactive_to_fullscreen(target)
+    await expect_abandoned(target, ("show", request), ("dismiss", {}), "surface")
 
 
 @check("glance.explicit_opt_out_guards", "5", components=["glance"], needs=["bridge"])

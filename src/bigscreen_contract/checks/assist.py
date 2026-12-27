@@ -5,7 +5,14 @@ from __future__ import annotations
 from ..client import Target
 from ..registry import EXPIRY_WINDOW, Skipped, check, expect
 from .common import expect_code, expect_ok
-from .takeover import expect_after_reply, expect_one_end, expect_take, prepare
+from .takeover import (
+    expect_abandoned,
+    expect_after_reply,
+    expect_held,
+    expect_one_end,
+    expect_take,
+    prepare,
+)
 
 
 @check("s4.mute", "4", components=["assist"])
@@ -61,10 +68,12 @@ async def speech_takes_the_sound(target: Target) -> None:
         raise Skipped("activate is unavailable here: no turn could start")
     expect_ok(reply, "activate")
     call = await expect_take(target, "a turn", "assist", "assist_speech")
+    await expect_held(target, call, "a turn", may_finish=True)
     expect_ok(await target.call("cancel"), "cancel")
     await expect_one_end(target, call)
     # Nothing need be spoken in a turn without an answer.
     await expect_after_reply(target, call, "sound", since, required=False)
+    await expect_abandoned(target, ("activate", {"source": "remote"}), ("cancel", {}), "sound")
 
 
 @check("s9.lock", "9", components=["assist"], needs=["lock"])

@@ -9,6 +9,7 @@ component's own launch script may. Without it the check says that the order was 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import time
 from typing import Any
@@ -22,6 +23,7 @@ from ..fakes.service import TESTING_NAME, TESTING_PATH
 from ..registry import QUIET_WINDOW, SIGNAL_WINDOW, Skipped, expect
 
 REPLY_HELD = 0.3  # seconds the fake bridge waits before it answers
+STOP_HELD = 1.0  # at most, while the check stops what waits for the answer
 
 
 async def prepare(target: Target) -> float:
@@ -89,17 +91,72 @@ async def expect_after_reply(
         return
     times = [at for name, at in journal if name == event and at >= since]
     expect(times or not required, f"the component recorded no {event}")
+    if not times:
+        target.note(f"no {event} recorded, order not exercised")
     expect(
         all(at >= call.replied for at in times),
         f"the {event} came before the bridge answered {call.member}: wait for the reply",
     )
 
 
+def ends_of(target: Target, call: Call) -> list[Call]:
+    return [c for c in target.bridge.calls if c.member == "End" and c.arguments[0] == call.id]
+
+
+async def expect_held(target: Target, call: Call, what: str, *, may_finish: bool = False) -> None:
+    """No End for the id for a while, although nobody stopped `what`; a turn may finish by itself."""
+    quiet = target.spec.quiet_state
+    started = time.monotonic()
+    while time.monotonic() - started < QUIET_WINDOW / 3:
+        ended = ends_of(target, call)  # read before the state: a turn that finished may have ended it
+        state = (await target.state())["state"]
+        if state == quiet and may_finish:
+            target.note(f"{what} finished by itself")
+            return
+        expect(state != quiet, f"{what} went away by itself")
+        expect(not ended, f"End for {call.id} came while it was still shown or running: {what}")
+
+
+async def expect_abandoned(
+    target: Target, start: tuple[str, dict[str, Any]], stop: tuple[str, dict[str, Any]], event: str
+) -> None:
+    """`stop` before the bridge answered is carried out: nothing starts, and the id is ended once."""
+    since = await prepare(target)
+    stopped = asyncio.Event()
+
+    async def hold(_call: Call) -> None:
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stopped.wait(), STOP_HELD)
+
+    target.bridge.on_begin = hold
+    starting = asyncio.create_task(target.call(start[0], **start[1]))
+    try:
+        await target.wait_for(
+            lambda: _openings(target), SIGNAL_WINDOW, "no Begin or Guard reached the bridge"
+        )
+        reply = await target.call(stop[0], **stop[1])
+    finally:
+        stopped.set()
+        await starting  # what it answers after it was stopped is not specified
+    expect(reply.ok, f"{stop[0]} while the bridge has not answered must be ok, got {reply.code}")
+    quiet = target.spec.quiet_state
+    message = f"State must be {quiet} after the {stop[0]}, also once the bridge has answered"
+
+    async def is_quiet() -> bool:
+        return (await target.state())["state"] == quiet
+
+    await target.wait_for(is_quiet, SIGNAL_WINDOW, message)
+    await expect_one_end(target, _openings(target)[0])
+    expect(await is_quiet(), message)
+    late = [at for name, at in await _journal(target) or [] if name == event and at >= since]
+    expect(not late, f"a {event} started after the {stop[0]}")
+
+
 async def expect_one_end(target: Target, call: Call) -> None:
     """After the surface or the sound is gone: one End for the id, and no other interruption."""
 
-    def ends() -> list[Any]:
-        return [c for c in target.bridge.calls if c.member == "End" and c.arguments[0] == call.id]
+    def ends() -> list[Call]:
+        return ends_of(target, call)
 
     await target.wait_for(ends, SIGNAL_WINDOW, f"no End for {call.id}, the id {call.member} returned")
     started = time.monotonic()

@@ -3,7 +3,7 @@ import pytest
 from bigscreen_contract import spec
 from bigscreen_contract.fakes.assist import AssistModel
 
-from .helpers import Asker
+from .helpers import Asker, GatedPort
 
 
 @pytest.fixture
@@ -138,3 +138,33 @@ async def test_reset_gives_the_sound_back():
     model.reset()
     await model.settle()
     assert port.calls == [TAKE, ("end", "i1")]
+
+
+@pytest.mark.parametrize("gives", ["taken", None])
+async def test_a_cancel_while_taking_is_carried_out(gives):
+    port = GatedPort(gives)
+    model = AssistModel(interruptions=port)
+    ask = Asker(model)
+    assert await port.during_take(ask("activate"), ask("cancel")) == ({}, {})
+    await model.settle()
+    assert port.calls == ["take"] + (["end taken"] if gives else [])
+    assert model.state == "idle" and model.journal == [] and model.hold is None
+    port.calls.clear()
+    assert await ask("activate") == {} and model.state != "idle" and port.calls == ["take"]
+
+
+async def test_other_commands_are_busy_while_taking():
+    port = GatedPort()
+    ask = Asker(AssistModel(interruptions=port))
+    assert (await port.during_take(ask("activate"), ask("activate")))[1] == "busy"
+
+
+async def test_a_reset_while_taking_gives_the_sound_back():
+    port = GatedPort()
+    model = AssistModel(interruptions=port)
+
+    async def reset():
+        model.reset()
+
+    await port.during_take(Asker(model)("activate"), reset())
+    assert model.state == "idle" and port.calls == ["take", "end taken"]

@@ -142,8 +142,9 @@ Experience registry (built-in ids): `camera` (`params`: a `camera` content objec
 `video`, `dashboard` (`params.url`, trusted origin; listed in `experiences` only in a build with
 a web engine, otherwise `unsupported`: see architecture.md "Dashboards"). Each registry entry declares: id, content type,
 required params, supported presentations, whether it needs keyboard input, its media interruption
-policy (`never`, `optional` default-off, `optional` default-on), its audio policy, its dismissal
-behaviour, and whether it is refused while the session is locked.
+policy (`never`, `optional` default-off, `optional` default-on; in a Glance that lists
+`sound_takeover`, `never` for `tv-controls` and default-on for every other, section 5), its audio
+policy, its dismissal behaviour, and whether it is refused while the session is locked.
 
 Since the next release of Glance, the registry also has `timer` and `weather`. A client tells an
 older Glance by their absence from `experiences`; an older Glance answers `open` for them with
@@ -186,7 +187,7 @@ A presentation that an experience does not list in `presentations` is refused wi
 `fullscreen`; a client recognises an `interactive` experience it opened by `active.overlay_id`.
 
 Since the next release of Glance (not yet checked by the contract-test kit), `get_state` adds
-`features`, `["key_targets", "overlay_events"]`, by which a client tells this Glance from an
+`features`, `["key_targets", "overlay_events"]` (also `sound_takeover`, section 5), by which a client tells this Glance from an
 older one (the key is missing there), and:
 
 - Camera content defaults to `aspect` `"auto"`: the card takes the shape of the camera's picture
@@ -511,9 +512,11 @@ interruption. Music Assistant's player is never paused this way.
   them. One interruption that ends with `false` is enough, in whatever order they end and whatever
   the others say, and one dropped after 6 hours counts.
 
-**Who takes the sound.** A component that follows this policy lists the string `sound_takeover` in
-`features`, a list of strings in `get_state`. The contract-test kit checks the policy only for a
-component that lists it; one without it is an older release, to which nothing below applies.
+**Who takes the sound.** A Glance, Assist or Ambient that follows this policy lists the string
+`sound_takeover` in `features`, a list of strings in `get_state`. The contract-test kit checks the
+policy only for one that lists it; one without it is an older release, to which nothing below
+applies. Couchloom Cast is a client of the sound output too, and does not list it: what it does
+differently is said below and in section 14.
 
 | Situation | Call |
 | --- | --- |
@@ -525,7 +528,7 @@ component that lists it; one without it is an older release, to which nothing be
 | Assist, a turn | take the sound at the start of the exchange, held across its follow-ups |
 | Ambient, started by a person's request (`start`) | take the sound |
 | Ambient, started by idle | none (idle already waits for playback) |
-| Couchloom Cast, before any session that makes sound | take the sound, `resume` from its setting (section 14) |
+| Couchloom Cast, before any session that makes sound (AirPlay: as it shows up) | take the sound, `resume` from its setting (section 14) |
 
 - `tv-controls`, the quick menu, is the only experience with the media interruption policy `never`
   (section 2): it controls what plays, so it never takes the sound. Glance may refuse an explicit
@@ -536,8 +539,9 @@ component that lists it; one without it is an older release, to which nothing be
   settings file that contains the key keeps its meaning, for both values: with `false`, a fullscreen
   `show` without `pause_media` calls `Guard`. Only when the file has no such key does the default for
   fullscreen become `true`.
-- The reasons are `assist_speech`, `glance_fullscreen`, `glance_interactive` and `ambient_manual`. A
-  reason has at most 128 characters.
+- A reason is free text of at most 128 characters. It is fixed for Glance (`glance_fullscreen`,
+  `glance_interactive`), Assist (`assist_speech`) and Ambient (`ambient_manual`). Couchloom Cast
+  sends its own (`sound for a cast`).
 
 **Taking the sound.**
 
@@ -546,22 +550,37 @@ component that lists it; one without it is an older release, to which nothing be
    setting, by default `false`, which then also holds if it crashes.
 2. Wait for the reply, or for the timeout, before mapping the surface that takes the keyboard and
    before making any sound. Assist may listen meanwhile: its overlay takes no keyboard.
+   The one exception is AirPlay in Couchloom Cast: the receiver asks when the AirPlay
+   session shows up and cannot hold UxPlay back, so the first moments may be silent.
 3. The output is `busy` when any `released` is `false`, else `unknown` when any is `null`, else `free`.
    Go on in every case, and if the output cannot be opened, say that the sound is unavailable and
    why.
 4. If `Begin` fails with `org.freedesktop.DBus.Error.UnknownMethod`, call the plain
    `Begin(owner, reason)` (timeout 1.5 seconds); the output is `unknown`. If it fails with
    `org.freedesktop.DBus.Error.InvalidArgs`, call it once more with `{"release_audio":true}`. After a
-   timeout or any other error there is no second `Begin`: the owner holds nothing, the output is
+   timeout or any other error there is no second `Begin`: the owner holds nothing new, the output is
    `unknown`, and it reconciles.
+5. While it waits, `cancel` (Assist), `stop` (Ambient) and `dismiss` (Glance) are carried out, not
+   refused with `busy`. The owner then maps nothing and makes no sound, and ends the interruption
+   exactly once when the reply names it.
 
-**Giving it back.** Close the own sound output, then give the keyboard focus back, then call `End`:
-exactly once for each id, waiting for the reply for at most 5 seconds. A failure is logged and not
-repeated. Couchloom Cast gives `End` the `resume` of its setting, which may have changed meanwhile.
+**From interactive to fullscreen.** Glance holds a `Guard` and now takes the sound. The take comes
+first: only when its reply names an interruption is the `Guard` ended, while the surface still has the
+keyboard focus. This is the exception to the order below. When the take gives no hold, the `Guard` is
+kept until the surface gives the focus back.
+
+**Giving it back.** An interruption is held for as long as the surface is shown or the exchange lasts.
+Then the owner closes its own sound output, gives the keyboard focus back, and calls `End`: exactly
+once for each id, waiting for the reply for at most 5 seconds. A failure is logged and not repeated.
+Couchloom Cast gives `End` the `resume` of its setting, which may have changed meanwhile.
 
 **Reconciling.** A `Begin` that timed out may still have started an interruption whose id the
 owner never learned, and that would keep the player paused. The owner calls `List` and ends every
-entry that has its own `owner` and an id it does not hold. It never ends another owner's entry.
+entry that has its own `owner` and an id it does not hold. It never ends another owner's entry. It does
+this at start-up, and after a `Begin` that timed out or failed in a way that does not say whether it
+started anything; never while one of its own `Begin` or `Guard` calls is still unanswered (one that
+timed out no longer counts). A `List` that fails is ignored and tried again at the next transition: the
+next time the owner takes, guards or ends. Couchloom Cast does not reconcile (section 14).
 
 **Older peers.**
 
@@ -1135,3 +1154,10 @@ that refuses `resume` at `Begin` (`InvalidArgs`) it asks again with `release_aud
 that has no options (`UnknownMethod`) it calls the plain `Begin`. When the film is to stay paused, it
 follows either with an explicit `pause` (section 5, "Older peers"). When the session ends it calls
 `End` with `{"resume": bool}`, or the plain `End` after a plain `Begin`.
+
+AirPlay is the exception to waiting: the receiver asks when the AirPlay
+session shows up and cannot hold UxPlay back, so the first moments may be silent.
+
+Couchloom Cast does not reconcile after a `Begin` that timed out. It starts anyway, with nothing held,
+and the bridge ends a stray interruption when Couchloom Cast's name leaves the bus, or drops it after
+6 hours.

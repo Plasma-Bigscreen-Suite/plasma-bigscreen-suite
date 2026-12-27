@@ -65,12 +65,14 @@ class InterruptionPort(Protocol):
     def take(self, owner: str, reason: str) -> Awaitable[str | None]: ...
     def guard(self, owner: str, reason: str) -> Awaitable[str | None]: ...
     def end(self, interruption: str) -> Awaitable[None]: ...
+    def reconcile(self, owner: str) -> Awaitable[bool]: ...
 
 
 class ComponentModel:
     """Section 1 for any component; subclasses implement `handle` and the extra state."""
 
     MAX_REQUEST_BYTES = spec.MAX_REQUEST_BYTES
+    INTERRUPTS: frozenset[str] = frozenset()  # commands carried out while the bridge is asked
     FEATURES: tuple[str, ...] = ()  # get_state has `features` only when there are any
 
     # Subclasses set their own attributes before calling this __init__: it reads get_state().
@@ -91,6 +93,8 @@ class ComponentModel:
         self.interruptions = interruptions
         self.hold: str | None = None  # the id `take_sound` got
         self.pending_ends: list[str] = []
+        self.taking = False  # the bridge was asked for the sound and has not answered
+        self.abandoned = False  # stopped while it was asked: map nothing, say nothing
         # What the bus does not show: ("surface" | "sound", time.monotonic()). For tests only.
         self.journal: list[tuple[str, float]] = []
         self.ready = True
@@ -132,6 +136,7 @@ class ComponentModel:
         self._fail.clear()
         self._timers.clear()
         self.journal.clear()
+        self.abandon()
         self.give_back()
         self.changed()
 
@@ -139,8 +144,22 @@ class ComponentModel:
 
     async def take_sound(self, reason: str) -> None:
         """Ask for the sound output and wait for the answer; go on whatever it is."""
+        self.abandoned = False
         if self.interruptions is not None:
-            self.hold = await self.interruptions.take(self.spec.key, reason)
+            self.hold = await self.asking(self.interruptions.take(self.spec.key, reason))
+
+    async def asking(self, answer: Awaitable[str | None]) -> str | None:
+        """Wait for the bridge; `INTERRUPTS` and a lock may call `abandon` meanwhile."""
+        self.taking, self.abandoned = True, False
+        try:
+            return await answer
+        finally:
+            self.taking = False
+
+    def abandon(self) -> None:
+        """What the bridge is being asked for is no longer wanted; nothing otherwise."""
+        if self.taking:
+            self.abandoned = True
 
     def give_back(self) -> None:
         """Owe the `End` of what is held; `settle` sends it."""
@@ -207,6 +226,8 @@ class ComponentModel:
             raise Refusal(self._fail.pop(command), f"{command} failed on request")
         if command == "get_state":
             return self.get_state()
+        if self.taking and command in self.INTERRUPTS:
+            return await self.handle(command, arguments)
         if self._running is not None:
             raise Refusal("busy", f"{self._running} is still running")
         self._running = command

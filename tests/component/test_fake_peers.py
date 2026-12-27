@@ -382,3 +382,49 @@ async def test_an_answer_that_is_not_understood_is_no_hold(client, connection, a
     connection.export(BRIDGE_PATH, Odd())
     await connection.request_name(BRIDGE)
     assert await BridgePorts(client).take("glance", "x") is None
+
+
+async def test_a_list_that_fails_is_tried_again_at_the_next_transition(bridge, client):
+    ports = BridgePorts(client)
+    await client.request_name("org.bigscreen.Glance")
+    stray = await BridgePorts(client).guard("glance", "before")
+    await bridge.stop()
+    assert await ports.reconcile("glance") is False
+    await bridge.start()
+    held = await ports.guard("glance", "glance_interactive")
+    assert set(bridge.interruptions) == {held} and bridge.ended[0][0] == stray
+
+
+async def test_nothing_is_reconciled_while_an_own_call_is_unanswered(bridge, client):
+    ports = BridgePorts(client)
+    await client.request_name("org.bigscreen.Glance")
+    asked, answer = asyncio.Event(), asyncio.Event()
+
+    async def wait(_call):
+        asked.set()
+        await answer.wait()
+
+    stray = await BridgePorts(client).guard("glance", "before")
+    bridge.on_begin = wait
+    guarding = asyncio.create_task(ports.guard("glance", "glance_interactive"))
+    await asked.wait()
+    assert await ports.reconcile("glance") is False and stray in bridge.interruptions
+    answer.set()
+    held = await guarding
+    await ports.end(held)  # the next transition
+    assert bridge.interruptions == {}
+
+
+async def test_a_component_reconciles_when_it_starts(bridge, private_bus, client):
+    from bigscreen_contract.fakes.service import build, serve
+
+    await client.request_name("org.bigscreen.Ambient")
+    stray = await BridgePorts(client).guard("ambient", "before")
+    other = await private_bus.connect()
+    copy = await serve(other, build("ambient", other), name="org.example.Copy")
+    assert stray in bridge.interruptions  # not the owner: nothing of its own to end
+    await copy.close()
+    served = await serve(client, build("ambient", client))
+    assert bridge.interruptions == {}
+    await served.close()
+    other.disconnect()

@@ -3,7 +3,7 @@ import pytest
 from bigscreen_contract import spec
 from bigscreen_contract.fakes.glance import GlanceModel
 
-from .helpers import Asker
+from .helpers import Asker, GatedPort
 
 ORIGIN = "http://127.0.0.1:8123"
 IMAGE = {"type": "image", "url": f"{ORIGIN}/a.jpg"}
@@ -181,6 +181,71 @@ async def test_interactive_to_fullscreen_takes_the_sound_and_then_ends_the_guard
     assert port.reasons == ["glance_interactive", "glance_fullscreen"]
     await ask("dismiss")
     assert port.calls[-1] == ("end", "i2", "idle") and len(port.calls) == 4
+
+
+async def test_a_failed_take_keeps_the_guard(glance, ask, port):
+    async def fails(owner, reason):
+        port.calls.append(("take", owner, None))
+
+    port.take = fails
+    await ask("show", content=IMAGE, presentation="interactive")
+    await ask("expand")
+    assert [c[0] for c in port.calls] == ["guard", "take"] and glance.state == "fullscreen"
+    assert glance.get_state()["interruption"] is True
+    await ask("dismiss")
+    assert port.calls[2:] == [("end", "i1", "idle")]
+
+
+@pytest.fixture
+def gated(clock):
+    port = GatedPort()
+    model = GlanceModel(interruptions=port, clock=clock, wall=clock)
+    return port, model, Asker(model)
+
+
+@pytest.mark.parametrize("arguments", [{}, {"all": True}])
+async def test_a_dismiss_while_taking_maps_nothing(gated, arguments):
+    port, model, ask = gated
+    shown, dismissed = await port.during_take(
+        ask("show", **note(presentation="fullscreen")), ask("dismiss", **arguments)
+    )
+    assert shown["overlay_id"] and dismissed == {}
+    assert port.calls == ["take", "end taken"] and model.state == "idle" and model.journal == []
+    await ask("show", **note(presentation="fullscreen"))
+    assert model.state == "fullscreen" and port.calls[2:] == ["take"]
+
+
+async def test_a_dismiss_while_taking_brings_the_preempted_overlay_back(gated):
+    port, model, ask = gated
+    await ask("show", **note("low", priority=1))
+    high = note("high", priority=90, presentation="fullscreen")
+    await port.during_take(ask("show", **high), ask("dismiss"))
+    assert model.get_state()["active"]["title"] == "low" and model.state == "passive"
+
+
+async def test_a_dismiss_while_an_expanded_overlay_takes(gated):
+    port, model, ask = gated
+    await ask("show", **note(presentation="interactive"))
+    model.journal.clear()
+    assert await port.during_take(ask("expand"), ask("dismiss")) == ({}, {})
+    assert port.calls == ["guard", "take", "end guarded", "end taken"]
+    assert model.state == "idle" and model.journal == []
+
+
+async def test_a_lock_while_taking_maps_nothing(gated):
+    port, model, ask = gated
+
+    async def lock():
+        model.set_locked(True)
+
+    await port.during_take(ask("show", **note(presentation="fullscreen")), lock())
+    assert port.calls == ["take", "end taken"] and model.state == "idle" and model.journal == []
+
+
+async def test_a_timer_lasts_whole_seconds(ask):
+    params = {"ends_at": 1e9, "duration": 1.5}
+    assert await ask("open", experience="timer", params=params) == "invalid_request"
+    assert "overlay_id" in await ask("open", experience="timer", params={**params, "duration": 2})
 
 
 async def test_the_guard_is_not_ended_while_the_sound_is_being_taken(glance, ask, port):

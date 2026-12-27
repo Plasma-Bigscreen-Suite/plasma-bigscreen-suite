@@ -14,6 +14,7 @@ WALK = {"wake": "listening", "listening": "processing", "processing": "respondin
 
 class AssistModel(ComponentModel):
     FEATURES = (spec.SOUND_TAKEOVER,)
+    INTERRUPTS = frozenset({"cancel"})
 
     def __init__(
         self,
@@ -29,7 +30,6 @@ class AssistModel(ComponentModel):
         self.muted = False
         self.wake_word = {"enabled": True, "mode": "local", "phrases": ["hey bigscreen"]}
         self.session = "idle"
-        self.taking = False  # waiting for the bridge: listens, but says nothing
         self.last_outcome: str | None = None
         super().__init__(spec.ASSIST, **kw)
 
@@ -57,10 +57,8 @@ class AssistModel(ComponentModel):
             self.session = "listening"
             if starting:  # one hold from the start of the exchange to its end
                 self.changed()
-                self.taking = True
                 await self.take_sound("assist_speech")
-                self.taking = False
-                if self.session == "idle":  # it ended meanwhile
+                if self.abandoned:  # it ended meanwhile
                     self.give_back()
                     await self.settle()
             return {}
@@ -87,6 +85,7 @@ class AssistModel(ComponentModel):
             # last_outcome is set before State returns to idle (section 4).
             self.last_outcome = outcome
             self.session = "idle"
+            self.abandon()
             self.give_back()
 
     def step(self) -> str:

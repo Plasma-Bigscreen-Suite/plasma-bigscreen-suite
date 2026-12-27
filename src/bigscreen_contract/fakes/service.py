@@ -249,10 +249,11 @@ class BridgePorts:
         await self._end(interruption)
 
     async def released(self) -> None:
-        """What asked has ended: a take of it without a clear answer is settled with `List`."""
-        if self.late:
-            owner = self.late[0].owner
-            self.late.clear()
+        """What asked has ended: a take of it without a clear answer is settled with `List`, and a
+        reconciling that could not be done is tried again."""
+        owner = self.late[0].owner if self.late else self.owed
+        self.late.clear()
+        if owner is not None:
             await self.reconcile(owner)
 
     async def begin(self, owner: str, reason: str, options: dict[str, bool] | None = None) -> str | None:
@@ -275,12 +276,12 @@ class BridgePorts:
             interruption, error = await self._begin(owner, reason, {"release_audio": True}, adopt)
         elif error == UNKNOWN_METHOD:
             interruption, error = await self._begin(owner, reason, None, adopt)
-        await self._reconcile_owed()  # which waits for `released` after an answer that is not clear
         return interruption
 
     async def reconcile(self, owner: str) -> bool:
         """End what the bridge holds for `owner` and this component does not know. False when that
-        is not possible now: the next take, guard or end tries again."""
+        is not possible now: `released` tries again, never a take or a guard, because the film could
+        then resume under what is on screen."""
         self.owed = owner
         waits = self.unanswered or self.late
         text = None if waits else await self._call("Interruptions", "List")
@@ -296,10 +297,6 @@ class BridgePorts:
                 await self._end(row["id"])
         return True
 
-    async def _reconcile_owed(self) -> None:
-        if self.owed is not None:
-            await self.reconcile(self.owed)
-
     async def guard(self, owner: str, reason: str) -> str | None:
         self.unanswered += 1
         try:
@@ -308,13 +305,11 @@ class BridgePorts:
             self.unanswered -= 1
         if interruption is not None:
             self.held.add(interruption)
-        await self._reconcile_owed()
         return interruption
 
     async def end(self, interruption: str) -> None:
         await self._end(interruption)
         self.held.discard(interruption)
-        await self._reconcile_owed()
 
     async def _end(self, interruption: str) -> None:
         if interruption not in self.ended:

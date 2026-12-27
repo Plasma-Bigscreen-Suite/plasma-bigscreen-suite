@@ -265,6 +265,9 @@ A card is judged in this order, and the bridge and the integration judge it the 
 3. The size, then everything else, is `invalid_request`: an unknown key, a wrong type, a value out of its
    bounds, `columns` or `unit` on another layout than theirs, and an `image` that is malformed.
 
+The integration is also the sender: before it sends a card it may complete a missing `schema` with 1, and it
+removes invisible format characters from the texts. What it sends is always judged the same.
+
 | Key | Type and bound | Notes |
 | --- | --- | --- |
 | `type` | `"card"` | |
@@ -718,8 +721,10 @@ given to `End` again: not when that `End` failed or timed out, and not when a la
 hold. It never ends another owner's entry. It does this at start-up, and when what asked with a `Begin`
 without a clear answer has ended (above); never while one of its own `Begin` or `Guard` calls is still
 unanswered, and a `Begin` without a clear answer counts as unanswered until what asked has ended. A `List`
-that fails is ignored and tried again at the next transition: the next time the owner takes, guards or
-ends. Couchloom Cast does not reconcile (section 14).
+that fails is ignored and tried again when the owner next ends what it showed or ran. It may also be tried
+once more after at least 30 seconds, only while nothing of the owner is active. It is never tried again at a
+take or a guard: ending an older id then can let the film resume under what is on screen. Couchloom Cast
+does not reconcile (section 14).
 
 **Older peers.**
 
@@ -1000,7 +1005,14 @@ and `episode` (1..999, only with `kind` `episode`):
 `play_reference` takes `ref` (required) and `resume` (boolean, default `false`; Stremio only) and
 answers `{"status", "code", "title", "kind"}`. `status` is `playing` (only with evidence from the
 television), `requested`, `selection_required`, `details_opened`, `unavailable` or `error`. At most one
-command is sent for a reference, and it is never repeated.
+command is sent for a reference, and it is never repeated. The call takes at most 45 seconds. Codes, besides
+those of a refused reference (below), of `lookup_media` and of the bridge:
+
+| `status` | `code` | Meaning |
+| --- | --- | --- |
+| `requested` | `unconfirmed` | It was sent, or may have been, but no answer came: it may play. |
+| `error` | `play_timeout` | The 45 seconds ended while it was still checked whether the television can play it. Nothing was sent, and the reference is used up. |
+| `error` | `music_failed` | Music Assistant could not play it. A call to it that only timed out is `unconfirmed`. |
 
 **References.** A `ref` is 22 characters of `[A-Za-z0-9_-]`, random, kept in the integration's memory
 only, and never logged. It is bound to one television, the Home Assistant user of the call (which may be
@@ -1022,9 +1034,24 @@ must match and the user is taken from the stored reference.
 
 `live_summary` takes `kind` (`alerts`, `radar`, `news`, `scores`, `traffic`) and `show` (boolean,
 default `false`: also show it on the television). It answers `{"status": "ok" | "unavailable" |
-"error", "code", "configure", "kind", "items": [{"label", "detail"}], "as_of", "shown"}`: `as_of` is the
-ISO time of the newest source or `null`, `shown` a boolean. Codes: `not_configured`, with the label of
-the option to set in `configure` (otherwise `null`), and `source_offline`.
+"error", "code", "configure", "kind", "items": [{"label", "detail"}], "as_of", "truncated", "shown",
+"show_code"}`:
+
+- `as_of` is the ISO time of the newest source that was used, or `null`. `items` has the rows of the card, at
+  most 24 and fewer when they are long; `truncated` is `true` when there were more.
+- `shown` is a boolean. `show_code` says why the television does not show what `show` asked for: a code of
+  `show_card` or of the bridge, for example `locked`. The `items` are still the answer. It is `null` when it is
+  shown, when `show` is `false` and when there is nothing to show.
+- `code` is only about the sources. With `status` `ok` it is `null`, or `partial`: some of the chosen sources
+  could not be used, and the card says so.
+- With `status` `unavailable` it is one of the following; when several sources fail, that of the first.
+
+| `code` | Meaning |
+| --- | --- |
+| `not_configured` | No entity is chosen; `configure` has the label of the option to set (otherwise `null`). |
+| `source_offline` | The entity is gone, `unavailable` or `unknown`. |
+| `stale` | Its data is older than 30 minutes, for `news` 24 hours. |
+| `source_unreadable` | It has none of the values the integration knows, or impossible ones; for `radar` also a picture whose time is more than 5 minutes ahead, and an entity that is no `image`. |
 
 **Options**, for each television; the existing ones keep their names and meaning:
 
@@ -1032,7 +1059,7 @@ the option to set in `configure` (otherwise `null`), and `source_offline`.
 | --- | --- | --- |
 | `television_url`, `television_cameras`, `camera_duration` | unchanged | unchanged |
 | `live_alerts` | entities of `sensor`, `binary_sensor` | weather alert sources |
-| `live_radar` | one entity of `camera`, `image` | radar picture |
+| `live_radar` | one entity of `image` | radar picture; not a `camera`, which carries no time for its picture |
 | `live_news` | entities of `event` | feed entities |
 | `live_scores` | entities of `sensor` | one for each team |
 | `live_traffic` | entities of `sensor` | travel-time sensors |

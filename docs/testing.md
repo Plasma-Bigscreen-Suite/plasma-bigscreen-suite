@@ -271,7 +271,8 @@ text message.
 - The fallbacks for older bridges, the reconciling at start-up and the held follow-ups of section 5, against
   a real component: the kit's bridge is a current one. The reconciling after a `Begin` that timed out is
   checked (`*.begin_timed_out`, about 15 seconds each, and 20 for Glance), except that an `End` that failed
-  is not repeated, and that the ids that were ended are forgotten when the bridge's bus name changes its owner.
+  is not repeated, that the ids that were ended are forgotten when the bridge's bus name changes its owner,
+  and when a `List` that failed is tried again.
 - Mapping and focus (section 9: State before the focus surface is mapped, Begin before mapping,
   stacking): there is no compositor in the kit. These belong to the cross-repository tests under
   a headless KWin.

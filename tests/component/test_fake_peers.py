@@ -452,10 +452,10 @@ async def test_a_late_reply_is_adopted_while_what_asked_is_active(bridge, glance
     slow.set()
     await asyncio.sleep(0.1)
     assert adopted == list(bridge.interruptions) and glance_ports.output == "busy"
-    await glance_ports.released()
-    assert bridge.lists == [] and ends(bridge) == []
     await glance_ports.end(adopted[0])
-    assert ends(bridge) == adopted
+    assert bridge.lists == [] and ends(bridge) == adopted
+    await glance_ports.released()  # tries the reconciling again that was refused above
+    assert len(bridge.lists) == 1 and ends(bridge) == adopted
 
 
 async def test_the_end_of_what_asked_lists_at_once_and_a_later_reply_ends_nothing_twice(
@@ -715,18 +715,26 @@ async def test_an_answer_that_is_not_understood_is_no_hold(client, connection, a
     ports = BridgePorts(client)
     assert await ports.take("glance", "x") is None and ports.owed is None
     await ports.released()
-    assert ports.owed == "glance"  # the list was not understood either: again at the next transition
+    assert ports.owed == "glance"  # the list was not understood either: again at the next end
 
 
-async def test_a_list_that_fails_is_tried_again_at_the_next_transition(bridge, client):
+@pytest.mark.parametrize("asks", ["take", "guard"])
+@pytest.mark.parametrize("busy", [False, True])
+async def test_a_list_that_fails_is_tried_again_only_when_what_is_shown_ends(bridge, client, asks, busy):
     ports = BridgePorts(client)
     await client.request_name("org.bigscreen.Glance")
     stray = await BridgePorts(client).guard("glance", "before")
     await bridge.stop()
     assert await ports.reconcile("glance") is False
     await bridge.start()
-    held = await ports.guard("glance", "glance_interactive")
-    assert set(bridge.interruptions) == {held} and bridge.ended[0][0] == stray
+    bridge.limit = 1 if busy else 64
+    held = await getattr(ports, asks)("glance", "x")
+    assert (held is None) is busy
+    assert bridge.lists == [] and stray in bridge.interruptions  # the film stays paused under it
+    if held:
+        await ports.end(held)
+    await ports.released()
+    assert len(bridge.lists) == 1 and bridge.interruptions == {} and ports.owed is None
 
 
 async def test_nothing_is_reconciled_while_an_own_call_is_unanswered(bridge, client):
@@ -745,7 +753,8 @@ async def test_nothing_is_reconciled_while_an_own_call_is_unanswered(bridge, cli
     assert await ports.reconcile("glance") is False and stray in bridge.interruptions
     answer.set()
     held = await guarding
-    await ports.end(held)  # the next transition
+    await ports.end(held)
+    await ports.released()
     assert bridge.interruptions == {}
 
 

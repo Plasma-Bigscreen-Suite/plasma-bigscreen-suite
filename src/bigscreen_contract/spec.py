@@ -609,8 +609,16 @@ CARD_EXAMPLES: Mapping[str, Mapping[str, object]] = MappingProxyType(
 )
 
 
-def known_card_schema(card: Mapping[str, object]) -> bool:
-    return _is_number(card["schema"]) and card["schema"] == CARD_SCHEMA
+def card_unsupported(card: Mapping[str, Any]) -> str | None:
+    """Why a card is `unsupported`: a well-formed schema or layout this Glance does not offer."""
+    schema, layout = card.get("schema"), card.get("layout")
+    if not _is_number(schema) or schema % 1:
+        return None
+    if schema != CARD_SCHEMA:
+        return f"schema must be {CARD_SCHEMA}"
+    if isinstance(layout, str) and layout not in CARD_LAYOUTS and re.fullmatch(r"[a-z0-9_]{1,64}", layout):
+        return f"layout must be one of: {', '.join(CARD_LAYOUTS)}"
+    return None
 
 
 def card_refs(card: Mapping[str, Any]) -> tuple[str, ...]:
@@ -619,8 +627,8 @@ def card_refs(card: Mapping[str, Any]) -> tuple[str, ...]:
 
 
 def card_problem(card: dict[str, Any], where: str = "content.") -> str | None:
-    """Why a card is `invalid_request`. One of another schema is not judged: it is `unsupported`."""
-    if "schema" in card and not known_card_schema(card):
+    """Why a card is `invalid_request`. One that is `unsupported` is not judged further."""
+    if card_unsupported(card):
         return None
     if _card_bytes(card) > MAX_CARD_BYTES:
         return f"{where[:-1]} is larger than {MAX_CARD_BYTES} bytes"

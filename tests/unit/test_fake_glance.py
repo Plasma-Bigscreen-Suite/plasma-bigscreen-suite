@@ -437,7 +437,9 @@ async def test_a_card_and_what_get_state_says(glance, ask):
 
 async def test_card_refusals(glance, ask):
     assert await ask("show", content=card(schema=2, later=1)) == "unsupported"
-    assert await ask("show", content=card(later=1)) == "invalid_request"
+    assert await ask("show", content=card(layout="table")) == "unsupported"
+    for malformed in ({"later": 1}, {"schema": "1"}, {"layout": 5}, {"unit": "W"}):
+        assert await ask("show", content=card(**malformed)) == "invalid_request"
     untrusted = {"label": "x", "image": "https://evil.example/x"}
     assert "overlay_id" in await ask("show", content=card(layout="poster_grid", items=[untrusted]))
     glance.set_locked(True)

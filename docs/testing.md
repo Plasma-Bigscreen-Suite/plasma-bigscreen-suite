@@ -217,7 +217,7 @@ Generated with `bigscreen-contract list --markdown`. Sections are those of contr
 | `g5.interruption` | 5 | glance | bridge | Fullscreen with pause_media calls Begin, End after focus is back; passive calls neither. |
 | `glance.fullscreen_takes_the_sound` | 5 | glance | bridge | Fullscreen, also a timer or weather card: Begin asks for the sound, its reply is awaited, one End. |
 | `glance.explicit_opt_out_guards` | 5 | glance | bridge | Fullscreen with pause_media: false, and tv-controls always: Guard, its reply awaited, one End. |
-| `glance.card_strict` | 2 | glance | - | A card with an unknown key or a value out of bounds is invalid_request, another schema unsupported. |
+| `glance.card_strict` | 2 | glance | - | A malformed card is invalid_request; another schema or an unknown layout is unsupported. |
 | `glance.card_size` | 2 | glance | - | A card of 12000 bytes of compact UTF-8 JSON is shown; one byte more is invalid_request. |
 | `glance.card_layouts` | 2 | glance | - | get_state names schema 1, the seven layouts and card_select, and shows a card of each layout. |
 | `glance.card_locked` | 2 | glance | lock | Locked: a card is refused, whatever its layout. |
@@ -251,9 +251,8 @@ text message.
   component proves it in its own tests.
 - What a fullscreen `show` without `pause_media` does: the stored setting `default_pause_media` decides,
   and `Execute` does not show it. `glance.fullscreen_takes_the_sound` uses `open` for the default.
-- What a person sees and does on a card: paging, focus, the `select` a press sends, artwork (also an
-  `image` URL that is not usable) and the footer. Nor the code for a `layout` that is not one of the
-  seven. The `glance.card_*` checks are skipped for a Glance whose `features` do not list `cards`.
+- What a person sees and does on a card: paging, focus, the `select` a press sends, artwork and
+  the footer. The `glance.card_*` checks are skipped for a Glance whose `features` do not list `cards`.
 - The fallbacks for older bridges, the reconciling and the held follow-ups of section 5, against a
   real component: the kit's bridge is a current one.
 - Mapping and focus (section 9: State before the focus surface is mapped, Begin before mapping,

@@ -399,7 +399,7 @@ async def _need_cards(target: Target) -> dict[str, Any]:
     return state
 
 
-def _card(layout: str, **extra: Any) -> dict[str, Any]:
+def _card(layout: str, /, **extra: Any) -> dict[str, Any]:
     return {**spec.CARD_EXAMPLES[layout], **extra}
 
 
@@ -408,20 +408,25 @@ def _brief(value: object) -> str:
 
 
 def _card_probes() -> Iterator[tuple[str, dict[str, Any]]]:
-    """Cards with one broken rule each. `layout` and `schema` have their own answers, and what a URL
-    that cannot be used does to a card is left open."""
+    """Malformed cards, with one broken rule each."""
     for layout in spec.CARD_LAYOUTS:
         yield f"a {layout} card with the key zz_unknown", _card(layout, zz_unknown=1)
         for arg in spec.card_fields(layout):
-            if arg.name in ("type", "layout", "schema") or (arg in spec.CARD_COMMON and layout != "text"):
+            if arg.name == "type" or (arg in spec.CARD_COMMON and layout != "text"):
                 continue
             for bad in spec.invalid_values(arg):
-                if arg.name == "items" and '"image"' in json.dumps(bad):
-                    continue
-                yield f"a {layout} card with {arg.name}={_brief(bad)}", _card(layout, **{arg.name: bad})
+                content = _card(layout, **{arg.name: bad})
+                if not spec.card_unsupported(content):  # another schema is not malformed
+                    yield f"a {layout} card with {arg.name}={_brief(bad)}", content
             if arg.required:
                 without = {k: v for k, v in _card(layout).items() if k != arg.name}
                 yield f"a {layout} card without {arg.name}", without
+        for name, value in (("unit", "kWh"), ("columns", ["Upstairs", "Downstairs"])):
+            if name not in [arg.name for arg in spec.card_fields(layout)]:
+                yield f"a {layout} card with {name}", _card(layout, **{name: value})
+    for url in ("ftp://untrusted.invalid/x.jpg", "https://user:secret@untrusted.invalid/x.jpg"):
+        items = [{"label": "Dune", "image": url}]
+        yield f"a card with the image {url}", _card("poster_grid", items=items)
     yield "a ready card without items", _card("text", items=[])
     yield "an empty card without a summary", _card("text", state="empty", items=[])
     yield "an offline card with items", _card("text", state="offline", summary="Offline")
@@ -440,11 +445,13 @@ async def _show_card(target: Target, what: str, content: dict[str, Any], **extra
 
 @check("glance.card_strict", "2", components=["glance"])
 async def card_strict(target: Target) -> None:
-    """A card with an unknown key or a value out of bounds is invalid_request, another schema unsupported."""
+    """A malformed card is invalid_request; another schema or an unknown layout is unsupported."""
     await _need_cards(target)
     for what, content in _card_probes():
         expect_code(await target.call("show", content=content), "invalid_request", f"show of {what}")
     expect_code(await target.call("show", content=_card("text", schema=2)), "unsupported", "schema 2")
+    reply = await target.call("show", content={**_card("text"), "layout": "zz_unknown"})
+    expect_code(reply, "unsupported", "an unknown layout")
     for arg in spec.CARD_COMMON:
         for value in spec.boundary_values(arg):
             what = f"a card with {arg.name} at its bound ({_brief(value)})"

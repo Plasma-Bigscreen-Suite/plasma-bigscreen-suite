@@ -212,8 +212,9 @@ class GlanceModel(ComponentModel):
         duration = arguments.get("duration", 30)
         refs: tuple[str, ...] = ()
         if kind == "card":
-            if not spec.known_card_schema(content):
-                raise Refusal("unsupported", f"content.schema must be {spec.CARD_SCHEMA}")
+            unsupported = spec.card_unsupported(content)
+            if unsupported:
+                raise Refusal("unsupported", f"content.{unsupported}")
             refs = spec.card_refs(content)
             if "expires" in content:  # duration 0 is "until dismissed"
                 duration = min(duration or content["expires"], content["expires"])

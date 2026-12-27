@@ -240,11 +240,18 @@ A card is for `show` only: it is not an experience. An unknown key anywhere in i
 markup). The whole content object is at most 12000 bytes, counted as compact UTF-8 JSON; the bounds
 below do not guarantee that, so this rule is the binding one. A larger card is `invalid_request`.
 
+`unsupported` says that this Glance does not offer what was asked for: `schema` is another integer, or
+`layout` is a well-formed name (`[a-z0-9_]{1,64}`) that `card_layouts` does not have. These two are looked at
+first, because the rest of such a card cannot be judged. The bridge answers the same (section 6).
+Everything malformed is `invalid_request`: a `schema` or `layout` of the wrong type or form, an unknown
+key, a value out of its bounds, `columns` or `unit` on another layout than theirs, and an `image` that is
+not a URL these rules allow.
+
 | Key | Type and bound | Notes |
 | --- | --- | --- |
 | `type` | `"card"` | |
-| `schema` | integer `1` | any other value: `unsupported` |
-| `layout` | `text`, `key_value`, `list`, `poster_grid`, `chart`, `comparison`, `steps` | |
+| `schema` | integer `1` | another integer: `unsupported` |
+| `layout` | `text`, `key_value`, `list`, `poster_grid`, `chart`, `comparison`, `steps` | another name: `unsupported` |
 | `title` | 1..200 | required |
 | `summary` | 1..500 | optional; under the title; the only body when `state` is not `ready` |
 | `state` | `ready` (default), `empty`, `offline`, `error` | not `ready`: `items` must be absent or `[]`, `summary` required |
@@ -268,8 +275,8 @@ itself. With `duration` 0 a card that has `expires` goes after `expires`. Items:
 | `chart` | `{"label": 1..32, "value": finite number}` |
 | `comparison` | `{"label": 1..64, "values": list of text 0..64, as many as columns}` |
 
-`image` follows the URL rules above (http or https, no user-info, an origin in `trusted_origins`); an
-image that is untrusted or fails to load leaves a text tile, never an error for the card.
+`image` follows the URL rules above (http or https, no user-info, an origin in `trusted_origins`); a
+well-formed `image` that is untrusted or fails to load leaves a text tile, never an error for the card.
 
 Behaviour: `passive` shows page 1 and takes no keys. With `interactive` and `fullscreen` the focus
 order is the items with a `ref` in their order (`list`, `poster_grid`), then `actions`; for a layout

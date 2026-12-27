@@ -47,7 +47,8 @@ AcceptsUnknownKey = rewriting(GlanceModel, on_card(lambda card: card.pop("zz_unk
 
 
 def _any_schema(card):
-    card["schema"] = 1
+    if card.get("schema") == 2:
+        card["schema"] = 1
 
 
 class LocksNothingForCards(GlanceModel):
@@ -91,6 +92,38 @@ async def test_card_unknown_key_is_refused():
 async def test_card_of_another_schema_is_unsupported():
     result = await run(make(rewriting(GlanceModel, on_card(_any_schema))), "glance.card_strict")
     assert result.status == "failed" and "schema 2: expected unsupported" in result.detail
+
+
+class CallsUnknownLayoutInvalid(GlanceModel):
+    async def _show(self, arguments):
+        if arguments["content"].get("layout") not in spec.CARD_LAYOUTS:
+            raise Refusal("invalid_request", "no such layout")
+        return await super()._show(arguments)
+
+
+def _drop_unit(card):
+    if card.get("layout") != "chart":
+        card.pop("unit", None)
+
+
+def _drop_bad_images(card):
+    items = card.get("items")
+    for item in items if isinstance(items, list) else ():
+        if isinstance(item, dict) and spec.url_problem(item.get("image")):
+            item.pop("image", None)
+
+
+@pytest.mark.parametrize(
+    "mutant, text",
+    [
+        (CallsUnknownLayoutInvalid, "an unknown layout: expected unsupported"),
+        (rewriting(GlanceModel, on_card(_drop_unit)), "with unit"),
+        (rewriting(GlanceModel, on_card(_drop_bad_images)), '"image"'),
+    ],
+    ids=["layout", "unit", "image"],
+)
+async def test_what_glance_does_not_offer_is_told_from_what_is_malformed(mutant, text):
+    await passes_and("glance.card_strict", mutant, text)
 
 
 async def test_card_over_the_byte_limit_is_refused():

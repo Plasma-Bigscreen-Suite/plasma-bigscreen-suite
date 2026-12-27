@@ -227,7 +227,12 @@ def test_every_layout_has_a_valid_example(layout):
     [
         (card(title="a" * 201), "title"),
         (card(summary="a" * 501), "summary"),
-        ({**card(), "layout": "table"}, "layout"),
+        ({**card(), "layout": "Not a name"}, "layout"),
+        ({**card(), "layout": ["text"]}, "layout"),
+        (card(schema="1"), "schema"),
+        (card(schema=True), "schema"),
+        (card(schema=1.5), "schema"),
+        ({**card(schema="1"), "layout": "table"}, "layout"),
         ({k: v for k, v in card().items() if k != "layout"}, "layout"),
         ({k: v for k, v in card().items() if k != "schema"}, "schema is required"),
         (card("list", items=[{"label": "x"}] * 25), "at most 24"),
@@ -279,10 +284,14 @@ def test_a_card_is_measured_in_bytes():
     assert spec.content_problem(card(title="\ud800")) is None  # a lone surrogate is measured too
 
 
-@pytest.mark.parametrize("schema", [2, 0, "1", True, None])
-def test_another_card_schema_is_left_to_glance(schema):
-    assert not spec.known_card_schema({"schema": schema})
-    assert spec.content_problem({"type": "card", "schema": schema, "later": 1}) is None
+@pytest.mark.parametrize(
+    "changes, name",
+    [({"schema": 2, "later": 1}, "schema"), ({"schema": 0}, "schema"), ({"layout": "table"}, "layout")],
+)
+def test_a_card_glance_does_not_offer_is_unsupported_and_not_malformed(changes, name):
+    asked = {**card(), **changes}
+    assert name in spec.card_unsupported(asked) and spec.content_problem(asked) is None
+    assert spec.card_unsupported(card()) is None
 
 
 def test_experiences_of_the_registry():

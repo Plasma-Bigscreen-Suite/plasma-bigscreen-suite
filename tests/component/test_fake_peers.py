@@ -4,12 +4,12 @@ import json
 import pytest
 from dbus_next import MessageType
 
-from bigscreen_contract.fakes.bridge import INVALID_ARGS, UNKNOWN_METHOD, UNKNOWN_OWNER, FakeBridge
+from bigscreen_contract.fakes.bridge import BUSY, INVALID_ARGS, UNKNOWN_METHOD, UNKNOWN_OWNER, FakeBridge
 from bigscreen_contract.fakes.mpris import FakePlayer
 from bigscreen_contract.fakes.screensaver import FakeScreenSaver
 from bigscreen_contract.fakes.service import BRIDGE, BRIDGE_PATH, BridgePorts, NameTaken
 
-from .support import dbus_call, get_property, watch
+from .support import dbus_call, execute, get_property, watch
 
 
 @pytest.fixture
@@ -361,6 +361,80 @@ async def test_a_take_with_another_error_is_not_repeated(bridge, client):
     ports = BridgePorts(client)
     assert await ports.take("glance", "glance_fullscreen") is None  # the name is not on the bus
     assert [c.member for c in bridge.calls] == ["Begin"] and bridge.calls[0].replied is None
+
+
+async def test_a_full_bridge_answers_busy(bridge, client):
+    await client.request_name("org.bigscreen.Glance")
+    assert bridge.limit == 64
+    bridge.limit = 1
+    held = (await interruptions(client, "Begin", "ss", ["glance", "x"])).body[0]
+    options = '{"release_audio": true}'
+    for member, body in (
+        ("Begin", ["glance", "x"]),
+        ("Begin", ["glance", "x", options]),
+        ("Guard", ["glance", "x"]),
+    ):
+        reply = await interruptions(client, member, "s" * len(body), body)
+        assert reply.message_type == MessageType.ERROR and reply.error_name == BUSY
+    assert (await interruptions(client, "Begin", "ss", ["nobody", "x"])).error_name == UNKNOWN_OWNER
+    assert list(bridge.interruptions) == [held] and bridge.calls[1].replied is None
+    await interruptions(client, "End", "s", [held])
+    assert (await interruptions(client, "Guard", "ss", ["glance", "x"])).body[0] in bridge.interruptions
+
+
+@pytest.mark.parametrize("known", [{"release_audio", "resume"}, {"release_audio"}, None])
+async def test_a_take_answered_busy_is_no_hold_and_is_neither_repeated_nor_reconciled(
+    bridge, glance_ports, client, known
+):
+    stray = await BridgePorts(client).guard("glance", "before")  # a reconciling would end it
+    bridge.begin_options, bridge.limit = known, 1
+    assert await glance_ports.take("glance", "glance_fullscreen") is None
+    assert [c.member for c in bridge.calls] == ["Guard", "Begin"]
+    assert list(bridge.interruptions) == [stray]
+    assert glance_ports.held == set() and glance_ports.owed is None
+
+
+async def test_a_guard_answered_busy_is_no_hold_and_is_neither_repeated_nor_reconciled(
+    bridge, glance_ports, client
+):
+    stray = await BridgePorts(client).guard("glance", "before")
+    bridge.limit = 1
+    assert await glance_ports.guard("glance", "glance_interactive") is None
+    assert [c.member for c in bridge.calls] == ["Guard", "Guard"]
+    assert list(bridge.interruptions) == [stray] and glance_ports.held == set()
+
+
+@pytest.mark.parametrize(
+    "key, start, stop, shown",
+    [
+        (
+            "glance",
+            {
+                "command": "show",
+                "content": {"type": "notification", "title": "x"},
+                "presentation": "fullscreen",
+            },
+            "dismiss",
+            "fullscreen",
+        ),
+        ("ambient", {"command": "start"}, "stop", "active"),
+        ("assist", {"command": "activate"}, "cancel", "listening"),
+    ],
+)
+async def test_a_component_goes_on_when_the_bridge_is_busy(
+    bridge, private_bus, client, key, start, stop, shown
+):
+    from bigscreen_contract.fakes.service import build, serve
+
+    bridge.limit = 0
+    bus = await private_bus.connect()
+    served = await serve(bus, build(key, bus))
+    assert (await execute(client, served.model.spec, {"id": "1", **start}))["ok"]
+    assert served.model.state == shown
+    assert (await execute(client, served.model.spec, {"id": "2", "command": stop}))["ok"]
+    assert served.model.state == "idle" and [c.member for c in bridge.calls] == ["Begin"]
+    await served.close()
+    bus.disconnect()
 
 
 @pytest.mark.parametrize("answer", ["nope", "[]", "{}"])

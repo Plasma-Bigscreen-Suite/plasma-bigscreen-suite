@@ -545,6 +545,23 @@ def refusing(base):
     return Refuses
 
 
+def queuing(base):
+    """A subclass of `base` that carries a stop out only once the bridge has answered."""
+
+    class Queues(base):
+        def __init__(self, **kw):
+            super().__init__(**kw)
+            self.turn = asyncio.Lock()
+
+        async def _dispatch(self, request):
+            if request.get("command") == "get_state":
+                return await super()._dispatch(request)
+            async with self.turn:
+                return await super()._dispatch(request)
+
+    return Queues
+
+
 def forgetting(base):
     """A subclass of `base` that carries on although it was stopped while it waited."""
 
@@ -605,6 +622,9 @@ class EndsGuardBeforeTake(GlanceModel):
 GlanceRefusesDismiss = refusing(GlanceModel)
 AssistRefusesCancel = refusing(AssistModel)
 AmbientRefusesStop = refusing(AmbientModel)
+GlanceQueuesDismiss = queuing(GlanceModel)
+AssistQueuesCancel = queuing(AssistModel)
+AmbientQueuesStop = queuing(AmbientModel)
 GlanceMapsAfterDismiss = forgetting(GlanceModel)
 AssistLeaksCancelledTake = forgetting(AssistModel)
 AmbientMapsAfterStop = forgetting(AmbientModel)
@@ -630,6 +650,9 @@ MUTANTS = {
     "GlanceEndsAtOnce": (GlanceEndsAtOnce, None, FULLSCREEN, "while it was still shown"),
     "OptOutEndsAtOnce": (GlanceEndsAtOnce, None, OPT_OUT, "while it was still shown"),
     "GlanceRefusesDismiss": (GlanceRefusesDismiss, None, FULLSCREEN, "dismiss while the bridge"),
+    "GlanceQueuesDismiss": (GlanceQueuesDismiss, None, FULLSCREEN, "dismiss was not answered within 1 s"),
+    "AssistQueuesCancel": (AssistQueuesCancel, None, SPEECH, "cancel was not answered within 1 s"),
+    "AmbientQueuesStop": (AmbientQueuesStop, None, MANUAL, "stop was not answered within 1 s"),
     "GlanceMapsAfterDismiss": (GlanceMapsAfterDismiss, None, FULLSCREEN, "after the dismiss"),
     "DropsGuardWhenTakeFailed": (DropsGuardWhenTakeFailed, None, FULLSCREEN, "gave no hold"),
     "KeepsGuardBesideTake": (KeepsGuardBesideTake, None, FULLSCREEN, "the Guard must be ended"),

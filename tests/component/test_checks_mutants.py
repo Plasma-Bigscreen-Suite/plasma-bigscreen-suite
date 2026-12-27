@@ -1,11 +1,23 @@
 import pytest
 
+from bigscreen_contract.checks.takeover import expect_abandoned
 from bigscreen_contract.fakes.ambient import AmbientModel
 from bigscreen_contract.fakes.assist import AssistModel
 from bigscreen_contract.fakes.glance import GlanceModel
 from bigscreen_contract.fakes.service import serve
 from bigscreen_contract.registry import load, run_check
-from tests.fixtures.mutants import FULLSCREEN, MANUAL, MUTANTS, PASSING, RELEASED, SPEECH
+from tests.fixtures.mutants import (
+    FULLSCREEN,
+    MANUAL,
+    MUTANTS,
+    PASSING,
+    RELEASED,
+    SPEECH,
+    AmbientMapsBeforeReply,
+    AmbientQueuesStop,
+    AssistQueuesCancel,
+    GlanceQueuesDismiss,
+)
 
 from .kit import fake_target, make, run
 
@@ -62,6 +74,22 @@ async def test_a_component_without_the_journal_passes_with_a_note(monkeypatch, m
     monkeypatch.setattr("bigscreen_contract.checks.takeover.TESTING_NAME", "org.example.NotServed")
     result = await run(make(model), check_id)
     assert result.status == "passed" and "order not checked" in result.detail
+
+
+@pytest.mark.parametrize(
+    "model, check_id",
+    [(GlanceQueuesDismiss, FULLSCREEN), (AssistQueuesCancel, SPEECH), (AmbientQueuesStop, MANUAL)],
+)
+async def test_a_queued_stop_fails_also_without_the_journal(monkeypatch, model, check_id):
+    monkeypatch.setattr("bigscreen_contract.checks.takeover.TESTING_NAME", "org.example.NotServed")
+    result = await run(make(model), check_id)
+    assert result.status == "failed" and "was not answered within 1 s while Begin" in result.detail
+
+
+async def test_a_surface_before_the_stop_is_not_called_one_after_it():
+    async with fake_target(make(AmbientMapsBeforeReply)) as (target, model):
+        await expect_abandoned(target, ("start", {"reason": "remote"}), ("stop", {}), "surface")
+        assert [event for event, _ in model.journal] == ["surface"]
 
 
 @pytest.mark.parametrize("check_id", ["c1.arguments.show", "c1.arguments.open", "g2.open", "g9.lock"])

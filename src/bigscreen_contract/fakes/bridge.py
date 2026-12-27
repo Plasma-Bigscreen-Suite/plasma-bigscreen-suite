@@ -12,7 +12,7 @@ from dbus_next.aio import MessageBus
 from dbus_next.errors import DBusError
 from dbus_next.service import ServiceInterface, method
 
-from .service import BRIDGE, BRIDGE_PATH, INVALID_ARGS, UNKNOWN_METHOD, own
+from .service import BRIDGE, BRIDGE_PATH, BUSY, INVALID_ARGS, UNKNOWN_METHOD, own
 
 OWNERS = {
     "glance": "org.bigscreen.Glance",
@@ -22,6 +22,7 @@ OWNERS = {
 }
 UNKNOWN_OWNER = f"{BRIDGE}.Error.UnknownOwner"
 OPTIONS_LIMIT = 16384  # bytes
+MAX_INTERRUPTIONS = 64  # at a time, of all owners together
 
 
 @dataclass
@@ -143,7 +144,8 @@ class FakeBridge:
     It has no players. `sound` is what `Begin` answers as `players` when asked for the sound, and
     `ended` lists each interruption that ended with the `resume` that applied: what `End` said, else
     what `Begin` said, else None. `begin_options` are the options `Begin` knows: without `resume` it
-    acts as an older bridge, and None is a bridge without the forms with options.
+    acts as an older bridge, and None is a bridge without the forms with options. With `limit`
+    interruptions running, `Begin` and `Guard` answer `Busy`.
     """
 
     def __init__(self, bus: MessageBus) -> None:
@@ -153,6 +155,7 @@ class FakeBridge:
         self.ended: list[tuple[str, bool | None]] = []
         self.sound: list[dict[str, Any]] = []
         self.begin_options: set[str] | None = {"release_audio", "resume"}
+        self.limit = MAX_INTERRUPTIONS
         self.requests: list[dict[str, Any]] = []
         self.on_begin: Hook | None = None
         self.on_end: Hook | None = None
@@ -230,6 +233,8 @@ class FakeBridge:
         name = OWNERS.get(owner)
         if name is None or not await self._has_owner(name):
             raise DBusError(UNKNOWN_OWNER, f"{owner} is not on the bus")
+        if len(self.interruptions) >= self.limit:
+            raise DBusError(BUSY, f"{self.limit} interruptions are running")
         if self.on_begin is not None:
             entry.observed = await self.on_begin(entry)
         interruption = Interruption(f"fake-{next(self._ids)}", owner, reason, member.lower())

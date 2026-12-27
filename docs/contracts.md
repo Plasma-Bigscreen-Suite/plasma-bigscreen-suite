@@ -447,6 +447,11 @@ Owned by the bridge, which already pauses and resumes players with receipts
   owner, its interruptions are ended as if `End(s id)` was called, so a crashed component never
   leaves the television paused, unless it asked for that at `Begin`. An interruption older than
   6 hours is dropped without resuming.
+- At most 64 interruptions run at a time, of all owners together, and at most 16 of them are of
+  `home_assistant` (section 6). Since the next release of the bridge, one more `Begin` or `Guard`
+  fails with the D-Bus error `org.bigscreen.Bridge.Error.Busy`, starts nothing and pauses nothing. A
+  caller treats it as no hold: it goes on without one, does not call again (with other options
+  neither), and does not reconcile because of it (below).
 - Interruptions are held in memory: a bridge restart forgets them and resumes nothing.
 
 Order matters for apps that pause themselves when they lose focus (Stremio TV does): a component
@@ -559,9 +564,11 @@ differently is said below and in section 14.
    `Begin(owner, reason)` (timeout 1.5 seconds); the output is `unknown`. If it fails with
    `org.freedesktop.DBus.Error.InvalidArgs`, call it once more with `{"release_audio":true}`. After a
    timeout or any other error there is no second `Begin`: the owner holds nothing new, the output is
-   `unknown`, and it reconciles.
-5. While it waits, `cancel` (Assist), `stop` (Ambient) and `dismiss` (Glance) are carried out, not
-   refused with `busy`. The owner then maps nothing and makes no sound, and ends the interruption
+   `unknown`, and it reconciles, except after `org.bigscreen.Bridge.Error.Busy`, which started nothing.
+5. While it waits, `cancel` (Assist), `stop` (Ambient) and `dismiss` (Glance) are carried out and
+   answered at once, without waiting for the bridge's reply: not refused with `busy`, and not queued
+   behind it. The contract-test kit leaves `Begin` unanswered for 1 second and requires the answer to
+   the command within that time. The owner then maps nothing and makes no sound, and ends the interruption
    exactly once when the reply names it.
 
 **From interactive to fullscreen.** Glance holds a `Guard` and now takes the sound. The take comes
@@ -631,6 +638,12 @@ Since the next release of the bridge, `ambient_configure` also accepts `scenery`
 
 A `home_assistant` interruption ends only by `interrupt_end` or the 6 hour expiry. A dropped
 WebSocket does not end it: a network fault must not resume a film.
+
+Since the next release of the bridge, `interrupt_begin` fails with the code `busy`, and starts and
+pauses nothing, while `home_assistant` has 16 interruptions or all owners together have 64 (section
+5); there is room again once one of them has ended or expired. `interrupt_end` ends only an
+interruption that `home_assistant` owns: the id of another owner's, like an unknown id, answers `{}`
+and does nothing.
 
 Events: `{"type": "event", "event": "<name>", "at": <UTC seconds>, "data": {...}}`, sent to every
 connected client. The bridge derives them from changes between component snapshots, so components

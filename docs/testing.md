@@ -148,7 +148,8 @@ the fake Ambient from `start` to `stop`. The fake Glance forwards a camera witho
 The kit's fake bridge (`bigscreen_contract.fakes.bridge.FakeBridge`) takes the options of `Begin` and
 `End`: set `sound` to what it answers as `players`, read `ended` for the `resume` that applied to each
 interruption and `calls` for every `Begin`, `Guard` and `End` with its arguments, options, id, `time`
-and `replied`, and set `begin_options` to act as an older bridge. The fake Assist activates when it
+and `replied`, set `begin_options` to act as an older bridge, and set `limit` (64) to the number of
+interruptions from which `Begin` and `Guard` answer `Busy`. The fake Assist activates when it
 has a microphone and Home Assistant and stays `listening` until `cancel`. The fake Ambient starts on
 an explicit `start` whatever else runs; only the lock refuses it.
 

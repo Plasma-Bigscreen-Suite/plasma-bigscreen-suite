@@ -23,7 +23,7 @@ from ..fakes.service import TESTING_NAME, TESTING_PATH
 from ..registry import QUIET_WINDOW, SIGNAL_WINDOW, Skipped, expect
 
 REPLY_HELD = 0.3  # seconds the fake bridge waits before it answers
-STOP_HELD = 1.0  # at most, while the check stops what waits for the answer
+STOP_HELD = 1.0  # at most, while the check stops what waits for the answer (section 5, step 5)
 
 
 async def prepare(target: Target) -> float:
@@ -121,7 +121,7 @@ async def expect_abandoned(
     target: Target, start: tuple[str, dict[str, Any]], stop: tuple[str, dict[str, Any]], event: str
 ) -> None:
     """`stop` before the bridge answered is carried out: nothing starts, and the id is ended once."""
-    since = await prepare(target)
+    await prepare(target)
     stopped = asyncio.Event()
 
     async def hold(_call: Call) -> None:
@@ -134,10 +134,13 @@ async def expect_abandoned(
         await target.wait_for(
             lambda: _openings(target), SIGNAL_WINDOW, "no Begin or Guard reached the bridge"
         )
+        since = time.monotonic()
         reply = await target.call(stop[0], **stop[1])
+        waited = _openings(target)[0].replied is not None
     finally:
         stopped.set()
         await starting  # what it answers after it was stopped is not specified
+    expect(not waited, f"{stop[0]} was not answered within {STOP_HELD:g} s while Begin was unanswered")
     expect(reply.ok, f"{stop[0]} while the bridge has not answered must be ok, got {reply.code}")
     quiet = target.spec.quiet_state
     message = f"State must be {quiet} after the {stop[0]}, also once the bridge has answered"

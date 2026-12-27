@@ -3,7 +3,9 @@
 The kit generates its probes from these tables and the fake components validate their requests
 with them, so the checks and the reference implementation cannot disagree about the tables. Where
 the contract leaves a detail open, the tables say nothing about it (no maximum title length, no
-integer-only ranges, no pattern for an icon name), so neither the kit nor the fakes test it.
+integer-only ranges, no pattern for an icon name), so neither the kit nor the fakes test it. The one
+exception is the timer's `duration`: the contract says whole seconds, the table cannot, and the fake
+Glance checks it.
 """
 
 from __future__ import annotations

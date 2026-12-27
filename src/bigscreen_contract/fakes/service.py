@@ -32,6 +32,7 @@ TAKE_TIMEOUT = 4.5
 END_TIMEOUT = 5.0
 UNKNOWN_METHOD = "org.freedesktop.DBus.Error.UnknownMethod"
 INVALID_ARGS = "org.freedesktop.DBus.Error.InvalidArgs"
+BUSY = f"{BRIDGE}.Error.Busy"  # no room for another interruption
 TICK = 0.05
 
 
@@ -177,9 +178,9 @@ class BridgePorts:
             interruption, error = await self._begin(owner, reason, {"release_audio": True})
         elif error == UNKNOWN_METHOD:
             interruption, error = await self._begin(owner, reason, None)
-        if interruption is None:
+        if interruption is None and error != BUSY:
             await self.reconcile(owner)
-        else:
+        else:  # `Busy` started nothing, so it gives no new reason to reconcile
             await self._reconcile_owed()
         return interruption
 

@@ -108,7 +108,7 @@ Commands:
 | `toggle` | none | passive → fullscreen, fullscreen → passive or dismissed; `not_found` when idle |
 | `get_state` | none | above |
 
-`content` objects (closed list of `type`):
+`content` objects (closed list of `type`; a newer Glance also has `card`, "Cards" below):
 
 | `type` | Fields |
 | --- | --- |
@@ -187,7 +187,8 @@ A presentation that an experience does not list in `presentations` is refused wi
 `fullscreen`; a client recognises an `interactive` experience it opened by `active.overlay_id`.
 
 Since the next release of Glance (not yet checked by the contract-test kit), `get_state` adds
-`features`, `["key_targets", "overlay_events"]` (also `sound_takeover`, section 5), by which a client tells this Glance from an
+`features`, `["key_targets", "overlay_events"]` (also `sound_takeover`, section 5, and `cards` and
+`card_select`, "Cards" below), by which a client tells this Glance from an
 older one (the key is missing there), and:
 
 - Camera content defaults to `aspect` `"auto"`: the card takes the shape of the camera's picture
@@ -225,6 +226,60 @@ older one (the key is missing there), and:
 Input: passive overlays take no keyboard focus and have an empty input region. Interactive and
 fullscreen take exclusive keyboard focus; Back (Escape, `Back`, `BrowserBack`) minimizes an
 expanded overlay or dismisses a directly opened experience.
+
+### Cards
+
+Since the next release of Glance, `content` has one more `type`, `card`: a small page of plain facts
+that Home Assistant composes, with buttons that can only hand back a reference. `get_state` then has
+`"card_schema": 1` and `"card_layouts"`, the list of the seven layout names below, and `features`
+gains `"cards"` and `"card_select"`. A client sends a card only to a Glance that lists `cards` and
+the layout; an older Glance answers `invalid_request`.
+
+A card is for `show` only: it is not an experience. An unknown key anywhere in it is
+`invalid_request`. All text is plain text without control characters, shown as plain text (never as
+markup). The whole content object is at most 12000 bytes, counted as compact UTF-8 JSON; the bounds
+below do not guarantee that, so this rule is the binding one. A larger card is `invalid_request`.
+
+| Key | Type and bound | Notes |
+| --- | --- | --- |
+| `type` | `"card"` | |
+| `schema` | integer `1` | any other value: `unsupported` |
+| `layout` | `text`, `key_value`, `list`, `poster_grid`, `chart`, `comparison`, `steps` | |
+| `title` | 1..200 | required |
+| `summary` | 1..500 | optional; under the title; the only body when `state` is not `ready` |
+| `state` | `ready` (default), `empty`, `offline`, `error` | not `ready`: `items` must be absent or `[]`, `summary` required |
+| `items` | list, 0..24 (`poster_grid` 0..12, `comparison` 0..12) | per layout below; `ready` needs at least 1 |
+| `page_size` | integer 1..8 | default: `text` 1, `poster_grid` 6, `chart` 8, others 6 |
+| `expires` | integer 5..3600 seconds | the overlay goes after `min(duration, expires)`; required when any `ref` is present |
+| `actions` | list 0..4 of `{"label": 1..40, "ref"}` | buttons under the items |
+| `columns` | list 2..4 of text 1..64 | `comparison` only, required there |
+| `unit` | 1..16 | `chart` only, optional |
+
+`ref` is `[A-Za-z0-9_-]{22}`: a reference Home Assistant issued (section 7), which says nothing by
+itself. With `duration` 0 a card that has `expires` goes after `expires`. Items:
+
+| Layout | Item |
+| --- | --- |
+| `text` | `{"text": 1..600}` (a paragraph; one page shows `page_size` paragraphs) |
+| `key_value` | `{"label": 1..64, "value": 1..120, "unit"?: 1..16}` |
+| `list` | `{"label": 1..120, "detail"?: 1..160, "ref"?}` |
+| `steps` | `{"text": 1..400, "detail"?: 1..160}` (numbered by position) |
+| `poster_grid` | `{"label": 1..120, "detail"?: 1..80, "image"?: URL of at most 1024, "ref"?}` |
+| `chart` | `{"label": 1..32, "value": finite number}` |
+| `comparison` | `{"label": 1..64, "values": list of text 0..64, as many as columns}` |
+
+`image` follows the URL rules above (http or https, no user-info, an origin in `trusted_origins`); an
+image that is untrusted or fails to load leaves a text tile, never an error for the card.
+
+Behaviour: `passive` shows page 1 and takes no keys. With `interactive` and `fullscreen` the focus
+order is the items with a `ref` in their order (`list`, `poster_grid`), then `actions`; for a layout
+without refs the page is the focus unit. Left/Up and Right/Down move; past the edge of a page they
+turn it. Select on a `ref` sends the request `select` (section 6) once; on `delivered` the overlay is
+dismissed with the reason `user`; on any error the footer shows the fixed sentence "Home Assistant
+did not answer" and the focus stays. Back follows the rule under Input. At expiry the overlay is
+dismissed with the reason `timeout`. A card is refused while the session is locked (`locked`), like a
+`notification`. It follows section 5 as any content of its presentation: it never asks for the sound
+itself unless it is shown `fullscreen`.
 
 ## 3. Ambient
 
@@ -692,10 +747,35 @@ sources}}}`. The integration resolves the entity to signed sources and answers w
 `org.bigscreen.Bridge.Requests.Glance(s json) -> s` on the bridge's object: the argument is
 `{"request_id", "command", "arguments"}` and the reply is a section 1 envelope with
 `result: {"delivered": true}`, or the error `unavailable` when no client is connected. Only
-camera content can be requested this way (`url` or `sources` present: `invalid_request`).
+camera content can be requested with `show` and `open` (`url` or `sources` present:
+`invalid_request`).
 `delivered` means sent, not granted: the integration answers only for cameras it is allowed to
 give that television (section 7) and stays silent otherwise, so Glance gives up after 10 seconds
 and shows that the camera is unavailable.
+
+Since the next release of the bridge (contract-test kit: only Glance's side, section 2):
+
+- **Cards.** `features` also lists `cards`. `glance_show` then accepts `content` of the type `card`,
+  exactly as section 2 "Cards" defines it, when `components.glance.card_schema` is 1 and
+  `components.glance.card_layouts` has the layout; otherwise it is `unsupported`. The card is checked
+  (a key, type, bound or size the section does not allow is `invalid_request`) and forwarded
+  unchanged.
+- **Selections.** `Requests.Glance` also takes the command `select`, which Glance sends when a person
+  presses Select on a `ref` of a card: `{"request_id": 1..128, "command": "select", "arguments":
+  {"overlay_id": id, "ref": ref}}`, with exactly those two arguments. The reply is the same envelope
+  (`delivered`, or `unavailable` when no client is connected). The bridge broadcasts it as the event
+  `glance_request` with `data` holding the same three keys. `delivered` means sent, not played. An
+  older bridge answers `invalid_request`.
+- **Interruptions.** `features` lists `interruption_list`, and the snapshot has `interruptions`, a
+  list of `{"id", "owner", "reason", "players", "resume"?, "release_audio"?, "released"?}`: the rows
+  of `List` (section 5), `released` an object of player to `true`, `false` or `null`. It is `[]` while
+  nothing interrupts.
+- **Search results.** The command `search_results` with `{"app": "vacuumtube"}` answers `{"app",
+  "query", "results": [{"video_id", "title", "channel"}]}`, at most 12 results in the order on the
+  screen. It only reads: it launches, focuses and plays nothing. Its errors are `unsupported` (the
+  application does not have the capability), `not_ready` (both passed on from the application) and
+  `invalid_response` (any other error of the application). It is a WebSocket command, not one of
+  `Control`.
 
 Local commands for programs on the television (Glance's TV controls): interface
 `org.bigscreen.Bridge.Control` on the bridge's object, method `Execute(s) -> s` with the section 1
@@ -777,6 +857,109 @@ Since the next release of the integration:
   default priority. When it cannot be shown (television off, disconnected, locked) it is dropped,
   not queued. The bridge checks it like any `glance_show`: `key` at most 64 of `[a-z0-9_.-]`,
   `title` 1..200, `message` 1..500 without control characters.
+
+### Actions that answer, media references and live sources
+
+Since the next release of the integration (not checked by the contract-test kit). These actions are
+what a conversation agent of Home Assistant works with, through scripts the owner exposes. The
+television keeps no model, no credentials and no language parser.
+
+Every action of the domain answers when it is called with `return_response` (Home Assistant's
+optional response); without it nothing changes. The target is `device_id`, `entity_id` or `area_id`
+as before.
+
+**The actions above** answer `{"televisions": [row, ...]}` with one row per television: `{"tv":
+<name>, "ok": true, "result": {...the bridge's result...}}` or `{"tv", "ok": false, "error":
+{"code"}}`. With `return_response` a television that refuses is a row, not an exception, so a partial
+result is visible.
+
+The five actions below work on one television. Without a target the only television is meant; with
+several the answer is `{"status": "error", "code": "tv_required", "televisions": [names]}`. They
+never raise for a refusal the caller can act on: they answer `"status": "error"` or `"unavailable"`
+with a `code`. Only malformed input raises.
+
+`get_context` (no fields) reads the snapshot and sends no command:
+
+```json
+{"status": "ok", "tv": "Living room TV", "active_app": "stremio",
+ "now_playing": {"app": "stremio", "title": "...", "type": "series", "imdb_id": "tt0000000", "season": 1,
+                 "episode": 2, "artist": null, "channel": null, "position": 725, "duration": 3600,
+                 "state": "playing"},
+ "audio": {"audio_open": true, "interruptions": [], "codec": null, "backend": "pipewire", "output": null,
+           "passthrough_configured": null, "receiver_decoding": null}}
+```
+
+- Every key is present; what is not known is `null`, never a guess. `active_app` and `now_playing` may
+  be `null`; `artist` is `null` outside music and `channel` outside Flimmer. `app` is the id of the
+  playing application. `title`, `artist` and `channel` are at most 200 characters, without control
+  characters; numbers are finite; `state` is `playing`, `paused`, `buffering` or `idle`.
+- `audio_open` is the playing application's (section 5); `interruptions` is the snapshot's list, `null`
+  without `interruption_list`; `backend` is `pipewire` or `null`.
+- A television that is off or disconnected: `{"status": "unavailable", "code": "tv_offline", "tv"}`.
+
+`lookup_media` takes `kind` (required: `movie`, `series`, `episode`, `youtube`, `channel`, `track`,
+`artist`, `album`, `playlist`), `query` (1..200, plain text), `limit` (1..8, default 5), and `season`
+and `episode` (1..999, only with `kind` `episode`):
+
+```json
+{"status": "selection_required", "code": null, "selectable": true, "result_set": "<22 characters>",
+ "expires_in": 300,
+ "results": [{"position": 1, "ref": "<22 characters>", "title": "...", "year": null, "artist": null,
+              "channel": null, "season": null, "episode": null, "kind": "movie"}]}
+```
+
+- `status` is `selection_required`, `search_opened`, `no_match`, `unavailable` or `error`. `result_set`
+  is `null` when nothing is selectable. Absent facts are `null`. The order of `results` is the order
+  shown and spoken.
+- It never plays anything. `kind` `youtube` opens the search on the television, the one lookup with a
+  visible effect; when nothing in it can be selected the answer is `search_opened` with `selectable`
+  `false`, no refs and the code `results_unsupported`, `results_not_ready`, `results_invalid` or
+  `results_empty`.
+- Other codes: `app_not_installed`, `no_library`, `music_assistant_absent`, `flimmer_no_control`,
+  `tv_offline`, `tv_required` and the bridge's own.
+
+`play_reference` takes `ref` (required) and `resume` (boolean, default `false`; Stremio only) and
+answers `{"status", "code", "title", "kind"}`. `status` is `playing` (only with evidence from the
+television), `requested`, `selection_required`, `details_opened`, `unavailable` or `error`. At most one
+command is sent for a reference, and it is never repeated.
+
+**References.** A `ref` is 22 characters of `[A-Za-z0-9_-]`, random, kept in the integration's memory
+only, and never logged. It is bound to one television, the Home Assistant user of the call (which may be
+none) and its result set. It is valid for 300 seconds and can be used once; the other references of
+its set stay valid. A newer lookup by the same user on the same television retires the older set. A
+`ref` that cannot be used answers `status` `error` with `"clarify": true`, and nothing is sent to the
+television; the code is `unknown_reference`, `superseded`, `expired`, `wrong_tv`, `wrong_user`, `used`,
+or `stale` (what it named is no longer there). A `glance_request` with the command `select` (section 6)
+redeems its `ref` for the television it came from: the press proves presence there, so the television
+must match and the user is taken from the stored reference.
+
+`show_card` takes exactly one of `card` (section 2 "Cards", without `type`) and `builtin`
+(`now_playing`, `audio_diagnostics`, `media_results`); `result_set` with `media_results`;
+`presentation` (default `passive`, for `media_results` `interactive`), `position`, `duration` (default
+30; with refs, 0 is replaced by `expires`) and `key` (default `couchloom`). It answers `{"status":
+"shown" | "unavailable" | "error", "code", "overlay_id", "items": <count>, "pages": <count>}`. Codes:
+`glance_absent`, `cards_unsupported`, `layout_unsupported`, `card_too_large`, `locked`,
+`nothing_playing`, `unknown_reference` and the bridge's own.
+
+`live_summary` takes `kind` (`alerts`, `radar`, `news`, `scores`, `traffic`) and `show` (boolean,
+default `false`: also show it on the television). It answers `{"status": "ok" | "unavailable" |
+"error", "code", "configure", "kind", "items": [{"label", "detail"}], "as_of", "shown"}`: `as_of` is the
+ISO time of the newest source or `null`, `shown` a boolean. Codes: `not_configured`, with the label of
+the option to set in `configure` (otherwise `null`), and `source_offline`.
+
+**Options**, for each television; the existing ones keep their names and meaning:
+
+| Key | Holds | Meaning |
+| --- | --- | --- |
+| `television_url`, `television_cameras`, `camera_duration` | unchanged | unchanged |
+| `live_alerts` | entities of `sensor`, `binary_sensor` | weather alert sources |
+| `live_radar` | one entity of `camera`, `image` | radar picture |
+| `live_news` | entities of `event` | feed entities |
+| `live_scores` | entities of `sensor` | one for each team |
+| `live_traffic` | entities of `sensor` | travel-time sensors |
+| `channel_aliases` | `{alias: channel name}`, at most 100, each 1..64 | Flimmer aliases |
+
+Nothing is read from an entity the owner did not choose: without one, a live kind is `unavailable`.
 
 ## 8. Remote additions
 
@@ -910,8 +1093,8 @@ active window unchanged; with exclusive interactivity it becomes the active wind
   Expanding the overlay keeps Ambient mapped; closing returns to it.
 - While the session is locked: Glance refuses camera, image, video and dashboard content and
   `tv-controls` (`locked`), and dismisses what it shows; Ambient stops; Assist refuses to listen.
-  A notification overlay that carries text is also refused, and so are the `timer` and `weather`
-  experiences. Lock state is read from
+  A notification overlay that carries text is also refused, and so are a `card` and the `timer` and
+  `weather` experiences. Lock state is read from
   `org.freedesktop.ScreenSaver` `GetActive` and its `ActiveChanged` signal.
 - Every component runs alone. A missing peer disables only the actions that need it.
 

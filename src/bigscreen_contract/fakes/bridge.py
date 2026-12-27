@@ -289,6 +289,8 @@ class FakeBridge:
         listed = (
             spec.CARDS in (glance.get("features") or ()) and glance.get("card_schema") == spec.CARD_SCHEMA
         )
+        if not spec.card_unsupported(content, ()):  # not even with nothing offered: a malformed name
+            return "invalid_request"
         if not listed or spec.card_unsupported(content, offered):
             return "unsupported"
         if spec.card_problem(content):

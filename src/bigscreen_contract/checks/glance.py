@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
 import uuid
@@ -13,6 +14,7 @@ from dbus_next.errors import DBusError
 from .. import spec
 from ..client import Target
 from ..registry import EXPIRY_WINDOW, QUIET_WINDOW, SIGNAL_WINDOW, Skipped, check, expect
+from . import takeover
 from .common import expect_code, expect_ok, with_trusted
 from .takeover import (
     ends_of,
@@ -398,12 +400,43 @@ async def explicit_opt_out_guards(target: Target) -> None:
         await _fullscreen(target, False, f"a fullscreen {name} with pause_media: false", "open", **opened)
 
 
+async def _late_take_beside_a_guard(target: Target) -> None:
+    """An expanded overlay keeps its Guard while the take has no answer; a late one replaces it."""
+    guard = await _guarded(target)
+    answer = asyncio.Event()
+
+    async def hold(_call: Any) -> None:
+        await answer.wait()
+
+    target.bridge.on_reply = hold
+    try:
+        expect_ok(await target.call("expand"), "expand")
+        await target.wait_for(lambda: target.bridge.calls, SIGNAL_WINDOW, "no Begin for the expanded overlay")
+        take = target.bridge.calls[0]
+        expect(take.member == "Begin", f"an expanded overlay must call Begin, not {take.member}")
+        await asyncio.sleep(
+            max(0.0, take.time + takeover.TAKE_DEADLINE + takeover.PAST_DEADLINE - time.monotonic())
+        )
+        expect(not ends_of(target, guard), "the Guard was ended before the take was answered")
+        answer.set()
+        message = "the Guard was not ended once the late take was adopted"
+        await target.wait_for(lambda: ends_of(target, guard), SIGNAL_WINDOW, message)
+        await expect_held(target, take, "an expanded overlay")
+        expect_ok(await target.call("dismiss"), "dismiss")
+        await expect_one_end(target, take)
+        expect(len(ends_of(target, guard)) == 1, "the Guard must be ended exactly once")
+    finally:
+        answer.set()
+        target.bridge.on_reply = None
+
+
 @check("glance.begin_timed_out", "5", components=["glance"], needs=["bridge"])
 async def begin_timed_out(target: Target) -> None:
     """Begin without a clear answer: a late id is held while the asker is active, else List; one End."""
     await expect_late_reply(
         target, ("show", note_content("late", presentation="fullscreen", pause_media=True)), ("dismiss", {})
     )
+    await _late_take_beside_a_guard(target)
 
 
 @check("glance.sound_in_state", "2", components=["glance"], needs=["bridge"])
@@ -414,7 +447,7 @@ async def sound_in_state(target: Target) -> None:
     target.bridge.calls.clear()
     expect_ok(await target.call("show", **note_content("guard", presentation="interactive")), "show")
     await expect_guard(target, "an interactive overlay", "glance")
-    await expect_sound(target, None, "while only a Guard is held")
+    await expect_sound(target, None, "while only a Guard is held", stays=True)
 
 
 async def _need_cards(target: Target) -> dict[str, Any]:
@@ -479,8 +512,14 @@ def _card_probes() -> Iterator[tuple[str, dict[str, Any]]]:
     ):
         yield f"a card with the image {url}", _pictured(url)
     yield "an image whose host is a name of 254 characters", _pictured(f"https://{LONGEST_HOST}c/x.jpg")
+    yield (
+        "an image whose host has 253 characters and a final dot",
+        _pictured(f"https://{LONGEST_HOST}./x.jpg"),
+    )
     yield "an image whose host has a label of 64 characters", _pictured(f"https://{'a' * 64}.invalid/x.jpg")
     yield "an image with a port of 5000 digits", _pictured(f"https://untrusted.invalid:{'9' * 5000}/x.jpg")
+    long = "a" * 65
+    yield f"a card with layout={_brief(long)}", {**_card("text"), "layout": long}
     yield "a card with schema=1.5", _card("text", schema=1.5)
     yield "a malformed schema with an unknown layout", {**_card("text", schema="1"), "layout": "zz_unknown"}
     yield "a label of 121 emoji", _card("list", items=[{"label": EMOJI * 121}])

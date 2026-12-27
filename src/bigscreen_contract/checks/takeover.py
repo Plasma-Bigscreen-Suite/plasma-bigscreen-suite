@@ -180,7 +180,10 @@ async def _starts(target: Target, starting: asyncio.Task, command: str) -> Call:
     return _openings(target)[0]
 
 
-async def expect_sound(target: Target, value: str | None, when: str) -> None:
+async def expect_sound(target: Target, value: str | None, when: str, *, stays: bool = False) -> None:
+    """`stays`: also for a while after that, for a value that was right before the bridge answered."""
+    message = f"get_state.sound must be {value!r} {when}"
+
     async def said() -> bool:  # `State` may change before the bridge has answered
         state = await target.state()
         expect("sound" in state, "get_state lacks 'sound'")
@@ -189,7 +192,10 @@ async def expect_sound(target: Target, value: str | None, when: str) -> None:
             return True
         return state["sound"] == value
 
-    await target.wait_for(said, SIGNAL_WINDOW, f"get_state.sound must be {value!r} {when}")
+    await target.wait_for(said, SIGNAL_WINDOW, message)
+    started = time.monotonic()
+    while stays and time.monotonic() - started < QUIET_WINDOW / 3:
+        expect(await said(), message)
 
 
 async def expect_sound_in_state(
@@ -201,7 +207,7 @@ async def expect_sound_in_state(
     async def session(value: str | None, when: str) -> None:
         target.bridge.calls.clear()
         await _starts(target, asyncio.create_task(target.call(start[0], **start[1])), start[0])
-        await expect_sound(target, value, when)
+        await expect_sound(target, value, when, stays=value is None)
         reply = await target.call(stop[0], **stop[1])
         expect(reply.ok, f"{stop[0]} must be ok, got {reply.code}")
         await target.wait_state(target.spec.quiet_state)

@@ -19,10 +19,12 @@ from tests.fixtures.mutants import (
     AsksAgain,
     AssistQueuesCancel,
     AssistSaysUnknown,
+    DropsGuardWhenTakeFailed,
     EndsTheLateId,
     ForgetsWhatItEnded,
     GlanceQueuesDismiss,
     GlanceSaysUnknown,
+    KeepsGuardBesideLateTake,
     ListsAfterAnError,
     ListsAtTheDeadline,
     NeverLists,
@@ -201,6 +203,18 @@ async def test_a_turn_that_ends_before_its_sound_is_asked_about():
 
     result = await run(make(Ends), "assist.sound_in_state")
     assert result.status == "passed" and "it finished by itself" in result.detail, result.detail
+
+
+@pytest.mark.parametrize(
+    "model, text",
+    [
+        (KeepsGuardBesideLateTake, "the Guard was not ended once the late take was adopted"),
+        (DropsGuardWhenTakeFailed, "the Guard was ended before the take was answered"),
+    ],
+)
+async def test_the_guard_ends_with_a_late_take(short_deadline, model, text):
+    result = await run(make(model), "glance.begin_timed_out")
+    assert result.status == "failed" and text in result.detail, result.detail
 
 
 async def test_a_turn_that_ends_before_a_late_reply(short_deadline):

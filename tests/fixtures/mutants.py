@@ -543,6 +543,40 @@ AssistSaysUnknown = saying(AssistModel, _unknown_unless_held)
 AmbientSaysUnknown = saying(AmbientModel, _unknown_unless_held)
 
 
+def saying_later(base, idle):
+    """A `base` that says "unknown" without a take, but only a moment after it got its answer.
+    `idle` tells from the state when it does not."""
+
+    class SaysLater(base):
+        since = None
+
+        def get_state(self):
+            state = super().get_state()
+            if state["sound"] or idle(state):
+                self.since = None
+                return state
+            self.since = self.since or time.monotonic()
+            return {**state, "sound": "unknown" if time.monotonic() - self.since > 0.2 else None}
+
+    return SaysLater
+
+
+class KeepsGuardBesideLateTake(GlanceModel):
+    """Ends the guard only together with a take that was adopted."""
+
+    kept = None
+
+    def _adopt_for(self, overlay, asked, interruption):
+        self.kept, overlay.interruption = overlay.interruption, None
+        return super()._adopt_for(overlay, asked, interruption)
+
+    def _release(self, overlay):
+        super()._release(overlay)
+        if self.kept:
+            self.pending_ends.append(self.kept)
+            self.kept = None
+
+
 class GlanceCountsTheGuard(GlanceModel):
     def get_state(self):
         state = super().get_state()
@@ -784,6 +818,21 @@ MUTANTS = {
             ),
         )
     },
+    **{
+        f"{key}SaysUnknownLater": (
+            saying_later(model, lambda state: state["state"] in ("idle", "interactive")),
+            None,
+            f"{key}.sound_in_state",
+            "when the bridge gave no hold",
+        )
+        for key, model in (("glance", GlanceModel), ("assist", AssistModel), ("ambient", AmbientModel))
+    },
+    "GlanceCountsTheGuardLater": (
+        saying_later(GlanceModel, lambda state: state["state"] != "interactive"),
+        None,
+        "glance.sound_in_state",
+        "while only a Guard is held",
+    ),
     "GlanceCountsTheGuard": (
         GlanceCountsTheGuard,
         None,

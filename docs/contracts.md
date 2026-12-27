@@ -703,10 +703,13 @@ Ambient and Assist do this:
 2. While the session, overlay or exchange that asked is still active, the owner does not call `List`: ending
    that id now would let the film resume under what is on screen. A late reply that arrives in that time is
    adopted: its id is the hold, and is ended once when what asked ends, after the surface is unmapped.
-   A late reply that arrives when what asked is gone is ended at once, exactly once.
+   A late reply that arrives when what asked is gone is ended at once, exactly once. The one exception: the
+   owner may adopt it for its current session, overlay or exchange, when that asked for the sound output too
+   and holds none. It is then ended once, when that one ends.
 3. When what asked ends and no reply has arrived, the call no longer counts as unanswered. The owner
    reconciles at once: it waits neither for the late reply nor for the D-Bus error that comes after 30
-   seconds. When a reply still arrives later, its id is ended unless it already was.
+   seconds. When a reply still arrives later, its id is ended, or adopted as item 2 allows, unless it was
+   already ended.
 
 An id for which `End` was sent is remembered until the bridge's bus name changes its owner, and is never
 given to `End` again: not when that `End` failed or timed out, and not when a later `List` still has it.
@@ -830,10 +833,10 @@ and shows that the camera is unavailable.
 Since the next release of the bridge (contract-test kit: only Glance's side, section 2):
 
 - **Cards.** `features` also lists `cards`. `glance_show` then accepts `content` of the type `card`,
-  exactly as section 2 "Cards" defines it. The bridge forwards a card only to a Glance whose `features`
-  list `cards` and whose `card_schema` is 1; to any other every card is `unsupported`. It judges the card as
-  that section says, in its order, against `components.glance.card_layouts`, and forwards a valid one
-  unchanged.
+  exactly as section 2 "Cards" defines it. The bridge judges the card as that section says, in its order,
+  against `components.glance.card_layouts`, and forwards a valid one unchanged, and only to a Glance whose
+  `features` list `cards` and whose `card_schema` is 1. For any other Glance a malformed `schema` or `layout`
+  is still judged first and is `invalid_request`; every other card is `unsupported`.
 - **Selections.** `Requests.Glance` also takes the command `select`, which Glance sends when a person
   presses Select on a `ref` of a card: `{"request_id": 1..128, "command": "select", "arguments":
   {"overlay_id": id, "ref": ref}}`, with exactly those two arguments. `request_id` is a new UUID for

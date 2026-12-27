@@ -237,6 +237,12 @@ def _repair(broken, whole):
     return change
 
 
+def _name_the_long_layout(card):
+    """A name that is too long is taken for one that is only unknown."""
+    if len(str(card.get("layout"))) == 65:
+        card["layout"] = "zz_unknown"
+
+
 def _cut_emoji(card):
     for item in _items(card):
         if item.get("label") == EMOJI * 121:
@@ -255,7 +261,10 @@ def _cut_emoji(card):
         (_repair("%25eth0", ""), "%25eth0"),
         (_repair(r"4\./", "4/"), "https://1.2.3.4./"),
         (_repair(r"\.bc/", ".b/"), "a name of 254 characters"),
+        (_repair(r"\.b\./", ".b/"), "253 characters and a final dot"),
         (_repair(r"a{64}\.", "a."), "a label of 64 characters"),
+        *[(_repair(re.escape(c), "%00"), "/a" + json.dumps(c)[1:-1]) for c in '"<>\\^`{}'],
+        (_name_the_long_layout, 'layout="aaa'),
         (_repair(r"\[1:2\]", "[::1]"), "https://[1:2]"),
         (_repair("9{100,}", "9"), "a port of 5000 digits"),
         (_cut_emoji, "121 emoji"),
@@ -270,7 +279,10 @@ def _cut_emoji(card):
         "zone",
         "ipv4-dot",
         "name-254",
+        "name-253-dot",
         "label-64",
+        *["quote", "less", "greater", "backslash", "caret", "backtick", "open-brace", "close-brace"],
+        "layout-65",
         "ipv6",
         "long-port",
         "121-emoji",
@@ -365,9 +377,19 @@ async def test_a_glance_that_counts_utf16_units_fails():
     assert result.status == "failed" and "120 emoji" in result.detail, result.detail
 
 
+def _without_escapes(card):
+    """The size without the backslash that `"` and `\\` need."""
+    for item in _items(card):
+        if "detail" in item:
+            item["detail"] = re.sub(r'["\\]', "x", item["detail"])
+
+
 async def test_card_over_the_byte_limit_is_refused():
     shorter = rewriting(GlanceModel, on_card(lambda card: card.update(summary="s")))
     await passes_and("glance.card_size", shorter, "a card of 12001 bytes")
+    unescaped = rewriting(GlanceModel, on_card(_without_escapes))
+    result = await run(make(unescaped), "glance.card_size")
+    assert result.status == "failed" and "a card of 12001 bytes" in result.detail
     result = await run(make(CountsEscapes), "glance.card_size")
     assert result.status == "failed" and "a card of 12000 bytes" in result.detail
 

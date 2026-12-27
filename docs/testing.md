@@ -265,10 +265,13 @@ text message.
 - What a person sees and does on a card: paging, focus, artwork and the footer. The kit cannot press keys,
   so it checks neither the `select` that a press sends (its new `request_id` and the bridge's `unsupported`
   without `card_select` included) nor what Back does to a card. Nor does it see whether a log of Glance has
-  a `ref`. The `glance.card_*` checks are skipped for a Glance whose `features` do not list `cards`.
+  a `ref`. Of the way a card is measured, it cannot show that a fraction or a number from 2^53 counts 24 bytes
+  and `-0.0` one: no valid card of about 12000 bytes has such a number. The `glance.card_*`
+  checks are skipped for a Glance whose `features` do not list `cards`.
 - The fallbacks for older bridges, the reconciling at start-up and the held follow-ups of section 5, against
   a real component: the kit's bridge is a current one. The reconciling after a `Begin` that timed out is
-  checked (`*.begin_timed_out`, about 15 seconds each), except that an `End` that failed is not repeated.
+  checked (`*.begin_timed_out`, about 15 seconds each, and 20 for Glance), except that an `End` that failed
+  is not repeated, and that the ids that were ended are forgotten when the bridge's bus name changes its owner.
 - Mapping and focus (section 9: State before the focus surface is mapped, Begin before mapping,
   stacking): there is no compositor in the kit. These belong to the cross-repository tests under
   a headless KWin.

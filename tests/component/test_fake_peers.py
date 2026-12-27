@@ -265,6 +265,10 @@ async def test_a_selection_from_a_glance_without_card_select_is_unsupported(brid
         ({}, {"title": ""}, "invalid_request"),
         ({}, {"layout": 5}, "invalid_request"),
         ({"features": []}, {"title": ""}, "unsupported"),
+        ({"features": []}, {"schema": "1"}, "invalid_request"),
+        ({"features": []}, {"layout": "No name"}, "invalid_request"),
+        ({"card_schema": None}, {"layout": "a" * 65}, "invalid_request"),
+        ({"features": []}, {"schema": 2, "layout": 5}, "unsupported"),
     ],
 )
 async def test_a_card_is_forwarded_only_to_a_glance_that_admits_it(bridge, state, change, code):

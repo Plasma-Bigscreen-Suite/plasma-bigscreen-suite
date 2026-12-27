@@ -304,7 +304,7 @@ def _candidates(arg: Arg) -> list[object]:
         if arg.max_length is not None:
             out.append(EXAMPLE_ORIGIN + "/" + "a" * (arg.max_length - len(EXAMPLE_ORIGIN)))
         if arg.plain:
-            broken = ("\n", "\x85", "\u00e9", " ", "|", "%", "%4", "%zz")
+            broken = ("\n", "\x85", "\u00e9", " ", *'"<>\\^`{|}', "%", "%4", "%zz")
             out += [f"{EXAMPLE_ORIGIN}/a{text}" for text in broken]
     elif kind == "str":
         out = [1, True, [], {}, "a\x07b", "zz not valid!", ""]
@@ -770,7 +770,8 @@ def full_card(layout: str) -> dict[str, Any]:
 
 def card_of_size(size: int, **extra: object) -> dict[str, object]:
     """A card of exactly `size` bytes (about 12000), with every text inside its character bound."""
-    row = {"label": "\u6f22" * 120, "detail": "\u6f22" * 40}  # three bytes a character
+    # Three bytes a character, and two for each that is escaped.
+    row = {"label": "\u6f22" * 120, "detail": "\u6f22" * 38 + '"\\'}
     card = {**CARD_EXAMPLES["list"], "items": [row] * 23, "summary": "", **extra}
     return {**card, "summary": "s" * (size - card_bytes(card))}
 

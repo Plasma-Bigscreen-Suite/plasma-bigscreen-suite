@@ -55,9 +55,18 @@ class Overlay:
     interruption: str | None = field(default=None, repr=False)
     took: bool = False  # `interruption` is a take, not a guard
     refs: tuple[str, ...] = ()  # what a person can select on a card
+    suspended: bool = False  # it waits in the queue because a higher priority took its place
+
+    @property
+    def focused(self) -> bool:
+        return self.presentation != "passive"
 
 
 class GlanceModel(ComponentModel):
+    """What is on screen and the overlays suspended below it share one takeover: `interruption` of one
+    of them. It goes on for as long as any of them needs it. To keep the fake small, a suspended overlay
+    that had only a guard comes back as a passive card."""
+
     MAX_QUEUED = 8
     FEATURES = (spec.SOUND_TAKEOVER, spec.CARDS, spec.CARD_SELECT)
     INTERRUPTS = frozenset({"dismiss"})
@@ -121,7 +130,7 @@ class GlanceModel(ComponentModel):
             "queued": len(self.queue),
             "experience": active.experience if active and active.presentation == "fullscreen" else None,
             "experiences": self.experiences(),
-            "interruption": bool(active and active.interruption),
+            "interruption": any(overlay.interruption for overlay in self._stack()),
             "card_schema": spec.CARD_SCHEMA,
             "card_layouts": list(spec.CARD_LAYOUTS),
         }
@@ -296,8 +305,11 @@ class GlanceModel(ComponentModel):
         wanted = overlay.presentation
         overlay.presentation = "passive"
         if preempts:
-            await self._shelve(active)  # type: ignore[arg-type]
+            self._shelve(active)  # type: ignore[arg-type]
         await self._activate(overlay, wanted)
+        if preempts and self.active is overlay:
+            self._suspend(active)  # type: ignore[arg-type]
+            await self.settle()
         return {"overlay_id": overlay.overlay_id}
 
     def _target(self, arguments: dict[str, Any]) -> Overlay:
@@ -310,7 +322,7 @@ class GlanceModel(ComponentModel):
         if arguments.get("all") or arguments.get("overlay_id") is None:
             self.abandon()  # an overlay that waits for the bridge and is not `active` yet
         if arguments.get("all"):
-            self.queue.clear()
+            self._clear_queue()
             if self.active:
                 await self._dismiss(self.active)
             return {}
@@ -321,7 +333,7 @@ class GlanceModel(ComponentModel):
             return {}
         for queued in self.queue:
             if queued.overlay_id == wanted:
-                self.queue.remove(queued)
+                await self._drop(queued)
                 return {}
         raise Refusal("not_found", "no such overlay")
 
@@ -365,11 +377,10 @@ class GlanceModel(ComponentModel):
         self.abandoned = False
         if presentation == "passive" or self.interruptions is None:
             return
-        takes = (
-            presentation == "fullscreen"
-            and overlay.pause_media
-            and overlay.experience not in self.NEVER_INTERRUPT
-        )
+        holder = self._holder()
+        if holder is not None and holder is not overlay:  # the takeover of one below covers this one
+            return
+        takes = self._takes(overlay, presentation)
         wanted = "take" if takes else "guard"
         if overlay.called in ("take", wanted):  # what is held is enough
             return
@@ -407,8 +418,58 @@ class GlanceModel(ComponentModel):
         return True
 
     def sound(self) -> str | None:
-        held = self.active is not None and self.active.interruption and self.active.took
-        return self.interruptions.output if self.interruptions and held else None
+        return self.interruptions.output if self.interruptions and self._holder() else None
+
+    def _takes(self, overlay: Overlay, presentation: str) -> bool:
+        return (
+            presentation == "fullscreen"
+            and overlay.pause_media
+            and overlay.experience not in self.NEVER_INTERRUPT
+        )
+
+    def _stack(self) -> list[Overlay]:
+        """What is on screen, then what is suspended below it."""
+        return ([self.active] if self.active else []) + [o for o in self.queue if o.suspended]
+
+    def _holder(self) -> Overlay | None:
+        """The overlay of the stack that has the takeover."""
+        return next((o for o in self._stack() if o.interruption and o.took), None)
+
+    def _hand_on(self, overlay: Overlay) -> None:
+        """`overlay` needs nothing any more: its takeover goes to another that does, or is ended."""
+        others = [o for o in self._stack() if o is not overlay]
+        if overlay.interruption and overlay.took:
+            heir = next((o for o in others if self._takes(o, o.presentation)), None)
+            if heir is not None:
+                self._pass(overlay, heir)
+            else:
+                for other in others:
+                    if other.suspended and not other.interruption:
+                        other.presentation = "passive"
+        self._release(overlay)
+
+    def _pass(self, overlay: Overlay, heir: Overlay) -> None:
+        heir.interruption, overlay.interruption = overlay.interruption, None
+        heir.called, heir.took = "take", True
+
+    async def _drop(self, overlay: Overlay) -> None:
+        """Remove `overlay` from the queue; the bridge is asked before its takeover is ended."""
+        self.queue.remove(overlay)
+        active, needed = self.active, any(self._takes(o, o.presentation) for o in self._stack())
+        if overlay.interruption and active is not None and active.focused and not needed:
+            await self._interrupt(active, active.presentation)
+            if self.active is active and not active.interruption:
+                self._pass(overlay, active)  # no guard: the takeover stays until it closes
+        self._hand_on(overlay)
+        await self.settle()
+
+    def _clear_queue(self) -> None:
+        for overlay in self.queue:
+            self._release(overlay)
+        self.queue.clear()
+
+    def may_reconcile(self) -> bool:
+        return not self.taking and (self.active is None or not self.active.focused)
 
     def _map(self, overlay: Overlay, presentation: str) -> None:
         if presentation != "passive" and overlay.presentation == "passive":
@@ -423,7 +484,7 @@ class GlanceModel(ComponentModel):
         # State changes before the focus surface would be mapped (section 9).
         self._map(overlay, presentation)
         if presentation == "passive" and focused:
-            self._release(overlay)
+            self._hand_on(overlay)
             await self.settle()
 
     def _release(self, overlay: Overlay) -> None:
@@ -439,18 +500,30 @@ class GlanceModel(ComponentModel):
             overlay.timer = None
         overlay.presentation = "passive"
         self.abandon()
-        self._release(overlay)
+        self._hand_on(overlay)
 
-    async def _shelve(self, overlay: Overlay) -> None:
+    def _shelve(self, overlay: Overlay) -> None:
+        """Another takes its place; what it holds stays until that one is on screen."""
         overlay.remaining = self._left(overlay)
-        self._leave(overlay)
+        if overlay.timer is not None:
+            self.cancel(overlay.timer)
+            overlay.timer = None
         self.active = None
-        await self.settle()
+        overlay.suspended = True
         self.queue.insert(0, overlay)
+
+    def _suspend(self, overlay: Overlay) -> None:
+        """The one that took its place is on screen."""
+        holder = self._holder()
+        if holder is None:
+            overlay.presentation = "passive"
+        if holder is not overlay:
+            self._release(overlay)
 
     def _next(self) -> None:
         if self.queue:
             overlay = self.queue.pop(0)
+            overlay.suspended = False
             self.active = overlay
             self._start_timer(overlay)
 
@@ -480,13 +553,13 @@ class GlanceModel(ComponentModel):
 
     def on_lock(self) -> None:
         self.abandon()
-        self.queue.clear()
+        self._clear_queue()
         if self.active is not None:
             self._leave(self.active)
             self.active = None
 
     def reset(self) -> None:
-        self.queue.clear()
+        self._clear_queue()
         if self.active is not None:
             self._leave(self.active)
             self.active = None

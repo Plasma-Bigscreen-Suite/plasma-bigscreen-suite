@@ -245,6 +245,155 @@ async def test_a_lock_while_taking_maps_nothing(gated):
     assert port.calls == ["take", "end taken"] and model.state == "idle" and model.journal == []
 
 
+# --- the stack: what is on screen and what is suspended below it (section 5) ----------------------
+
+BELOW = note("below", presentation="fullscreen", priority=10)
+
+
+def over(presentation="passive", priority=90, **kw):
+    return note("above", presentation=presentation, priority=priority, **kw)
+
+
+def names(port):
+    return [call[0] for call in port.calls]
+
+
+def shown(model):
+    return model.get_state()["active"]["title"], model.state
+
+
+async def test_a_takeover_goes_on_under_a_passive_overlay(glance, ask, port):
+    await ask("show", **BELOW)
+    await ask("show", **over())
+    state = glance.get_state()
+    assert state["state"] == "passive" and state["interruption"] is True and state["sound"] == "free"
+    await ask("expand")  # the takeover below covers this one too
+    await ask("minimize")
+    await ask("dismiss")
+    assert shown(glance) == ("below", "fullscreen") and names(port) == ["take"]
+    await ask("dismiss")
+    assert port.calls[1:] == [("end", "i1", "idle")]
+
+
+@pytest.mark.parametrize(
+    "above, then",
+    [
+        (over(), ["end"]),
+        (over("fullscreen"), []),  # it needs the takeover itself
+        (over("interactive"), ["guard", "end"]),
+    ],
+)
+async def test_the_one_below_is_dismissed_first(glance, ask, port, above, then):
+    below = await ask("show", **BELOW)
+    await ask("show", **above)
+    assert names(port) == ["take"]
+    await ask("dismiss", overlay_id=below["overlay_id"])
+    assert names(port) == ["take", *then] and glance.state == above["presentation"]
+    await ask("dismiss")
+    ends = [call[1] for call in port.calls if call[0] == "end"]
+    assert ends == (["i1", "i2"] if "guard" in then else ["i1"])
+
+
+async def test_without_a_guard_the_takeover_stays_until_what_is_shown_closes(glance, ask, port):
+    async def busy(owner, reason):
+        port.calls.append(("guard",))
+
+    port.guard = busy
+    below = await ask("show", **BELOW)
+    await ask("show", **over("interactive"))
+    await ask("dismiss", overlay_id=below["overlay_id"])
+    assert names(port) == ["take", "guard"] and glance.get_state()["sound"] == "free"
+    await ask("dismiss")
+    assert port.calls[2:] == [("end", "i1", "idle")]
+
+
+async def test_one_takeover_for_a_stack_of_three(glance, ask, port):
+    await ask("show", **BELOW)
+    await ask("show", **over("fullscreen", 50, pause_media=False))
+    await ask("show", **over())
+    for title, state in (("above", "fullscreen"), ("below", "fullscreen")):
+        await ask("dismiss")
+        assert shown(glance) == (title, state) and names(port) == ["take"]
+    await ask("dismiss")
+    assert names(port) == ["take", "end"]
+
+
+@pytest.mark.parametrize("pause, state", [(True, "fullscreen"), (False, "passive")])
+async def test_the_takeover_goes_to_a_suspended_overlay_that_needs_it(glance, ask, port, pause, state):
+    below = await ask("show", **BELOW)
+    await ask("show", **over("fullscreen", 50, pause_media=pause))
+    await ask("show", **over())
+    await ask("dismiss", overlay_id=below["overlay_id"])
+    assert names(port) == (["take"] if pause else ["take", "end"])
+    await ask("dismiss")
+    assert shown(glance) == ("above", state)
+    await ask("dismiss")
+    assert names(port) == ["take", "end"]
+
+
+async def test_a_guard_ends_once_the_one_above_has_the_sound(glance, ask, port, clock):
+    await ask("show", **{**BELOW, "presentation": "interactive"})
+    await ask("show", **over("fullscreen", duration=2))
+    assert [call[:2] for call in port.calls] == [("guard", "glance"), ("take", "glance"), ("end", "i1")]
+    clock.now += 2
+    glance.advance()
+    await glance.settle()
+    assert shown(glance) == ("below", "passive") and port.calls[3:] == [("end", "i2", "passive")]
+
+
+async def test_a_takeover_goes_down_to_one_that_got_none(glance, ask, port):
+    take = port.take
+
+    async def busy(*_):
+        port.calls.append(("busy",))
+
+    port.take = busy
+    await ask("show", **BELOW)
+    port.take = take
+    await ask("show", **over("fullscreen"))
+    await ask("dismiss")
+    assert names(port) == ["busy", "take"] and glance.get_state()["sound"] == "free"
+    await ask("dismiss")
+    assert names(port) == ["busy", "take", "end"]
+
+
+@pytest.mark.parametrize("arguments", [{"all": True}, None])
+async def test_a_suspended_takeover_ends_with_everything(glance, ask, port, arguments):
+    await ask("show", **BELOW)
+    await ask("show", **over())
+    if arguments:
+        await ask("dismiss", **arguments)
+    else:
+        glance.set_locked(True)
+        await glance.settle()
+    assert glance.state == "idle" and port.calls[1:] == [("end", "i1", "idle")]
+
+
+async def test_a_dismiss_while_the_one_above_takes_leaves_the_guard_below(gated):
+    port, model, ask = gated
+    await ask("show", **{**BELOW, "presentation": "interactive"})
+    await port.during_take(ask("show", **over("fullscreen")), ask("dismiss"))
+    assert shown(model) == ("below", "interactive") and port.calls == ["guard", "take", "end taken"]
+    await ask("dismiss")
+    assert port.calls[3:] == ["end guarded"]
+
+
+async def test_a_list_waits_until_nothing_on_screen_has_the_keyboard(glance, ask, port):
+    async def nothing(*_):
+        port.calls.append(("asked",))
+
+    async def released():
+        port.calls.append(("released", glance.state))
+
+    port.take, port.released = nothing, released
+    await ask("show", **BELOW)
+    await ask("show", **over("interactive"))
+    await glance.settle()  # as the adapter's timer does at any time
+    assert names(port) == ["asked", "guard"]
+    await ask("dismiss")
+    assert port.calls[2:] == [("end", "i2", "passive"), ("released", "passive")]
+
+
 async def test_a_timer_lasts_whole_seconds(ask):
     params = {"ends_at": 1e9, "duration": 1.5}
     assert await ask("open", experience="timer", params=params) == "invalid_request"

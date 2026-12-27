@@ -134,10 +134,14 @@ class ComponentModel:
             interruption = self.pending_ends.pop(0)
             if self.interruptions is not None:
                 await self.interruptions.end(interruption)
-        if self.over:
+        if self.over and self.may_reconcile():
             self.over = False
             if self.interruptions is not None:
                 await self.interruptions.released()
+
+    def may_reconcile(self) -> bool:
+        """Whether ending an older interruption now cannot resume the film under what is on screen."""
+        return True
 
     def on_lock(self) -> None:
         """Called when the session becomes locked."""

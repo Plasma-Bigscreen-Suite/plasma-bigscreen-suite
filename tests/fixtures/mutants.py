@@ -730,6 +730,31 @@ class EndsGuardBeforeTake(GlanceModel):
         await super()._interrupt(overlay, presentation)
 
 
+class EndsUnderPassive(GlanceModel):
+    def _suspend(self, overlay):
+        overlay.presentation = "passive"
+        self._release(overlay)
+
+
+class TakesAgainWhenBack(GlanceModel):
+    async def _dismiss(self, overlay):
+        await super()._dismiss(overlay)
+        if self.active is not None and self.active.took:
+            await self.interruptions.begin("glance", "glance_fullscreen")
+
+
+class ComesBackPassive(GlanceModel):
+    def _next(self):
+        super()._next()
+        if self.active is not None:
+            self.active.presentation = "passive"
+
+
+class SilentUnderPassive(GlanceModel):
+    def sound(self):
+        return super().sound() if self.state != "passive" else None
+
+
 GlanceRefusesDismiss = refusing(GlanceModel)
 AssistRefusesCancel = refusing(AssistModel)
 AmbientRefusesStop = refusing(AmbientModel)
@@ -747,6 +772,7 @@ AmbientEndsTwice = ending_twice(AmbientModel)
 
 FULLSCREEN = "glance.fullscreen_takes_the_sound"
 OPT_OUT = "glance.explicit_opt_out_guards"
+UNDER_PASSIVE = "glance.takeover_under_passive"
 SPEECH = "assist.speech_takes_the_sound"
 MANUAL = "ambient.manual_takes_the_sound"
 
@@ -759,6 +785,10 @@ MUTANTS = {
         "a fullscreen overlay with pause_media: true must call Begin",
     ),
     "GlanceEndsAtOnce": (GlanceEndsAtOnce, None, FULLSCREEN, "while it was still shown"),
+    "EndsUnderPassive": (EndsUnderPassive, None, UNDER_PASSIVE, "below a passive one"),
+    "TakesAgainWhenBack": (TakesAgainWhenBack, None, UNDER_PASSIVE, "exactly one Begin or Guard, got 2"),
+    "ComesBackPassive": (ComesBackPassive, None, UNDER_PASSIVE, "fullscreen"),
+    "SilentUnderPassive": (SilentUnderPassive, None, UNDER_PASSIVE, "while a passive overlay covers"),
     "OptOutEndsAtOnce": (GlanceEndsAtOnce, None, OPT_OUT, "while it was still shown"),
     "GlanceRefusesDismiss": (GlanceRefusesDismiss, None, FULLSCREEN, "dismiss while the bridge"),
     "GlanceQueuesDismiss": (GlanceQueuesDismiss, None, FULLSCREEN, "dismiss was not answered within 1 s"),
@@ -897,7 +927,7 @@ MUTANTS = {
 
 # Released before section 5's policy: (model, the checks that must be skipped).
 RELEASED = {
-    "ReleasedGlance": (ReleasedGlance, (FULLSCREEN, OPT_OUT, "glance.sound_in_state")),
+    "ReleasedGlance": (ReleasedGlance, (FULLSCREEN, OPT_OUT, UNDER_PASSIVE, "glance.sound_in_state")),
     "ReleasedAssist": (ReleasedAssist, (SPEECH, "assist.sound_in_state")),
     "ReleasedAmbient": (ReleasedAmbient, (MANUAL, "ambient.sound_in_state")),
 }

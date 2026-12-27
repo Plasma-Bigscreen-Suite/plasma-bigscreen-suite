@@ -225,6 +225,7 @@ Generated with `bigscreen-contract list --markdown`. Sections are those of contr
 | `g5.interruption` | 5 | glance | bridge | Fullscreen with pause_media calls Begin, End after focus is back; passive calls neither. |
 | `glance.fullscreen_takes_the_sound` | 5 | glance | bridge | Fullscreen, also a timer or weather card: Begin asks for the sound, its reply is awaited, one End. |
 | `glance.explicit_opt_out_guards` | 5 | glance | bridge | Fullscreen with pause_media: false, and tv-controls always: Guard, its reply awaited, one End. |
+| `glance.takeover_under_passive` | 5 | glance | bridge | A passive overlay comes and goes over a fullscreen one: no End, no second Begin, one End at last. |
 | `glance.begin_timed_out` | 5 | glance | bridge | Begin without a clear answer: a late id is held while the asker is active, else List; one End. |
 | `glance.sound_in_state` | 2 | glance | bridge | get_state.sound says free, busy or unknown while the sound is held, and null otherwise. |
 | `glance.card_strict` | 2 | glance | - | A malformed card is invalid_request; another schema or an unknown layout is unsupported. |
@@ -272,7 +273,12 @@ text message.
   a real component: the kit's bridge is a current one. The reconciling after a `Begin` that timed out is
   checked (`*.begin_timed_out`, about 15 seconds each, and 20 for Glance), except that an `End` that failed
   is not repeated, that the ids that were ended are forgotten when the bridge's bus name changes its owner,
-  and when a `List` that failed is tried again.
+  when a `List` that failed is tried again, and that a `List` that is due waits for an overlay with the keyboard.
+- What becomes of a takeover when the suspended overlay that needs it is dismissed first, and the change from a
+  takeover to a `Guard`: the kit checks only a passive overlay above (`glance.takeover_under_passive`). Its
+  bridge has no players, so it does not show either that a `Guard` keeps paused what the takeover paused.
+- That `hidden` comes before the older overlay leaves the screen, and that `dismiss` without an id means the
+  overlay that is not mapped yet, beyond what a dismiss while `Begin` is unanswered shows.
 - Mapping and focus (section 9: State before the focus surface is mapped, Begin before mapping,
   stacking): there is no compositor in the kit. These belong to the cross-repository tests under
   a headless KWin.

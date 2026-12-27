@@ -104,7 +104,7 @@ Commands:
 | `open` | `experience` (id); `params` (object, per experience); `presentation` (default `fullscreen`); `pause_media` bool (default: the experience's policy; in a Glance that lists `sound_takeover`, as section 5 "Who takes the sound" says) | `{"overlay_id"}` |
 | `expand` | `overlay_id` optional (default: the active overlay) | `{}`; `invalid_request` for an overlay shown with `expandable: false` |
 | `minimize` | `overlay_id` optional | `{}`; a fullscreen experience opened directly is dismissed instead |
-| `dismiss` | `overlay_id` optional; `all` bool | `{}` |
+| `dismiss` | `overlay_id` optional (default: the overlay accepted last for the screen, also while it waits for the bridge and is not mapped yet; the one it preempts then stays); `all` bool | `{}` |
 | `toggle` | none | passive → fullscreen, fullscreen → passive or dismissed; `not_found` when idle |
 | `get_state` | none | above |
 
@@ -134,7 +134,7 @@ when no Home Assistant client is connected to the bridge.
 Queueing: one overlay is visible at a time. A `show` with the `key` of the active or a queued
 overlay replaces it in place: the new content's `duration` (and the `expires` of a card) applies, and
 the time starts again. A higher `priority` preempts the active overlay, which goes back to
-the head of the queue with its remaining time. Equal or lower priority queues first-in first-out,
+the head of the queue with its remaining time, *suspended*. Equal or lower priority queues first-in first-out,
 at most 8; a ninth is refused with `busy`. A fullscreen experience opened by a person (remote,
 voice, command line) is never preempted; overlays that arrive meanwhile queue.
 
@@ -215,13 +215,15 @@ these yet, except `sound_takeover`, `sound`, `cards` and `card_select`.
   entity of a single camera, else `null`), `cameras` (every camera entity, `[]` if none),
   `experience` (or `null`), `reason`. `event` is `shown` (on screen, new or from the queue),
   `updated` (a `show` with its `key` replaced the content in place, same `overlay_id`),
-  `expanded`, `minimized`, `hidden` (a higher priority overlay took the screen; it waits at the
+  `expanded`, `minimized`, `hidden` (a higher priority overlay was accepted in its place; it waits at the
   head of the queue and comes back with `shown`) or `dismissed` (gone, from the screen or the
   queue). `reason` is `null` except for `dismissed` and `hidden`: `timeout` (its duration ran
   out), `user` (Back, or a command from any D-Bus client other than the bridge, and the answer to
   a request a person made on the television), `command` (a command from the bridge), `locked`,
   `error` (its camera gave up), `preempted` (only with `hidden`). Nothing is dismissed by
-  replacement: a keyed `show` gives `updated`, a higher priority gives `hidden`.
+  replacement: a keyed `show` gives `updated`, a higher priority gives `hidden`. `hidden` (`preempted`) and
+  the `shown` of the newer overlay come when that one is accepted. The older one can stay on screen for some
+  seconds more, until the bridge has answered for the newer one (section 5).
 - `last_dismissed`: `null`, or the last `dismissed` event with `at` (UTC seconds, a whole
   number), so a client that connects later can tell why the last overlay went. It is kept in
   memory only.
@@ -266,7 +268,9 @@ A card is judged in this order, and the bridge and the integration judge it the 
    bounds, `columns` or `unit` on another layout than theirs, and an `image` that is malformed.
 
 The integration is also the sender: before it sends a card it may complete a missing `schema` with 1, and it
-removes invisible format characters from the texts. What it sends is always judged the same.
+removes invisible format characters from the texts. Only the integration may do that, and only as the sender:
+the bridge and Glance, which receive a card, refuse a missing `schema` as above. What the integration sends is
+always judged the same.
 
 | Key | Type and bound | Notes |
 | --- | --- | --- |
@@ -542,6 +546,9 @@ Owned by the bridge, which already pauses and resumes players with receipts
   media paused (TV controls, an expanded camera with `pause_media` off). The bridge records the
   players that are playing and pauses nothing. `End` resumes those that paused **themselves**
   meanwhile (an application that pauses when it loses focus), under the same conditions as above.
+- `Begin` and `Guard` also take on the players that another interruption has paused and still holds. Ending
+  that one then does not resume them: they resume when the last interruption that holds them ends, also when
+  that is a `Guard`.
 - `List() -> s`: JSON list of `{"id", "owner", "reason", "players": [...]}`.
 - `Begin` and `Guard` reply within 1 second, also while the bridge is busy with a slow command;
   the pausing continues in the background and `End` waits for it. Callers time out no sooner
@@ -565,7 +572,7 @@ calls `Begin` and waits for the reply **before** it maps a surface that takes ke
 calls `End` **after** it has given focus back. The bridge counts a pause the app made itself
 between `Begin` and `End` as the bridge's own, because the player was playing at `Begin`.
 
-Passive overlays never call `Begin`. Without the bridge on the bus, `pause_media` does nothing
+Passive overlays never call `Begin` or `Guard`. Without the bridge on the bus, `pause_media` does nothing
 and the component carries on.
 
 ### Who owns the sound output
@@ -681,7 +688,8 @@ differently is said below and in section 14.
 
 **`sound`.** `get_state` of a Glance, Ambient or Assist that lists `sound_takeover` has `sound`: the output
 of step 3 or 4, `"free"`, `"busy"` or `"unknown"`, while it holds an interruption by which it took the sound,
-and `null` while it holds none: when nothing is shown or running, while `Begin` is unanswered, after a `Begin`
+also while a passive overlay covers the one that took it, and `null` while it holds none: when nothing is
+shown or running, while `Begin` is unanswered, after a `Begin`
 that failed or timed out (until a late reply is adopted), and while Glance holds only a `Guard`. So
 `"unknown"` always means a take that was answered without saying whether every player let go.
 
@@ -691,7 +699,19 @@ keyboard focus. This is the exception to the order below. When the take gives no
 kept until the surface gives the focus back; when a late reply is then adopted (below), the `Guard` is ended
 at that moment, because the take replaces it.
 
-**Giving it back.** An interruption is held for as long as the surface is shown or the exchange lasts.
+**Overlays below others.** Glance has one takeover for what is on screen and the suspended overlays below it
+(section 2, "Queueing"), and keeps it for as long as any of them needs it. While a passive overlay covers a
+suspended one that needs it, there is no `End`, and no second `Begin` when that one comes back. An overlay
+shown above while a suspended one needs the takeover that is held calls neither `Begin` nor `Guard`.
+
+**From a takeover to a `Guard`.** When no overlay needs the takeover any more, Glance ends it. If what is on
+screen still has the keyboard and needs a `Guard`, that is called first, and the takeover is ended once the
+`Guard` is answered; without a `Guard` the takeover is kept until the surface gives the focus back. The film
+does not go on at this moment: the `Guard` has taken on the players that the takeover paused, so they stay
+paused until the `Guard` itself ends.
+
+**Giving it back.** An interruption is held for as long as the surface is shown or the exchange lasts, and
+Glance's takeover for as long as an overlay on screen or suspended needs it.
 Then the owner closes its own sound output, gives the keyboard focus back, and calls `End`: exactly
 once for each id, waiting for the reply for at most 5 seconds. A failure is logged and not repeated.
 Couchloom Cast gives `End` the `resume` of its setting, which may have changed meanwhile.
@@ -723,8 +743,10 @@ without a clear answer has ended (above); never while one of its own `Begin` or 
 unanswered, and a `Begin` without a clear answer counts as unanswered until what asked has ended. A `List`
 that fails is ignored and tried again when the owner next ends what it showed or ran. It may also be tried
 once more after at least 30 seconds, only while nothing of the owner is active. It is never tried again at a
-take or a guard: ending an older id then can let the film resume under what is on screen. Couchloom Cast
-does not reconcile (section 14).
+take or a guard: ending an older id then can let the film resume under what is on screen. For the same
+reason a `List` that is due may wait while the overlay on screen has the keyboard but its owner holds nothing
+(after `Busy`, for example), and is then asked when that overlay ends. Couchloom Cast does not reconcile
+(section 14).
 
 **Older peers.**
 
@@ -801,7 +823,8 @@ Since the next release of the bridge, `features` also lists `overlay_lifecycle`,
   dismissed). `overlay_expanded` and `overlay_minimized` carry the new presentation.
 - `overlay_updated`: a `glance_show` with the same `key` changed `key`, `content_type`, `camera`
   or `experience` in place; `overlay_id` stays.
-- `overlay_hidden`, `reason` `preempted`: a higher priority overlay took the screen; this one waits
+- `overlay_hidden`, `reason` `preempted`: a higher priority overlay was accepted in its place (section 2;
+  this one can stay on screen for some seconds more); this one waits
   and comes back with `overlay_shown`. Only with a Glance that has `overlay_events`.
 - `overlay_dismissed` adds `reason`: Glance's own (`timeout`, `user`, `command`, `locked`,
   `error`, section 2), `unavailable` when Glance left the bus while showing it (sent before
@@ -1040,11 +1063,14 @@ default `false`: also show it on the television). It answers `{"status": "ok" | 
 - `as_of` is the ISO time of the newest source that was used, or `null`. `items` has the rows of the card, at
   most 24 and fewer when they are long; `truncated` is `true` when there were more.
 - `shown` is a boolean. `show_code` says why the television does not show what `show` asked for: a code of
-  `show_card` or of the bridge, for example `locked`. The `items` are still the answer. It is `null` when it is
+  `show_card` or of the bridge, for example `locked`, or for `radar` `no_television_url`: no address of Home
+  Assistant for the television is known. The `items` are still the answer. It is `null` when it is
   shown, when `show` is `false` and when there is nothing to show.
 - `code` is only about the sources. With `status` `ok` it is `null`, or `partial`: some of the chosen sources
   could not be used, and the card says so.
-- With `status` `unavailable` it is one of the following; when several sources fail, that of the first.
+- With `status` `unavailable` it is one of the following; when several sources fail, that of the first. That
+  is also the answer when a source fails and the others have nothing to report: it is never said that nothing
+  is going on while a source is missing.
 
 | `code` | Meaning |
 | --- | --- |

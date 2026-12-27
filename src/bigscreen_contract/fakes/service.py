@@ -19,7 +19,8 @@ from dbus_next.errors import DBusError
 from dbus_next.service import ServiceInterface, dbus_property, method, signal
 
 from .. import spec
-from .model import ComponentModel
+from ..launch import name_owner
+from .model import FROM_PERSON, ComponentModel
 
 TESTING_NAME = "org.bigscreen.Testing"
 TESTING_PATH = "/org/bigscreen/Testing"
@@ -398,10 +399,15 @@ async def serve(
         await model.interruptions.reconcile(model.spec.key)
     served = Served(bus, model, bus_name, interface)
     loop = asyncio.get_running_loop()
+    bridge: list[str] = [""]  # the connection that owns the bridge's name
 
     def on_message(message: Message) -> None:
+        if message.message_type == MessageType.METHOD_CALL and message.member == "Execute":
+            FROM_PERSON.set(message.sender != bridge[0])  # the task that carries it out copies this
         if message.message_type != MessageType.SIGNAL:
             return
+        if message.member == "NameOwnerChanged" and message.body[0] == BRIDGE:
+            bridge[0] = message.body[2]
         if message.interface == SCREENSAVER and message.member == "ActiveChanged":
             model.set_locked(bool(message.body[0]))
         elif message.member == "NameOwnerChanged" and message.body[0] == SCREENSAVER and message.body[2]:
@@ -412,6 +418,7 @@ async def serve(
     for rule in (
         f"type='signal',interface='{SCREENSAVER}',member='ActiveChanged'",
         f"type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='{SCREENSAVER}'",
+        f"type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='{BRIDGE}'",
     ):
         await bus.call(
             Message(
@@ -423,6 +430,7 @@ async def serve(
                 body=[rule],
             )
         )
+    bridge[0] = await name_owner(bus, BRIDGE) or bridge[0]
     await _read_lock(bus, model)
     served.tasks.append(loop.create_task(_tick(model)))
     return served

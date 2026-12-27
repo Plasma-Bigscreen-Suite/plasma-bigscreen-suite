@@ -10,6 +10,7 @@ import json
 import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from typing import Any, Protocol
 
 from .. import spec
@@ -57,6 +58,11 @@ def parse_request(text: str, limit: int = spec.MAX_REQUEST_BYTES) -> tuple[str, 
     if not isinstance(request_id, str) or not 1 <= len(request_id) <= spec.MAX_ID_LENGTH:
         raise Refusal("invalid_request", "id must be a string of 1 to 128 characters")
     return request_id, request
+
+
+# Whether the request that is being carried out comes from a person: section 2 counts every D-Bus client
+# but the bridge as one. The adapter sets it for each call; without a bus nobody is a person.
+FROM_PERSON: ContextVar[bool] = ContextVar("from_person", default=False)
 
 
 class InterruptionPort(Protocol):

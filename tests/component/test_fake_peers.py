@@ -7,10 +7,12 @@ from dbus_next.errors import DBusError
 
 from bigscreen_contract import spec
 from bigscreen_contract.fakes.bridge import BUSY, INVALID_ARGS, UNKNOWN_METHOD, UNKNOWN_OWNER, FakeBridge
+from bigscreen_contract.fakes.glance import GlanceModel
 from bigscreen_contract.fakes.mpris import FakePlayer
 from bigscreen_contract.fakes.screensaver import FakeScreenSaver
 from bigscreen_contract.fakes.service import BRIDGE, BRIDGE_PATH, BridgePorts, NameTaken
 
+from .kit import fake_target, make
 from .support import dbus_call, execute, get_property, watch
 
 
@@ -771,3 +773,38 @@ async def test_a_component_reconciles_when_it_starts(bridge, private_bus, client
     assert bridge.interruptions == {}
     await served.close()
     other.disconnect()
+
+
+@pytest.mark.parametrize(
+    "first, second, expand, preempted",
+    [
+        ("call", "call_as_bridge", False, False),  # a person opened it
+        ("call", "call", False, False),
+        ("call_as_bridge", "call", False, True),
+        ("call_as_bridge", "call_as_bridge", False, True),
+        ("call_as_bridge", "call_as_bridge", True, False),  # a person expanded it
+    ],
+)
+async def test_what_a_person_has_fullscreen_is_not_preempted(first, second, expand, preempted):
+    async with fake_target(make(GlanceModel)) as (target, model):
+        shown = {"content": {"type": "notification", "title": "low"}, "priority": 10, "key": "low"}
+        size = "passive" if expand else "fullscreen"
+        await getattr(target, first)("show", **shown, presentation=size)
+        if expand:
+            await target.call("expand")
+            await target.call_as_bridge("show", **shown)  # new content, still expanded by a person
+        high = {"type": "notification", "title": "high"}
+        await getattr(target, second)("show", content=high, priority=90)
+        assert model.active.title == ("high" if preempted else "low") and len(model.queue) == 1
+
+
+async def test_new_content_says_anew_who_opened_it():
+    async with fake_target(make(GlanceModel)) as (target, model):
+        shown = {"content": {"type": "notification", "title": "x"}, "presentation": "fullscreen", "key": "x"}
+        await target.call("show", **shown)
+        assert model.active.person
+        await target.call_as_bridge("show", **shown)
+        assert not model.active.person
+        await target.bridge.stop()  # then nobody is the bridge
+        await target.call_as_bridge("show", **shown)
+        assert model.active.person

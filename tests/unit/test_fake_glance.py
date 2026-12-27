@@ -378,20 +378,182 @@ async def test_a_dismiss_while_the_one_above_takes_leaves_the_guard_below(gated)
     assert port.calls[3:] == ["end guarded"]
 
 
-async def test_a_list_waits_until_nothing_on_screen_has_the_keyboard(glance, ask, port):
-    async def nothing(*_):
+def unanswered(port, glance):
+    """Let takes get no answer in time; the offers of a late one. `released` is recorded too."""
+    offers = []
+
+    async def nothing(owner, reason, wanted, adopt):
         port.calls.append(("asked",))
+        offers.append(adopt)
 
     async def released():
         port.calls.append(("released", glance.state))
 
     port.take, port.released = nothing, released
+    return offers
+
+
+async def test_a_list_waits_until_what_asked_has_ended(glance, ask, port):
+    unanswered(port, glance)
     await ask("show", **BELOW)
     await ask("show", **over("interactive"))
     await glance.settle()  # as the adapter's timer does at any time
     assert names(port) == ["asked", "guard"]
     await ask("dismiss")
-    assert port.calls[2:] == [("end", "i2", "passive"), ("released", "passive")]
+    assert shown(glance) == ("below", "fullscreen")  # as it was, and it does not ask again
+    assert port.calls[2:] == [("end", "i2", "fullscreen")]
+    await ask("dismiss")
+    assert port.calls[3:] == [("released", "idle")]
+
+
+async def test_a_list_does_not_follow_the_take_of_one_that_preempts(glance, ask, port):
+    take = port.take
+    unanswered(port, glance)
+    port.take = take
+    await ask("show", **{**BELOW, "presentation": "interactive"})
+    queued = await ask("show", **note("queued", priority=1))
+    await ask("dismiss", overlay_id=queued["overlay_id"])
+    await ask("show", **over("fullscreen"))
+    assert names(port) == ["guard", "take", "end"]
+    await ask("dismiss")
+    assert port.calls[3:] == [("end", "i2", "passive"), ("released", "passive")]
+
+
+@pytest.mark.parametrize("above, guards", [("passive", []), ("interactive", ["i2"])])
+async def test_a_suspended_overlay_adopts_its_late_reply(glance, ask, port, above, guards):
+    offers = unanswered(port, glance)
+    await ask("show", **BELOW)
+    await ask("show", **over(above))
+    assert glance.get_state()["sound"] is None and offers[0]("late") is True
+    await glance.settle()
+    assert [call[1] for call in port.calls if call[0] == "end"] == guards
+    assert glance.get_state()["sound"] == "free"
+    await ask("dismiss")
+    assert shown(glance) == ("below", "fullscreen")
+    await ask("dismiss")
+    assert port.calls[-2:] == [("end", "late", "idle"), ("released", "idle")]
+
+
+async def test_a_late_reply_is_refused_when_another_takeover_is_held(glance, ask, port):
+    take = port.take
+    offers = unanswered(port, glance)
+    await ask("show", **BELOW)
+    port.take = take
+    await ask("show", **over("fullscreen"))
+    assert offers[0]("late") is False and glance.get_state()["sound"] == "free"
+
+
+async def test_a_late_reply_during_the_guard_of_the_one_above(glance, ask, port):
+    offers = unanswered(port, glance)
+    await ask("show", **BELOW)
+    guard = port.guard
+
+    async def slow(*asked):
+        assert offers[0]("late") is True
+        return await guard(*asked)
+
+    port.guard = slow
+    await ask("show", **over("interactive"))
+    assert names(port) == ["asked", "guard", "end"] and port.calls[2][1] == "i2"
+    assert glance.get_state()["sound"] == "free" and glance.state == "interactive"
+
+
+async def test_an_expanded_overlay_that_waits_loses_its_guard_when_it_is_covered(glance, ask, port):
+    unanswered(port, glance)
+    await ask("show", **{**BELOW, "presentation": "interactive"})
+    await ask("expand")
+    await ask("show", **over())
+    assert port.calls[2:] == [("end", "i1", "passive")]
+    await ask("dismiss")
+    assert shown(glance) == ("below", "fullscreen") and len(port.calls) == 3
+
+
+# --- from a takeover to a guard -----------------------------------------------------------------
+
+
+async def expanded(ask, **kw):
+    await ask("show", **note("below", presentation="interactive", priority=10, **kw))
+    await ask("expand")
+
+
+@pytest.mark.parametrize("command", ["minimize", "toggle"])
+async def test_minimized_to_interactive_guards_and_then_ends_the_takeover(glance, ask, port, command):
+    await expanded(ask)
+    guard, seen = port.guard, []
+
+    async def slow(*asked):
+        seen.append((glance.get_state()["sound"], glance.get_state()["interruption"]))
+        return await guard(*asked)
+
+    port.guard = slow
+    await ask(command)
+    assert names(port) == ["guard", "take", "end", "guard", "end"] and port.calls[-1][1] == "i2"
+    assert seen == [("free", True)] and glance.state == "interactive"
+    assert glance.get_state()["sound"] is None and glance.get_state()["interruption"] is True
+    await ask("expand")
+    assert names(port)[5:] == ["take", "end"] and glance.get_state()["sound"] == "free"
+
+
+async def test_minimized_over_one_that_needs_it_keeps_the_takeover(glance, ask, port):
+    take = port.take
+    unanswered(port, glance)
+    await ask("show", **BELOW)
+    port.take = take
+    await ask("show", **over("interactive"))
+    await ask("expand")  # so the one on screen has the takeover
+    calls = ["asked", "guard", "take", "end"]
+    await ask("minimize")
+    assert names(port) == calls and glance.state == "interactive"
+    assert glance.get_state()["sound"] == "free"
+    await ask("dismiss")
+    assert shown(glance) == ("below", "fullscreen") and names(port) == calls
+
+
+async def test_minimized_without_a_guard_keeps_the_takeover(glance, ask, port):
+    await expanded(ask)
+
+    async def busy(*_):
+        port.calls.append(("busy",))
+
+    port.guard = busy
+    await ask("minimize")
+    assert names(port)[3:] == ["busy"] and glance.get_state()["sound"] == "free"
+    await ask("dismiss")
+    assert port.calls[4:] == [("end", "i2", "idle")]
+
+
+async def test_minimized_before_the_answer_refuses_a_late_one(glance, ask, port):
+    offers = unanswered(port, glance)
+    await expanded(ask)
+    await ask("minimize")
+    assert names(port) == ["guard", "asked"] and offers[0]("late") is False  # the guard is still held
+    await ask("dismiss")
+    assert port.calls[2:] == [("end", "i1", "idle"), ("released", "idle")]
+
+
+async def test_the_takeover_is_told_until_the_guard_for_the_one_on_screen_is_answered(glance, ask, port):
+    below = await ask("show", **BELOW)
+    await ask("show", **over("interactive"))
+    guard, seen = port.guard, []
+
+    async def slow(*asked):
+        seen.append((glance.get_state()["sound"], glance.get_state()["interruption"]))
+        return await guard(*asked)
+
+    port.guard = slow
+    await ask("dismiss", overlay_id=below["overlay_id"])
+    assert seen == [("free", True)] and names(port) == ["take", "guard", "end"]
+    assert glance.get_state()["sound"] is None
+
+
+async def test_a_direct_experience_goes_back_to_what_it_was_expanded_from(glance, ask):
+    params = {a.name: a.example for a in spec.EXPERIENCE_PARAMS["timer"]}
+    await ask("open", experience="timer", params=params, presentation="interactive")
+    await ask("expand")
+    await ask("minimize")
+    assert glance.state == "interactive"
+    await ask("minimize")
+    assert glance.state == "idle"
 
 
 async def test_a_timer_lasts_whole_seconds(ask):

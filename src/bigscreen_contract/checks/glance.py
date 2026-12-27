@@ -405,11 +405,12 @@ async def takeover_under_passive(target: Target) -> None:
     """A passive overlay comes and goes over a fullscreen one: no End, no second Begin, one End at last."""
     await prepare(target)
     below = note_content("below", presentation="fullscreen", pause_media=True, priority=10)
-    expect_ok(await target.call("show", **below), "show fullscreen")
+    # Both as the bridge: a passive overlay does not preempt what a person opened fullscreen (section 2).
+    expect_ok(await target.call_as_bridge("show", **below), "show fullscreen")
     take = await expect_take(target, "a fullscreen overlay", "glance", "glance_fullscreen")
     await target.wait_state("fullscreen")
     above = note_content("above", presentation="passive", priority=90)
-    expect_ok(await target.call("show", **above), "show passive with a higher priority")
+    expect_ok(await target.call_as_bridge("show", **above), "show passive with a higher priority")
     await target.wait_state("passive")
     await expect_held(target, take, "a fullscreen overlay below a passive one")
     await expect_sound(target, "free", "while a passive overlay covers the one that took the sound")

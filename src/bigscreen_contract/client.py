@@ -186,12 +186,12 @@ class Target:
 
     # --- Execute -------------------------------------------------------------------------------
 
-    async def execute_raw(self, text: str) -> tuple[str, float]:
+    async def execute_raw(self, text: str, bus: MessageBus | None = None) -> tuple[str, float]:
+        """Execute(text), from the kit's own connection or from `bus`."""
         started = time.monotonic()
+        request = _call_message(self.bus_name, self.spec.path, self.spec.interface, "Execute", "s", [text])
         try:
-            reply = await asyncio.wait_for(
-                self.dbus(self.spec.interface, "Execute", "s", [text]), EXECUTE_TIMEOUT
-            )
+            reply = await asyncio.wait_for((bus or self.bus).call(request), EXECUTE_TIMEOUT)
         except TimeoutError:
             raise ContractViolation(f"Execute gave no reply within {EXECUTE_TIMEOUT:g} s") from None
         seconds = time.monotonic() - started
@@ -211,9 +211,17 @@ class Target:
         return await self.send_text(json.dumps(request, ensure_ascii=False))
 
     async def call(self, command: str, **arguments: object) -> Reply:
-        """A request with a fresh id; the reply must echo it."""
+        """A request with a fresh id; the reply must echo it. To Glance it comes from a person."""
+        return await self._call(self.bus, command, arguments)
+
+    async def call_as_bridge(self, command: str, **arguments: object) -> Reply:
+        """The same from the connection that owns the bridge's name, as an automation's request comes."""
+        return await self._call(self.bridge.bus, command, arguments)  # type: ignore[union-attr]
+
+    async def _call(self, bus: MessageBus, command: str, arguments: Mapping[str, object]) -> Reply:
         request_id = str(uuid.uuid4())
-        reply = await self.send({"id": request_id, "command": command, **arguments})
+        request = {"id": request_id, "command": command, **arguments}
+        reply = parse_reply(*await self.execute_raw(json.dumps(request, ensure_ascii=False), bus))
         expect(reply.id == request_id, f"the reply id {reply.id!r} is not the request id")
         return reply
 

@@ -34,7 +34,8 @@ async def fake_target(
         kit = await bus.connect()
         service = await bus.connect()
         screensaver = await FakeScreenSaver(kit).start() if lock else None
-        fake_bridge = await FakeBridge(kit).start() if bridge else None
+        caller = await bus.connect()  # as in runtime.py: what the bridge sends is not from a person
+        fake_bridge = await FakeBridge(caller).start() if bridge else None
         model = factory(service)
         served = await serve(service, model, interface_class=interface_class or ContractInterface)
         target = await Target(
@@ -52,6 +53,7 @@ async def fake_target(
             target.close()
             await served.close()
             service.disconnect()
+            caller.disconnect()
             kit.disconnect()
 
 

@@ -103,7 +103,7 @@ Commands:
 | `show` | `content` (object, below); `presentation` `passive` (default), `interactive`, `fullscreen`; `position` `top_right` (default), `top_left`, `bottom_right`, `bottom_left`, `center`; `width` 0.10..1.0 fraction of the screen width (default 0.28); `aspect` `"16:9"` (default), `"4:3"`, `"1:1"`, `"auto"`; `margin` 0..400 px at 1080p scale (default: the overscan-safe margin); `radius` 0..64; `opacity` 0.2..1.0; `duration` 0..3600 s, 0 = until dismissed (default 30); `priority` 0..100 (default 50); `muted` bool (default true); `pause_media` bool (used only while fullscreen; default false, or as section 5 "Who takes the sound" says in a Glance that lists `sound_takeover`); `expandable` bool (default true); `animation` `fade` (default), `slide`, `none`; `key` 1..64 chars `[a-z0-9_.-]` | `{"overlay_id"}` |
 | `open` | `experience` (id); `params` (object, per experience); `presentation` (default `fullscreen`); `pause_media` bool (default: the experience's policy; in a Glance that lists `sound_takeover`, as section 5 "Who takes the sound" says) | `{"overlay_id"}` |
 | `expand` | `overlay_id` optional (default: the active overlay) | `{}`; `invalid_request` for an overlay shown with `expandable: false` |
-| `minimize` | `overlay_id` optional | `{}`; a fullscreen experience opened directly is dismissed instead |
+| `minimize` | `overlay_id` optional | `{}`; an expanded overlay goes back to the presentation it was expanded from; a fullscreen experience opened directly is dismissed instead |
 | `dismiss` | `overlay_id` optional (default: the overlay accepted last for the screen, also while it waits for the bridge and is not mapped yet; the one it preempts then stays); `all` bool | `{}` |
 | `toggle` | none | passive → fullscreen, fullscreen → passive or dismissed; `not_found` when idle |
 | `get_state` | none | above |
@@ -136,7 +136,8 @@ overlay replaces it in place: the new content's `duration` (and the `expires` of
 the time starts again. A higher `priority` preempts the active overlay, which goes back to
 the head of the queue with its remaining time, *suspended*. Equal or lower priority queues first-in first-out,
 at most 8; a ninth is refused with `busy`. A fullscreen experience opened by a person (remote,
-voice, command line) is never preempted; overlays that arrive meanwhile queue.
+voice, command line: every D-Bus client but the bridge counts as one) is never preempted; overlays that
+arrive meanwhile queue.
 
 Experience registry (built-in ids): `camera` (`params`: a `camera` content object without `type`),
 `cameras` (`params.cameras`: 2..6 camera objects, grid), `tv-controls` (no params), `image`,
@@ -695,7 +696,8 @@ that failed or timed out (until a late reply is adopted), and while Glance holds
 
 **From interactive to fullscreen.** Glance holds a `Guard` and now takes the sound. The take comes
 first: only when its reply names an interruption is the `Guard` ended, while the surface still has the
-keyboard focus. This is the exception to the order below. When the take gives no hold, the `Guard` is
+keyboard focus. This and the change from a takeover to a `Guard` (below) are the exceptions to the order
+under "Giving it back". When the take gives no hold, the `Guard` is
 kept until the surface gives the focus back; when a late reply is then adopted (below), the `Guard` is ended
 at that moment, because the take replaces it.
 
@@ -711,8 +713,8 @@ does not go on at this moment: the `Guard` has taken on the players that the tak
 paused until the `Guard` itself ends.
 
 **Giving it back.** An interruption is held for as long as the surface is shown or the exchange lasts, and
-Glance's takeover for as long as an overlay on screen or suspended needs it.
-Then the owner closes its own sound output, gives the keyboard focus back, and calls `End`: exactly
+Glance's takeover for as long as an overlay on screen or suspended needs it. Except in the two changes above,
+the owner then closes its own sound output, gives the keyboard focus back, and calls `End`: exactly
 once for each id, waiting for the reply for at most 5 seconds. A failure is logged and not repeated.
 Couchloom Cast gives `End` the `resume` of its setting, which may have changed meanwhile.
 
@@ -731,8 +733,8 @@ Ambient and Assist do this:
    and holds none. It is then ended once, when that one ends.
 3. When what asked ends and no reply has arrived, the call no longer counts as unanswered. The owner
    reconciles at once: it waits neither for the late reply nor for the D-Bus error that comes after 30
-   seconds. When a reply still arrives later, its id is ended, or adopted as item 2 allows, unless it was
-   already ended.
+   seconds. While an overlay on screen has the keyboard, this `List` may wait ("Reconciling" below). When a
+   reply still arrives later, its id is ended, or adopted as item 2 allows, unless it was already ended.
 
 An id for which `End` was sent is remembered until the bridge's bus name changes its owner, and is never
 given to `End` again: not when that `End` failed or timed out, and not when a later `List` still has it.
@@ -744,8 +746,8 @@ unanswered, and a `Begin` without a clear answer counts as unanswered until what
 that fails is ignored and tried again when the owner next ends what it showed or ran. It may also be tried
 once more after at least 30 seconds, only while nothing of the owner is active. It is never tried again at a
 take or a guard: ending an older id then can let the film resume under what is on screen. For the same
-reason a `List` that is due may wait while the overlay on screen has the keyboard but its owner holds nothing
-(after `Busy`, for example), and is then asked when that overlay ends. Couchloom Cast does not reconcile
+reason a `List` that is due may wait while the overlay on screen has the keyboard, above all when its owner
+holds nothing (after `Busy`, for example), and is then asked when that overlay ends. Couchloom Cast does not reconcile
 (section 14).
 
 **Older peers.**

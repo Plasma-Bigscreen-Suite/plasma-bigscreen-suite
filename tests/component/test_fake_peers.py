@@ -4,6 +4,7 @@ import json
 import pytest
 from dbus_next import MessageType
 
+from bigscreen_contract import spec
 from bigscreen_contract.fakes.bridge import BUSY, INVALID_ARGS, UNKNOWN_METHOD, UNKNOWN_OWNER, FakeBridge
 from bigscreen_contract.fakes.mpris import FakePlayer
 from bigscreen_contract.fakes.screensaver import FakeScreenSaver
@@ -249,6 +250,29 @@ async def test_a_selection_from_a_glance_without_card_select_is_unsupported(brid
     assert bridge.requests == []
 
 
+@pytest.mark.parametrize(
+    "state, change, code",
+    [
+        ({}, {}, None),
+        ({"features": ["card_select"]}, {}, "unsupported"),
+        ({"features": None}, {}, "unsupported"),
+        ({"card_schema": None}, {}, "unsupported"),
+        ({"card_layouts": ["list"]}, {}, "unsupported"),
+        ({"card_layouts": None}, {}, "unsupported"),
+        ({"card_layouts": ["text", "timeline"]}, {"layout": "timeline"}, "unsupported"),
+        ({}, {"schema": 2}, "unsupported"),
+        ({}, {"title": ""}, "invalid_request"),
+        ({}, {"layout": 5}, "invalid_request"),
+        ({"features": []}, {"title": ""}, "unsupported"),
+    ],
+)
+async def test_a_card_is_forwarded_only_to_a_glance_that_admits_it(bridge, state, change, code):
+    glance = {"features": ["cards"], "card_schema": 1, "card_layouts": list(spec.CARD_LAYOUTS), **state}
+    content = {**spec.CARD_EXAMPLES["text"], **change}
+    assert bridge.forward_card(content, glance) == code
+    assert bridge.forwarded == ([content] if code is None else [])
+
+
 async def test_glance_request_without_home_assistant(bridge, client):
     bridge.connected = False
     request = {
@@ -331,6 +355,7 @@ async def test_player(connection, client):
 # --- taking the sound: the shared interface of section 5 ------------------------------------------
 
 ASKED = {"release_audio": True, "resume": True}
+TIMER = {"ends_at": 4_000_000_000, "duration": 600}
 
 
 @pytest.fixture
@@ -359,6 +384,24 @@ async def test_take_from_an_older_bridge(bridge, glance_ports, known, asked):
     assert [(c.member, c.options) for c in bridge.calls] == [("Begin", asked)]
 
 
+@pytest.mark.parametrize(
+    "released, output",
+    [
+        ([], "free"),
+        ([True, True], "free"),
+        ([True, None], "unknown"),
+        ([None, False, True], "busy"),
+    ],
+)
+async def test_the_output_a_take_tells(bridge, glance_ports, released, output):
+    bridge.sound = [{"player": f"p{n}", "app": None, "released": r} for n, r in enumerate(released)]
+    await glance_ports.take("glance", "glance_fullscreen")
+    assert glance_ports.output == output
+    bridge.begin_options = None  # an older bridge says nothing about the output
+    await glance_ports.take("glance", "glance_fullscreen")
+    assert glance_ports.output == "unknown"
+
+
 async def test_a_take_without_an_answer_is_not_repeated_and_leaves_nothing_behind(
     bridge, glance_ports, client, monkeypatch
 ):
@@ -372,11 +415,185 @@ async def test_a_take_without_an_answer_is_not_repeated_and_leaves_nothing_behin
 
     bridge.on_begin = late
     assert await glance_ports.take("glance", "glance_fullscreen") is None
-    assert [c.member for c in bridge.calls] == ["Guard", "Guard", "Begin"]
+    assert [c.member for c in bridge.calls] == ["Guard", "Guard", "Begin"] and bridge.lists == []
     await asyncio.sleep(0.4)
-    assert len(bridge.interruptions) == 3
-    await glance_ports.reconcile("glance")
-    assert set(bridge.interruptions) == {kept, other}
+    assert set(bridge.interruptions) == {kept, other} and bridge.lists == []
+    assert [c.member for c in bridge.calls[3:]] == ["End"]
+
+
+@pytest.fixture
+def slow(bridge, monkeypatch):
+    """The bridge starts each interruption at once and answers when the event is set."""
+    monkeypatch.setattr("bigscreen_contract.fakes.service.TAKE_TIMEOUT", 0.1)
+    answer = asyncio.Event()
+
+    async def wait(_call):
+        await answer.wait()
+
+    bridge.on_reply = wait
+    return answer
+
+
+def ends(bridge):
+    return [c.id for c in bridge.calls if c.member == "End"]
+
+
+async def test_a_late_reply_is_adopted_while_what_asked_is_active(bridge, glance_ports, slow):
+    bridge.sound = [{"player": "p", "app": None, "released": False}]
+    adopted = []
+    late = lambda interruption: not adopted.append(interruption)  # noqa: E731
+    assert await glance_ports.take("glance", "x", adopt=late) is None and glance_ports.output == "unknown"
+    assert await glance_ports.reconcile("glance") is False and bridge.lists == []
+    slow.set()
+    await asyncio.sleep(0.1)
+    assert adopted == list(bridge.interruptions) and glance_ports.output == "busy"
+    await glance_ports.released()
+    assert bridge.lists == [] and ends(bridge) == []
+    await glance_ports.end(adopted[0])
+    assert ends(bridge) == adopted
+
+
+async def test_the_end_of_what_asked_lists_at_once_and_a_later_reply_ends_nothing_twice(
+    bridge, glance_ports, slow
+):
+    await glance_ports.take("glance", "x", adopt=lambda _late: True)
+    (started,) = bridge.interruptions
+    await glance_ports.released()
+    assert len(bridge.lists) == 1 and ends(bridge) == [started]
+    slow.set()
+    await asyncio.sleep(0.1)
+    assert ends(bridge) == [started] and glance_ports.held == set()
+    await glance_ports.released()  # nothing is late any more
+    assert len(bridge.lists) == 1
+
+
+async def test_no_id_is_ended_twice_until_another_bridge_comes(bridge, glance_ports, client, private_bus):
+    async def fails(_call):
+        raise RuntimeError("the End failed")
+
+    held = await glance_ports.take("glance", "x")
+    bridge.on_end = fails
+    await glance_ports.end(held)
+    assert held in bridge.interruptions
+    await glance_ports.reconcile("glance")  # the list still has it
+    await glance_ports.end(held)
+    assert ends(bridge) == [held]
+    await bridge.stop()
+    other = await private_bus.connect()
+    restarted = await FakeBridge(other).start()
+    again = await glance_ports.take("glance", "x")
+    assert again == held  # the ids of a new bridge are its own
+    await glance_ports.end(again)
+    assert ends(restarted) == [again]
+    await restarted.stop()
+    other.disconnect()
+    await bridge.start()
+
+
+@pytest.mark.parametrize("known", [{"release_audio"}, None])
+async def test_the_older_form_is_not_sent_for_what_is_no_longer_wanted(bridge, glance_ports, known):
+    bridge.begin_options = known
+    assert await glance_ports.take("glance", "x", wanted=lambda: False) is None
+    assert bridge.calls == [] and bridge.lists == []
+
+
+@pytest.mark.parametrize("reply", ["error", "nonsense"])
+async def test_a_late_reply_without_an_id_leaves_the_list_to_the_end(bridge, glance_ports, slow, reply):
+    async def fails(_call):
+        await slow.wait()
+        raise RuntimeError("no")
+
+    async def names_nothing(call):
+        await slow.wait()
+        bridge.interruptions[call.id].id = None
+
+    bridge.on_reply = fails if reply == "error" else names_nothing
+    await glance_ports.take("glance", "x", adopt=lambda _late: True)
+    slow.set()
+    await asyncio.sleep(0.1)
+    (started,) = bridge.interruptions
+    bridge.interruptions[started].id = started
+    assert ends(bridge) == [] and bridge.lists == []
+    await glance_ports.released()
+    assert ends(bridge) == [started]
+
+
+@pytest.mark.parametrize("answers", [True, False])
+async def test_an_expanded_overlay_keeps_its_guard_until_a_late_reply(
+    bridge, client, private_bus, slow, answers
+):
+    from bigscreen_contract.fakes.service import build, serve
+
+    slow.set()
+    bus = await private_bus.connect()
+    served = await serve(bus, build("glance", bus))
+    content = {"type": "notification", "title": "x"}
+    show = {"id": "1", "command": "show", "content": content, "presentation": "interactive", "duration": 0}
+    await execute(client, spec.GLANCE, show)
+    (guard,) = bridge.interruptions
+    slow.clear()
+    assert (await execute(client, spec.GLANCE, {"id": "2", "command": "expand"}))["ok"]
+    assert served.model.state == "fullscreen" and ends(bridge) == []
+    (taken,) = bridge.interruptions.keys() - {guard}
+    if answers:
+        slow.set()
+        await asyncio.sleep(0.2)
+        assert ends(bridge) == [guard]
+    await execute(client, spec.GLANCE, {"id": "3", "command": "dismiss"})
+    slow.set()
+    await asyncio.sleep(0.2)
+    assert ends(bridge) == [guard, taken]
+    await served.close()
+    bus.disconnect()
+
+
+@pytest.mark.parametrize("answers", [True, False])
+async def test_ambient_says_unknown_after_the_deadline(bridge, client, private_bus, slow, answers):
+    from bigscreen_contract.fakes.service import build, serve
+
+    bus = await private_bus.connect()
+    served = await serve(bus, build("ambient", bus))
+    await execute(client, spec.AMBIENT, {"id": "1", "command": "start"})
+    assert served.model.state == "active" and served.model.get_state()["sound"] == "unknown"
+    if answers:
+        slow.set()
+        await asyncio.sleep(0.1)
+        assert served.model.get_state()["sound"] == "free"
+    await execute(client, spec.AMBIENT, {"id": "2", "command": "stop"})
+    assert served.model.get_state()["sound"] is None and len(ends(bridge)) == 1
+    slow.set()
+    await served.close()
+    bus.disconnect()
+
+
+@pytest.mark.parametrize(
+    "key, start, stop",
+    [
+        ("glance", {"command": "open", "experience": "timer", "params": TIMER}, "dismiss"),
+        ("ambient", {"command": "start"}, "stop"),
+        ("assist", {"command": "activate"}, "cancel"),
+    ],
+)
+async def test_a_stop_before_the_deadline_lists_when_it_has_passed(
+    bridge, client, private_bus, slow, monkeypatch, key, start, stop
+):
+    from bigscreen_contract.fakes.service import build, serve
+
+    monkeypatch.setattr("bigscreen_contract.fakes.service.TAKE_TIMEOUT", 0.5)
+    bus = await private_bus.connect()
+    served = await serve(bus, build(key, bus))
+    bridge.lists.clear()  # the one of its start
+    starting = asyncio.create_task(execute(client, served.model.spec, {"id": "1", **start}))
+    await asyncio.sleep(0.2)
+    assert (await execute(client, served.model.spec, {"id": "2", "command": stop}))["ok"]
+    assert bridge.lists == []
+    await starting
+    assert len(bridge.lists) == 1 and len(ends(bridge)) == 1
+    slow.set()
+    await asyncio.sleep(0.1)
+    assert len(ends(bridge)) == 1 and served.model.state == "idle"
+    await served.close()
+    bus.disconnect()
 
 
 async def test_a_take_with_another_error_is_not_repeated(bridge, client):

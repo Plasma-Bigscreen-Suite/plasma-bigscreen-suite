@@ -6,7 +6,7 @@ import pytest
 from bigscreen_contract import spec
 from bigscreen_contract.fakes.glance import GlanceModel
 
-from .helpers import Asker, GatedPort
+from .helpers import Asker, GatedPort, QuietPort
 
 ORIGIN = "http://127.0.0.1:8123"
 IMAGE = {"type": "image", "url": f"{ORIGIN}/a.jpg"}
@@ -21,7 +21,7 @@ class Clock:
         return self.now
 
 
-class Port:
+class Port(QuietPort):
     """A recording bridge: Begin, Guard, End and Requests.Glance."""
 
     def __init__(self, model_ref):
@@ -30,7 +30,7 @@ class Port:
         self.model_ref = model_ref
         self.reply = {"ok": True, "result": {"delivered": True}}
 
-    async def take(self, owner, reason):
+    async def take(self, owner, reason, wanted, adopt):
         self.reasons.append(reason)
         self.calls.append(("take", owner, self.model_ref[0].state))
         return f"i{len(self.calls)}"
@@ -187,7 +187,7 @@ async def test_interactive_to_fullscreen_takes_the_sound_and_then_ends_the_guard
 
 
 async def test_a_failed_take_keeps_the_guard(glance, ask, port):
-    async def fails(owner, reason):
+    async def fails(owner, reason, wanted, adopt):
         port.calls.append(("take", owner, None))
 
     port.take = fails
@@ -251,14 +251,26 @@ async def test_a_timer_lasts_whole_seconds(ask):
     assert "overlay_id" in await ask("open", experience="timer", params={**params, "duration": 2})
 
 
+async def test_a_late_reply_is_refused_as_soon_as_the_overlay_is_gone(glance, ask, port):
+    offers = []
+
+    async def silent(owner, reason, wanted, adopt):
+        offers.append(adopt)
+
+    port.take = silent
+    await ask("show", content=IMAGE, presentation="fullscreen")
+    glance.set_locked(True)  # and `settle` has not run
+    assert glance.active is None and offers[0]("late") is False and glance.pending_ends == []
+
+
 async def test_the_guard_is_not_ended_while_the_sound_is_being_taken(glance, ask, port):
     await ask("show", content=IMAGE, presentation="interactive")
     take = port.take
 
-    async def slow(owner, reason):
+    async def slow(owner, reason, *late):
         await glance.settle()  # as the adapter's timer does at any time
         assert port.calls == [("guard", "glance", "idle")]
-        return await take(owner, reason)
+        return await take(owner, reason, *late)
 
     port.take = slow
     await ask("expand")

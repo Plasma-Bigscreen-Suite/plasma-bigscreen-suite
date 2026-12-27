@@ -252,21 +252,109 @@ def _cut_emoji(card):
         (_repair("//@", "//"), "https://@"),
         (_repair(r"1\.999", "1.9"), "192.168.1.999"),
         (_repair("//-", "//"), "https://-"),
+        (_repair("%25eth0", ""), "%25eth0"),
+        (_repair(r"4\./", "4/"), "https://1.2.3.4./"),
+        (_repair(r"\.bc/", ".b/"), "a name of 254 characters"),
+        (_repair(r"a{64}\.", "a."), "a label of 64 characters"),
+        (_repair(r"\[1:2\]", "[::1]"), "https://[1:2]"),
+        (_repair("9{100,}", "9"), "a port of 5000 digits"),
         (_cut_emoji, "121 emoji"),
     ],
-    ids=["space", "bar", "escape", "at", "ipv4", "hyphen", "121-emoji"],
+    ids=[
+        "space",
+        "bar",
+        "escape",
+        "at",
+        "ipv4",
+        "hyphen",
+        "zone",
+        "ipv4-dot",
+        "name-254",
+        "label-64",
+        "ipv6",
+        "long-port",
+        "121-emoji",
+    ],
 )
 async def test_image_and_length_rules_are_probed(change, text):
     result = await run(make(rewriting(GlanceModel, on_card(change))), "glance.card_strict")
     assert result.status == "failed" and text in result.detail, result.detail
 
 
-async def test_a_glance_that_refuses_an_empty_port_fails():
-    def empty(card):
-        return any(re.search(r"://[^/]*:/", item.get("image", "")) for item in _items(card))
+@pytest.mark.parametrize(
+    "refused, text",
+    [
+        ("://[^/]*[a-z]:/", "an empty port"),
+        (":0+80/", "a port with leading zeros"),
+        (r"://\[", "an IPv6 host"),
+        (r"://[0-9.]+/", "an IPv4 host"),
+        (r"://[^/]*[a-z]\./", "a final dot"),
+        ("://[^/]{253}/", "a host of 253 characters"),
+    ],
+    ids=["empty-port", "zeros", "ipv6", "ipv4", "final-dot", "name-253"],
+)
+async def test_a_glance_that_refuses_a_valid_host_or_port_fails(refused, text):
+    def bad(card):
+        return any(re.search(refused, item.get("image", "")) for item in _items(card))
 
-    result = await run(make(refusing_when(empty)), "glance.card_strict")
-    assert result.status == "failed" and "an empty port" in result.detail, result.detail
+    result = await run(make(refusing_when(bad)), "glance.card_strict")
+    assert result.status == "failed" and text in result.detail, result.detail
+
+
+def _is_float(name, value):
+    return lambda card: isinstance(card.get(name), float) and card[name] == value
+
+
+def _whole_schema(card):
+    if isinstance(card.get("schema"), float):
+        card["schema"] = int(card["schema"])
+
+
+@pytest.mark.parametrize(
+    "mutant, text",
+    [
+        (refusing_when(_is_float("schema", 1)), "1.0, 6.0 and 60.0"),
+        (refusing_when(_is_float("page_size", 6)), "1.0, 6.0 and 60.0"),
+        (refusing_when(_is_float("expires", 60)), "1.0, 6.0 and 60.0"),
+        (refusing_when(_is_float("schema", 2)), "schema 2.0: expected unsupported"),
+        (rewriting(GlanceModel, on_card(_whole_schema)), "schema=1.5"),
+    ],
+    ids=["schema", "page_size", "expires", "schema-2.0", "schema-1.5"],
+)
+async def test_integral_numbers_are_probed(mutant, text):
+    result = await run(make(mutant), "glance.card_strict")
+    assert result.status == "failed" and text in result.detail, result.detail
+
+
+def _large(card):
+    return len(json.dumps(card, separators=(",", ":"), ensure_ascii=False).encode()) > spec.MAX_CARD_BYTES
+
+
+def _schema_unseen(card):
+    if card.get("layout") == "zz_unknown":
+        card["schema"] = 1
+
+
+@pytest.mark.parametrize(
+    "mutant, text",
+    [
+        (refusing_when(lambda card: card["schema"] == 2 and _large(card)), "schema 2 on a card too large"),
+        (refusing_when(lambda card: card["schema"] == 1 and _large(card)), "layout on a card too large"),
+        (refusing_when(lambda card: card["schema"] == 2 and "zz_unknown" in card), "schema 2 on a card with"),
+        (refusing_when(lambda card: card["schema"] == 1 and "zz_unknown" in card), "layout on a card with"),
+        (refusing_when(lambda card: card["layout"] == "Not a name"), "schema 2 with a malformed layout"),
+        (rewriting(GlanceModel, on_card(_schema_unseen)), "a malformed schema with an unknown layout"),
+    ],
+    ids=["size-schema", "size-layout", "keys-schema", "keys-layout", "layout-first", "schema-last"],
+)
+async def test_the_order_of_judgement_is_probed(mutant, text):
+    result = await run(make(mutant), "glance.card_strict")
+    assert result.status == "failed" and text in result.detail, result.detail
+
+
+async def test_a_surrogate_in_an_unknown_key_is_probed():
+    forgives = rewriting(GlanceModel, lambda text: text.replace(r', "a\ud800b": 1', ""))
+    await passes_and("glance.card_strict", forgives, "surrogate in a key")
 
 
 async def test_a_glance_that_counts_utf16_units_fails():
@@ -282,6 +370,31 @@ async def test_card_over_the_byte_limit_is_refused():
     await passes_and("glance.card_size", shorter, "a card of 12001 bytes")
     result = await run(make(CountsEscapes), "glance.card_size")
     assert result.status == "failed" and "a card of 12000 bytes" in result.detail
+
+
+@pytest.mark.parametrize(
+    "mutant, text",
+    [
+        (refusing_when(_large), "a card of 12000 bytes with numbers such as 1.0"),
+        (
+            rewriting(GlanceModel, lambda text: text.replace('"expires":1e3', '"expires":9')),
+            "a card of 12001 bytes with the number 1e3",
+        ),
+    ],
+    ids=["longer", "shorter"],
+)
+async def test_a_glance_that_counts_numbers_as_spelled_fails(mutant, text):
+    await passes_and("glance.card_size", mutant, text)
+
+
+@pytest.mark.parametrize(
+    "pattern, instead, text",
+    [("[0-9]{1000,}", "3", "of 5001 digits"), (r"\[{100,}\]{100,}", '"x"', "lists inside each other")],
+    ids=["digits", "nesting"],
+)
+async def test_what_is_hard_to_measure_is_probed(pattern, instead, text):
+    mutant = rewriting(GlanceModel, lambda request: re.sub(pattern, instead, request))
+    await passes_and("glance.card_size", mutant, text)
 
 
 async def test_card_layouts_match_get_state():

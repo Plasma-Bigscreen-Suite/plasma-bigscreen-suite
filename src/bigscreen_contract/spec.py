@@ -10,11 +10,10 @@ Glance checks, and `page_size` and `expires` of a card, which the kit checks too
 
 from __future__ import annotations
 
-import json
 import math
 import re
 import unicodedata
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from ipaddress import IPv4Address, IPv6Address
 from types import MappingProxyType
@@ -165,7 +164,8 @@ def card_image_problem(value: object) -> str | None:
     parts = re.match(
         r"(?i:https?)://(?:\[([0-9A-Fa-f:.]+)\]|([A-Za-z0-9._-]+))(?::([0-9]*))?(?=[/?#]|$)", value
     )
-    if parts is None or (parts[3] and not 1 <= int(parts[3]) <= 65535):
+    port = parts[3].lstrip("0") if parts and parts[3] else "80"  # none and an empty one are the default
+    if parts is None or not 1 <= len(port) <= 5 or int(port) > 65535:  # no int() of a text of any length
         return "must be an http or https URL with a host, a valid port if any, and no user name"
     address, name = parts[1], parts[2]
     try:
@@ -196,7 +196,8 @@ def object_problem(fields: tuple[Arg, ...], value: object, where: str = "") -> s
     known = {arg.name for arg in fields}
     for key in value:
         if key not in known:
-            return f"{where}{str(key)[:64]} is not a known field"
+            shown = str(key)[:64].encode("utf-8", "replace").decode()  # a lone surrogate cannot be sent
+            return f"{where}{shown} is not a known field"
     for arg in fields:
         if arg.name not in value:
             if arg.required:
@@ -671,15 +672,15 @@ CARD_EXAMPLES: Mapping[str, Mapping[str, object]] = MappingProxyType(
 )
 
 
-def card_unsupported(card: Mapping[str, Any]) -> str | None:
-    """Why a card is `unsupported`: a well-formed schema or layout this Glance does not offer."""
+def card_unsupported(card: Mapping[str, Any], offered: Sequence[str] = CARD_LAYOUTS) -> str | None:
+    """Why a card is `unsupported`: a well-formed schema or layout that is not `offered`."""
     schema, layout = card.get("schema"), card.get("layout")
     if not _is_integral(schema):
         return None
     if schema != CARD_SCHEMA:
         return f"schema must be {CARD_SCHEMA}"
-    if isinstance(layout, str) and layout not in CARD_LAYOUTS and re.fullmatch(r"[a-z0-9_]{1,64}", layout):
-        return f"layout must be one of: {', '.join(CARD_LAYOUTS)}"
+    if isinstance(layout, str) and layout not in offered and re.fullmatch(r"[a-z0-9_]{1,64}", layout):
+        return f"layout must be one of: {', '.join(offered)}"
     return None
 
 
@@ -695,7 +696,7 @@ def card_problem(card: dict[str, Any], where: str = "content.") -> str | None:
     layout = card.get("layout")
     if layout not in CARD_LAYOUTS:
         return f"{where}layout must be one of: {', '.join(CARD_LAYOUTS)}"
-    if _card_bytes(card) > MAX_CARD_BYTES:
+    if card_bytes(card) > MAX_CARD_BYTES:
         return f"{where[:-1]} is larger than {MAX_CARD_BYTES} bytes"
     problem = object_problem(card_fields(layout), card, where)
     if problem:
@@ -715,9 +716,26 @@ def card_problem(card: dict[str, Any], where: str = "content.") -> str | None:
     return None
 
 
-def _card_bytes(card: Mapping[str, object]) -> int:
-    text = json.dumps(card, separators=(",", ":"), ensure_ascii=False)
-    return len(text.encode("utf-8", "surrogatepass"))
+def card_bytes(card: Mapping[str, object]) -> int:
+    """The size of a card as section 2 counts it: compact JSON, and a number by its value, not its
+    spelling. It takes whatever JSON can hold, of any depth, and never raises."""
+    size, left = 0, [card]
+    while left:
+        value: Any = left.pop()
+        if isinstance(value, str):
+            size += 2 + len(value.encode("utf-8", "surrogatepass")) + value.count('"') + value.count("\\")
+        elif value is None or isinstance(value, bool):
+            size += 5 if value is False else 4
+        elif isinstance(value, int | float):
+            exact = _is_integral(value) and abs(value) < 2**53
+            size += len(str(int(value))) if exact else 24
+        else:  # the brackets, the commas and, in an object, the colons
+            size += 2 + max(0, len(value) - 1)
+            if isinstance(value, dict):
+                size += len(value)
+                left += value.values()
+            left += value
+    return size
 
 
 def _longest(arg: Arg) -> object:
@@ -750,11 +768,11 @@ def full_card(layout: str) -> dict[str, Any]:
     return {**card, "type": "card", "layout": layout, "items": items}
 
 
-def card_of_size(size: int) -> dict[str, object]:
+def card_of_size(size: int, **extra: object) -> dict[str, object]:
     """A card of exactly `size` bytes (about 12000), with every text inside its character bound."""
     row = {"label": "\u6f22" * 120, "detail": "\u6f22" * 40}  # three bytes a character
-    card = {**CARD_EXAMPLES["list"], "items": [row] * 23, "summary": ""}
-    return {**card, "summary": "s" * (size - _card_bytes(card))}
+    card = {**CARD_EXAMPLES["list"], "items": [row] * 23, "summary": "", **extra}
+    return {**card, "summary": "s" * (size - card_bytes(card))}
 
 
 PRESENTATIONS = ("passive", "interactive", "fullscreen")

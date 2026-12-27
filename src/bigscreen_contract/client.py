@@ -283,7 +283,7 @@ class Target:
         if self.bridge is not None:
             if not self.bridge.running:
                 await self.bridge.start()
-            self.bridge.on_begin = self.bridge.on_end = None
+            self.bridge.on_begin = self.bridge.on_end = self.bridge.on_reply = None
             self.bridge.connected = True
         if self.screensaver is not None and self.screensaver.active:
             await self.lock(False)

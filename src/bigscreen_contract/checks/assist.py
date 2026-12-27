@@ -9,6 +9,7 @@ from .takeover import (
     expect_abandoned,
     expect_after_reply,
     expect_held,
+    expect_late_reply,
     expect_one_end,
     expect_take,
     prepare,
@@ -74,6 +75,12 @@ async def speech_takes_the_sound(target: Target) -> None:
     # Nothing need be spoken in a turn without an answer.
     await expect_after_reply(target, call, "sound", since, required=False)
     await expect_abandoned(target, ("activate", {"source": "remote"}), ("cancel", {}), "sound")
+
+
+@check("assist.begin_timed_out", "5", components=["assist"], needs=["bridge"])
+async def begin_timed_out(target: Target) -> None:
+    """Begin answered too late: its id is held while the asker is active, else List, and one End."""
+    await expect_late_reply(target, ("activate", {"source": "remote"}), ("cancel", {}))
 
 
 @check("s9.lock", "9", components=["assist"], needs=["lock"])

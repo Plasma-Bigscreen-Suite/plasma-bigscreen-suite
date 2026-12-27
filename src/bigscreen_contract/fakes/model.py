@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import time
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sized
 from typing import Any, Protocol
 
 from .. import spec
@@ -62,9 +62,16 @@ def parse_request(text: str, limit: int = spec.MAX_REQUEST_BYTES) -> tuple[str, 
 class InterruptionPort(Protocol):
     """The bridge's `Interruptions` interface (section 5); None from a call means no hold."""
 
-    def take(self, owner: str, reason: str) -> Awaitable[str | None]: ...
+    output: str  # after a take: "free", "busy" or "unknown" (section 5, "Taking the sound")
+    late: Sized  # the takes that timed out while what asked is still active
+
+    # `wanted` says whether what asked is still active; `adopt` is offered the id of a late reply.
+    def take(
+        self, owner: str, reason: str, wanted: Callable[[], bool], adopt: Callable[[str], bool]
+    ) -> Awaitable[str | None]: ...
     def guard(self, owner: str, reason: str) -> Awaitable[str | None]: ...
     def end(self, interruption: str) -> Awaitable[None]: ...
+    def released(self) -> Awaitable[None]: ...  # what asked has ended
     def reconcile(self, owner: str) -> Awaitable[bool]: ...
 
 
@@ -93,6 +100,8 @@ class ComponentModel:
         self.interruptions = interruptions
         self.hold: str | None = None  # the id `take_sound` got
         self.pending_ends: list[str] = []
+        self.asker: object | None = None  # stands for what took the sound, until it ends
+        self.over = False  # it has ended, and `settle` has not told the port yet
         self.taking = False  # the bridge was asked for the sound and has not answered
         self.abandoned = False  # stopped while it was asked: map nothing, say nothing
         # What the bus does not show: ("surface" | "sound", time.monotonic()). For tests only.
@@ -126,6 +135,10 @@ class ComponentModel:
             interruption = self.pending_ends.pop(0)
             if self.interruptions is not None:
                 await self.interruptions.end(interruption)
+        if self.over:
+            self.over = False
+            if self.interruptions is not None:
+                await self.interruptions.released()
 
     def on_lock(self) -> None:
         """Called when the session becomes locked."""
@@ -150,7 +163,18 @@ class ComponentModel:
         """Ask for the sound output and wait for the answer; go on whatever it is."""
         self.abandoned = False
         if self.interruptions is not None:
-            self.hold = await self.asking(self.interruptions.take(self.spec.key, reason))
+            asker = self.asker = object()
+            taking = self.interruptions.take(
+                self.spec.key, reason, lambda: not self.abandoned, lambda late: self._adopt(asker, late)
+            )
+            self.hold = await self.asking(taking)
+
+    def _adopt(self, asker: object, interruption: str) -> bool:
+        """A reply after the deadline: hold it when what asked is still active."""
+        if asker is not self.asker:
+            return False
+        self.hold = interruption
+        return True
 
     async def asking(self, answer: Awaitable[str | None]) -> str | None:
         """Wait for the bridge; `INTERRUPTS` and a lock may call `abandon` meanwhile."""
@@ -170,6 +194,7 @@ class ComponentModel:
         if self.hold is not None:
             self.pending_ends.append(self.hold)
             self.hold = None
+        self.asker, self.over = None, True
 
     def log(self, event: str) -> None:
         self.journal.append((event, time.monotonic()))

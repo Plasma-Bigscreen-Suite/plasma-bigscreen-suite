@@ -20,6 +20,7 @@ from .takeover import (
     expect_after_reply,
     expect_guard,
     expect_held,
+    expect_late_reply,
     expect_one_end,
     expect_take,
     prepare,
@@ -27,6 +28,7 @@ from .takeover import (
 
 FOCUSED = ("interactive", "fullscreen")
 EMOJI = "\U0001f600"  # one code point, two UTF-16 units, four bytes
+LONGEST_HOST = "a." * 126 + "b"  # 253 characters
 
 
 def note_content(title: str, **extra: Any) -> dict[str, Any]:
@@ -394,6 +396,14 @@ async def explicit_opt_out_guards(target: Target) -> None:
         await _fullscreen(target, False, f"a fullscreen {name} with pause_media: false", "open", **opened)
 
 
+@check("glance.begin_timed_out", "5", components=["glance"], needs=["bridge"])
+async def begin_timed_out(target: Target) -> None:
+    """Begin answered too late: its id is held while the asker is active, else List, and one End."""
+    await expect_late_reply(
+        target, ("show", note_content("late", presentation="fullscreen", pause_media=True)), ("dismiss", {})
+    )
+
+
 async def _need_cards(target: Target) -> dict[str, Any]:
     state = await target.state()
     if spec.CARDS not in (state.get("features") or []):
@@ -403,6 +413,21 @@ async def _need_cards(target: Target) -> dict[str, Any]:
 
 def _card(layout: str, /, **extra: Any) -> dict[str, Any]:
     return {**spec.CARD_EXAMPLES[layout], **extra}
+
+
+def _pictured(url: str) -> dict[str, Any]:
+    return _card("poster_grid", items=[{"label": "Dune", "image": url}])
+
+
+def _unsupported_cards() -> Iterator[tuple[str, dict[str, Any]]]:
+    """Cards of another schema or layout; what else is wrong with them does not count."""
+    large = spec.card_of_size(spec.MAX_CARD_BYTES + 1)
+    for what, change in (("schema 2", {"schema": 2}), ("an unknown layout", {"layout": "zz_unknown"})):
+        yield what, {**_card("text"), **change}
+        yield f"{what} on a card too large", {**large, **change}
+        yield f"{what} on a card with an unknown key", {**_card("text", zz_unknown=1), **change}
+    yield "schema 2.0", _card("text", schema=2.0)
+    yield "schema 2 with a malformed layout", {**_card("text", schema=2), "layout": "Not a name"}
 
 
 def _brief(value: object) -> str:
@@ -434,10 +459,17 @@ def _card_probes() -> Iterator[tuple[str, dict[str, Any]]]:
         "https://untrusted.invalid:99999/x.jpg",
         "https:///x.jpg",
         "https://192.168.1.999/x.jpg",
+        "https://1.2.3.4./x.jpg",
         "https://-untrusted.invalid/x.jpg",
+        "https://[1:2]/x.jpg",
+        "https://[fe80::1%25eth0]/x.jpg",
     ):
-        items = [{"label": "Dune", "image": url}]
-        yield f"a card with the image {url}", _card("poster_grid", items=items)
+        yield f"a card with the image {url}", _pictured(url)
+    yield "an image whose host is a name of 254 characters", _pictured(f"https://{LONGEST_HOST}c/x.jpg")
+    yield "an image whose host has a label of 64 characters", _pictured(f"https://{'a' * 64}.invalid/x.jpg")
+    yield "an image with a port of 5000 digits", _pictured(f"https://untrusted.invalid:{'9' * 5000}/x.jpg")
+    yield "a card with schema=1.5", _card("text", schema=1.5)
+    yield "a malformed schema with an unknown layout", {**_card("text", schema="1"), "layout": "zz_unknown"}
     yield "a label of 121 emoji", _card("list", items=[{"label": EMOJI * 121}])
     for value in (1.1e308, -1.1e308):
         yield f"a chart card with the value {value}", _card("chart", items=[{"label": "x", "value": value}])
@@ -474,19 +506,29 @@ async def card_strict(target: Target) -> None:
     await _need_cards(target)
     for what, content in _card_probes():
         expect_code(await target.call("show", content=content), "invalid_request", f"show of {what}")
-    expect_code(await target.call("show", content=_card("text", schema=2)), "unsupported", "schema 2")
-    reply = await target.call("show", content={**_card("text"), "layout": "zz_unknown"})
-    expect_code(reply, "unsupported", "an unknown layout")
+    for what, content in _unsupported_cards():
+        expect_code(await target.call("show", content=content), "unsupported", what)
     huge = json.dumps(_card("chart", items=[{"label": "x", "value": 10**400}]))
     await _expect_malformed(target, "a chart card with an integer no double can hold", huge)
     surrogate = json.dumps(_card("text", title="a\ud800b"))
     await _expect_malformed(target, "a card with a lone surrogate", surrogate)
+    strange = json.dumps(_card("text", **{"a\ud800b": 1}))
+    await _expect_malformed(target, "a card with a lone surrogate in a key", strange)
     for arg in spec.CARD_COMMON:
         for value in spec.boundary_values(arg):
             what = f"a card with {arg.name} at its bound ({_brief(value)})"
             await _show_card(target, what, _card("text", **{arg.name: value}))
-    pictured = [{"label": "Dune", "image": "https://untrusted.invalid:/x.jpg"}]
-    await _show_card(target, "an image with an empty port", _card("poster_grid", items=pictured))
+    integral = _card("text", schema=1.0, page_size=6.0, expires=60.0)
+    await _show_card(target, "a card with the integers 1.0, 6.0 and 60.0", integral)
+    for what, host in (
+        ("an empty port", "untrusted.invalid:"),
+        ("a port with leading zeros", "untrusted.invalid:00080"),
+        ("an IPv4 host", "192.0.2.1"),
+        ("an IPv6 host", "[2001:db8::1]"),
+        ("a final dot", "untrusted.invalid."),
+        ("a host of 253 characters", LONGEST_HOST),
+    ):
+        await _show_card(target, f"an image with {what}", _pictured(f"https://{host}/x.jpg"))
     await _show_card(target, "a label of 120 emoji", _card("list", items=[{"label": EMOJI * 120}]))
     for state in ("empty", "offline", "error"):
         content = _card("text", state=state, items=[], summary="Nothing here")
@@ -495,12 +537,28 @@ async def card_strict(target: Target) -> None:
 
 @check("glance.card_size", "2", components=["glance"])
 async def card_size(target: Target) -> None:
-    """A card of 12000 bytes of compact UTF-8 JSON is shown; one byte more is invalid_request."""
+    """A card of 12000 bytes is shown, one byte more is invalid_request; a number counts by its value."""
     await _need_cards(target)
     limit = spec.MAX_CARD_BYTES
     await _show_card(target, f"a card of {limit} bytes", spec.card_of_size(limit))
     reply = await target.call("show", content=spec.card_of_size(limit + 1))
     expect_code(reply, "invalid_request", f"show of a card of {limit + 1} bytes")
+    # Python writes these with the fraction, so the message is longer than what counts.
+    spelled = {"schema": 1.0, "page_size": 6.0, "expires": 60.0}
+    what = "bytes with numbers such as 1.0"
+    await _show_card(target, f"a card of {limit} {what}", spec.card_of_size(limit, **spelled))
+    reply = await target.call("show", content=spec.card_of_size(limit + 1, **spelled))
+    expect_code(reply, "invalid_request", f"show of a card of {limit + 1} {what}")
+    # And 1e3 is shorter than the 1000 that counts.
+    large = json.dumps(spec.card_of_size(limit + 1, expires=1000), ensure_ascii=False, separators=(",", ":"))
+    large = large.replace('"expires":1000', '"expires":1e3')
+    await _expect_malformed(target, f"a card of {limit + 1} bytes with the number 1e3", large)
+    chart = json.dumps(_card("chart", items=[{"label": "x", "value": 7351}])).replace(
+        "7351", "1" + "0" * 5000
+    )
+    await _expect_malformed(target, "a chart card with a number of 5001 digits", chart)
+    nested = json.dumps(_card("text", title="nested")).replace('"nested"', "[" * 3000 + "]" * 3000)
+    await _expect_malformed(target, "a card with 3000 lists inside each other", nested)
 
 
 @check("glance.card_layouts", "2", components=["glance"])

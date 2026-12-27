@@ -50,6 +50,7 @@ class Overlay:
     started: float = 0.0
     timer: int | None = None
     expires_at: float = 0.0
+    asked: object = None  # stands for its last call, until it gives the keyboard back
     called: str | None = None  # "take" or "guard" while focused, also when no bridge answered
     interruption: str | None = field(default=None, repr=False)
     refs: tuple[str, ...] = ()  # what a person can select on a card
@@ -371,10 +372,20 @@ class GlanceModel(ComponentModel):
         wanted = "take" if takes else "guard"
         if overlay.called in ("take", wanted):  # what is held is enough
             return
-        call = self.interruptions.take if takes else self.interruptions.guard
         overlay.called = wanted
-        interruption = await self.asking(call("glance", f"glance_{presentation}"))
+        asked = overlay.asked = object()
+        call = ("glance", f"glance_{presentation}")
+        interruption = await self.asking(
+            self.interruptions.take(
+                *call, lambda: not self.abandoned, lambda late: self._adopt_for(overlay, asked, late)
+            )
+            if takes
+            else self.interruptions.guard(*call)
+        )
         if interruption is None:  # a guard held until now stays
+            if self.abandoned:
+                overlay.asked, self.over = None, True
+                await self.settle()
             return
         if self.abandoned:
             self.pending_ends.append(interruption)
@@ -384,6 +395,15 @@ class GlanceModel(ComponentModel):
             if guard:
                 self.pending_ends.append(guard)
         await self.settle()
+
+    def _adopt_for(self, overlay: Overlay, asked: object, interruption: str) -> bool:
+        """A reply after the deadline: hold it when the overlay still has the keyboard."""
+        if overlay.asked is not asked:
+            return False
+        if overlay.interruption:  # the guard it had until now
+            self.pending_ends.append(overlay.interruption)
+        overlay.interruption = interruption
+        return True
 
     def _map(self, overlay: Overlay, presentation: str) -> None:
         if presentation != "passive" and overlay.presentation == "passive":
@@ -402,7 +422,8 @@ class GlanceModel(ComponentModel):
             await self.settle()
 
     def _release(self, overlay: Overlay) -> None:
-        overlay.called = None
+        overlay.called = overlay.asked = None
+        self.over = True
         if overlay.interruption:
             self.pending_ends.append(overlay.interruption)
             overlay.interruption = None

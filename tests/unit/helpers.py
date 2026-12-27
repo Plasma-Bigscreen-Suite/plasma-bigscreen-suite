@@ -16,7 +16,17 @@ class Asker:
         return reply["result"] if reply["ok"] else reply["error"]["code"]
 
 
-class GatedPort:
+class QuietPort:
+    """What a recording bridge says when nothing is late."""
+
+    output = "free"
+    late = ()
+
+    async def released(self):
+        pass
+
+
+class GatedPort(QuietPort):
     """A bridge that answers `take` only once `answer` is set; `gives` is what it answers."""
 
     def __init__(self, gives="taken"):
@@ -25,7 +35,7 @@ class GatedPort:
         self.asked = asyncio.Event()
         self.answer = asyncio.Event()
 
-    async def take(self, owner, reason):
+    async def take(self, owner, reason, wanted, adopt):
         self.calls.append("take")
         self.asked.set()
         await self.answer.wait()

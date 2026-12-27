@@ -4,7 +4,7 @@ from bigscreen_contract.checks.takeover import expect_abandoned
 from bigscreen_contract.fakes.ambient import AmbientModel
 from bigscreen_contract.fakes.assist import AssistModel
 from bigscreen_contract.fakes.glance import GlanceModel
-from bigscreen_contract.fakes.service import serve
+from bigscreen_contract.fakes.service import BridgePorts, serve
 from bigscreen_contract.registry import load, run_check
 from tests.fixtures.mutants import (
     FULLSCREEN,
@@ -15,8 +15,13 @@ from tests.fixtures.mutants import (
     SPEECH,
     AmbientMapsBeforeReply,
     AmbientQueuesStop,
+    AsksAgain,
     AssistQueuesCancel,
+    EndsTheLateId,
+    ForgetsWhatItEnded,
     GlanceQueuesDismiss,
+    ListsAtTheDeadline,
+    NeverLists,
 )
 
 from .kit import fake_target, make, run
@@ -123,3 +128,61 @@ async def test_start_overrides_skips_when_glance_is_already_on_the_bus(private_b
         assert result.status == "skipped" and "org.bigscreen.Glance is already on this bus" in result.detail
         await served.close()
         other.disconnect()
+
+
+@pytest.fixture
+def short_deadline(monkeypatch):
+    monkeypatch.setattr("bigscreen_contract.fakes.service.TAKE_TIMEOUT", 0.6)
+    monkeypatch.setattr("bigscreen_contract.checks.takeover.TAKE_DEADLINE", 0.6)
+    monkeypatch.setattr("bigscreen_contract.checks.takeover.PAST_DEADLINE", 0.3)
+
+
+def with_ports(model, ports):
+    """A factory for `model` with its own view of the bridge."""
+
+    def factory(bus):
+        served = make(model)(bus)
+        served.interruptions = ports(bus)
+        return served
+
+    return factory
+
+
+LATE = [(GlanceModel, "glance"), (AssistModel, "assist"), (AmbientModel, "ambient")]
+
+
+@pytest.mark.parametrize("model, key", LATE)
+async def test_a_begin_that_timed_out(short_deadline, model, key):
+    result = await run(with_ports(model, BridgePorts), f"{key}.begin_timed_out")
+    assert result.status == "passed", result.detail
+
+
+@pytest.mark.parametrize("model, key", LATE)
+@pytest.mark.parametrize(
+    "ports, text",
+    [
+        (ListsAtTheDeadline, "List was called while what asked was still active"),
+        (NeverLists, "no List within 2 s"),
+        (EndsTheLateId, "End was sent after a late reply"),
+        (ForgetsWhatItEnded, "exactly one End"),
+        (AsksAgain, "a second Begin"),
+    ],
+)
+async def test_a_begin_that_timed_out_and_is_treated_wrongly(short_deadline, model, key, ports, text):
+    result = await run(with_ports(model, ports), f"{key}.begin_timed_out")
+    assert result.status == "failed" and text in result.detail, result.detail
+
+
+async def test_a_turn_that_ends_before_a_late_reply(short_deadline):
+    class Ends(AssistModel):
+        async def take_sound(self, reason):
+            self.schedule(0.7, lambda: self._end("done"))
+            await super().take_sound(reason)
+
+    result = await run(make(Ends), "assist.begin_timed_out")
+    assert result.status == "passed" and "it finished by itself" in result.detail, result.detail
+
+
+async def test_a_late_reply_needs_a_turn():
+    result = await run(make(AssistModel, microphone=False), "assist.begin_timed_out")
+    assert result.status == "skipped" and "activate is unavailable" in result.detail

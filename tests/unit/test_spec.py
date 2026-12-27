@@ -301,6 +301,8 @@ def test_cards_the_rules_allow():
         "https://h/!#$&'()*+,-./09:;=?@AZ[]_az~%2f",
         "https://h:/x",
         "https://h:",
+        "https://h:00080/x",
+        "https://h:" + "0" * 900 + "80/x",
         "https://_h-1.example./x",
         "https://1.example.2a/x",
         "https://192.168.1.2:8123/x",
@@ -326,6 +328,9 @@ def test_images_the_rules_allow(url):
         "https://:80/x",
         "https://h:0/x",
         "https://h:1:2/x",
+        "https://h:000/x",
+        "https://h:100000/x",
+        "https://h:" + "9" * 5000 + "/x",
         "https://h:65536/x",
         "https://h:x/",
         "https://a%20b/x",
@@ -360,6 +365,11 @@ def test_images_the_rules_refuse(url):
     assert spec.card_image_problem(url) is not None
 
 
+def test_an_unknown_key_is_named_in_text_that_can_be_sent():
+    problem = spec.content_problem(card(**{"a\ud800b": 1}))
+    assert "is not a known field" in problem and problem.encode("utf-8")
+
+
 def test_card_text_counts_code_points():
     assert spec.content_problem(card("list", items=[{"label": "\U0001f600" * 120}])) is None
     assert "label" in spec.content_problem(card("list", items=[{"label": "\U0001f600" * 121}]))
@@ -371,6 +381,49 @@ def test_a_card_is_measured_in_bytes():
         assert len(json.dumps(sized, separators=(",", ":"), ensure_ascii=False).encode()) == size
         assert (spec.content_problem(sized) is None) == (size == spec.MAX_CARD_BYTES)
     assert "12000 bytes" in spec.content_problem(sized)
+
+
+@pytest.mark.parametrize(
+    "value, size",
+    [
+        (1, 1),
+        (1.0, 1),
+        (-60.0, 3),
+        (0, 1),
+        (-0.0, 1),
+        (1e3, 4),
+        (2**53 - 1, 16),
+        (1 - 2**53, 17),
+        (2**53, 24),
+        (-(2.0**53), 24),
+        (0.5, 24),
+        (1e308, 24),
+        (10**5000, 24),
+        (float("inf"), 24),
+        (True, 4),
+        (False, 5),
+        (None, 4),
+        ("", 2),
+        ('a"\\', 7),
+        ("\u00e9\u6f22\U0001f600", 11),
+        ("\ud800", 5),
+        ([], 2),
+        ([1, 2.0], 5),
+        ({}, 2),
+        ({"\u00e9": 1.0, "b": [None]}, 19),
+    ],
+    ids=lambda value: "",  # a number this long has no text
+)
+def test_the_measure_of_a_card(value, size):
+    assert spec.card_bytes({"k": value}) == len('{"k":}') + size
+
+
+def test_measuring_a_card_never_raises():
+    nested = []
+    for _ in range(100_000):
+        nested = [nested]
+    assert "larger than" in spec.content_problem(card(title=nested))
+    assert "value" in spec.content_problem(card("chart", items=[{"label": "x", "value": 10**5000}]))
 
 
 @pytest.mark.parametrize("layout", spec.CARD_LAYOUTS)

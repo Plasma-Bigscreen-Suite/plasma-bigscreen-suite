@@ -3,7 +3,7 @@ import pytest
 from bigscreen_contract import spec
 from bigscreen_contract.fakes.assist import AssistModel
 
-from .helpers import Asker, GatedPort
+from .helpers import Asker, GatedPort, QuietPort
 
 
 @pytest.fixture
@@ -79,14 +79,14 @@ async def test_locked(assist, ask):
     assert await ask("activate") == "locked"
 
 
-class Port:
+class Port(QuietPort):
     """A recording bridge; `during` runs inside `take`, before it answers."""
 
     def __init__(self):
         self.calls = []
         self.during = lambda: None
 
-    async def take(self, owner, reason):
+    async def take(self, owner, reason, wanted, adopt):
         self.calls.append(("take", owner, reason))
         self.during()
         return "i1"

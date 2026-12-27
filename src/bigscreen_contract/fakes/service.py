@@ -8,6 +8,7 @@ interface is not part of the contract and no real component has it.
 import asyncio
 import contextlib
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -33,6 +34,7 @@ END_TIMEOUT = 5.0
 UNKNOWN_METHOD = "org.freedesktop.DBus.Error.UnknownMethod"
 INVALID_ARGS = "org.freedesktop.DBus.Error.InvalidArgs"
 BUSY = f"{BRIDGE}.Error.Busy"  # no room for another interruption
+TIMED_OUT = "timed out"  # instead of the name of an error
 TICK = 0.05
 
 
@@ -130,13 +132,39 @@ class TestingInterface(ServiceInterface):
         await self.model.settle()
 
 
+@dataclass(eq=False)
+class Late:
+    """A `Begin` that timed out while what asked for it is still active."""
+
+    owner: str
+    adopt: Callable[[str], bool]
+
+
+def _started(reply: Message, options: dict[str, bool] | None) -> tuple[str | None, str]:
+    """The id a reply to `Begin` names, or None, and what it says about the sound output."""
+    try:
+        answered = {"interruption_id": reply.body[0]} if options is None else json.loads(reply.body[0])
+        interruption = answered["interruption_id"]
+    except (ValueError, TypeError, KeyError):
+        return None, "unknown"
+    if "players" not in answered:
+        return interruption, "unknown"
+    released = [row["released"] for row in answered["players"]]
+    return interruption, "busy" if False in released else "unknown" if None in released else "free"
+
+
 class BridgePorts:
     """A component's view of the bridge (sections 5 and 6) over the bus."""
 
     def __init__(self, bus: MessageBus) -> None:
         self.bus = bus
+        self.output = "unknown"  # what the last Begin said about the sound output
         self.held: set[str] = set()  # the interruptions this component knows it has
         self.unanswered = 0  # its own Begin and Guard calls that wait for the bridge
+        self.late: list[Late] = []
+        self.ended: set[str] = set()  # an `End` was sent for these; none is sent again
+        self.bridge: str | None = None  # the bus connection that gave the ids
+        self.tasks: set[asyncio.Task] = set()
         self.owed: str | None = None  # the owner whose reconciling could not be done yet
 
     @staticmethod
@@ -152,39 +180,98 @@ class BridgePorts:
 
     async def _call(self, interface: str, member: str, *body: str) -> Any:
         reply = await call(self.bus, self._message(interface, member, *body))
+        self._seen(reply)
         return reply.body[0] if reply is not None and reply.body else None
 
+    def _seen(self, reply: Message | None) -> None:
+        """Another bridge forgot every interruption, and its ids are new ones."""
+        if reply is not None and reply.sender != self.bridge:
+            self.bridge = reply.sender
+            self.ended.clear()
+
     async def _begin(
-        self, owner: str, reason: str, options: dict[str, bool] | None
+        self,
+        owner: str,
+        reason: str,
+        options: dict[str, bool] | None,
+        adopt: Callable[[str], bool] = lambda _late: False,
     ) -> tuple[str | None, str]:
-        """The id or None, and the name of the D-Bus error or `""`."""
+        """The id or None, and the name of the D-Bus error, `TIMED_OUT` or `""`."""
+        self.output = "unknown"
         body = [owner, reason] if options is None else [owner, reason, json.dumps(options)]
         timeout = BRIDGE_TIMEOUT if options is None else TAKE_TIMEOUT
+        begin = asyncio.ensure_future(self.bus.call(self._message("Interruptions", "Begin", *body)))
         self.unanswered += 1
         try:
-            reply = await answer(self.bus, self._message("Interruptions", "Begin", *body), timeout)
+            await asyncio.wait({begin}, timeout=timeout)
         finally:
             self.unanswered -= 1
-        if reply is None or reply.message_type == MessageType.ERROR:
-            return None, "" if reply is None else reply.error_name
-        try:
-            interruption = reply.body[0] if options is None else json.loads(reply.body[0])["interruption_id"]
-        except (ValueError, TypeError, KeyError):
-            return None, ""
-        self.held.add(interruption)
+        if not begin.done():
+            late = Late(owner, adopt)
+            self.late.append(late)
+            self._keep(asyncio.ensure_future(self._answered_late(late, begin, options)))
+            return None, TIMED_OUT
+        reply = begin.result()
+        if reply.message_type == MessageType.ERROR:
+            return None, reply.error_name
+        self._seen(reply)
+        interruption, self.output = _started(reply, options)
+        if interruption is not None:
+            self.held.add(interruption)
         return interruption, ""
+
+    def _keep(self, task: asyncio.Task) -> None:
+        self.tasks.add(task)
+        task.add_done_callback(self.tasks.discard)
+
+    async def _answered_late(
+        self, late: Late, begin: asyncio.Future[Message], options: dict[str, bool] | None
+    ) -> None:
+        """Section 5, "A `Begin` that timed out": adopt the id, or end it at once."""
+        reply = await begin
+        if reply.message_type == MessageType.ERROR:  # still unknown whether it started anything
+            return
+        self._seen(reply)
+        interruption, output = _started(reply, options)
+        if interruption is None:
+            return
+        if late in self.late:
+            self.late.remove(late)
+            if late.adopt(interruption):
+                self.held.add(interruption)
+                self.output = output
+                return
+        await self._end(interruption)
+
+    async def released(self) -> None:
+        """What asked has ended: a take of it that timed out is not waited for any longer."""
+        if self.late:
+            owner = self.late[0].owner
+            self.late.clear()
+            await self.reconcile(owner)
 
     async def begin(self, owner: str, reason: str, options: dict[str, bool] | None = None) -> str | None:
         """One `Begin`, plain or with `options`, without any fallback."""
         return (await self._begin(owner, reason, options))[0]
 
-    async def take(self, owner: str, reason: str) -> str | None:
+    async def take(
+        self,
+        owner: str,
+        reason: str,
+        wanted: Callable[[], bool] = lambda: True,
+        adopt: Callable[[str], bool] = lambda _late: False,
+    ) -> str | None:
         """Section 5, "Taking the sound": the newest `Begin`, and the older forms by their error."""
-        interruption, error = await self._begin(owner, reason, {"release_audio": True, "resume": True})
+        asked = {"release_audio": True, "resume": True}
+        interruption, error = await self._begin(owner, reason, asked, adopt)
+        if error in (INVALID_ARGS, UNKNOWN_METHOD) and not wanted():
+            return None
         if error == INVALID_ARGS:
-            interruption, error = await self._begin(owner, reason, {"release_audio": True})
+            interruption, error = await self._begin(owner, reason, {"release_audio": True}, adopt)
         elif error == UNKNOWN_METHOD:
-            interruption, error = await self._begin(owner, reason, None)
+            interruption, error = await self._begin(owner, reason, None, adopt)
+        if error == TIMED_OUT:  # nothing more until `released` or a late reply
+            return None
         if interruption is None and error != BUSY:
             await self.reconcile(owner)
         else:  # `Busy` started nothing, so it gives no new reason to reconcile
@@ -195,8 +282,9 @@ class BridgePorts:
         """End what the bridge holds for `owner` and this component does not know. False when that
         is not possible now: the next take, guard or end tries again."""
         self.owed = owner
-        text = None if self.unanswered else await self._call("Interruptions", "List")
-        if text is None or self.unanswered:
+        waits = self.unanswered or self.late
+        text = None if waits else await self._call("Interruptions", "List")
+        if text is None or self.unanswered or self.late:
             return False
         try:
             rows = json.loads(text)
@@ -229,7 +317,9 @@ class BridgePorts:
         await self._reconcile_owed()
 
     async def _end(self, interruption: str) -> None:
-        await call(self.bus, self._message("Interruptions", "End", interruption), END_TIMEOUT)
+        if interruption not in self.ended:
+            self.ended.add(interruption)
+            await call(self.bus, self._message("Interruptions", "End", interruption), END_TIMEOUT)
 
     async def glance(self, request: dict[str, Any]) -> dict[str, Any] | None:
         text = await self._call("Requests", "Glance", json.dumps(request))

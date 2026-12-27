@@ -23,6 +23,8 @@ from ..fakes.service import TESTING_NAME, TESTING_PATH
 from ..registry import QUIET_WINDOW, SIGNAL_WINDOW, Skipped, expect
 
 REPLY_HELD = 0.3  # seconds the fake bridge waits before it answers
+TAKE_DEADLINE = 4.5  # seconds an owner waits for `Begin` (section 5, step 1)
+PAST_DEADLINE = 1.0  # after that, every owner has gone on without the reply
 STOP_HELD = 1.0  # at most, while the check stops what waits for the answer (section 5, step 5)
 
 
@@ -153,6 +155,72 @@ async def expect_abandoned(
     expect(await is_quiet(), message)
     late = [at for name, at in await _journal(target) or [] if name == event and at >= since]
     expect(not late, f"a {event} started after the {stop[0]}")
+
+
+async def expect_late_reply(
+    target: Target, start: tuple[str, dict[str, Any]], stop: tuple[str, dict[str, Any]]
+) -> None:
+    """The bridge starts the interruption and answers too late: once while what asked is still active,
+    and once after it has ended."""
+    await _late_reply(target, start, stop, while_active=True)
+    await _late_reply(target, start, stop, while_active=False)
+
+
+async def _late_reply(
+    target: Target,
+    start: tuple[str, dict[str, Any]],
+    stop: tuple[str, dict[str, Any]],
+    *,
+    while_active: bool,
+) -> None:
+    await prepare(target)
+    target.bridge.lists.clear()
+    answer = asyncio.Event()
+
+    async def hold(_call: Call) -> None:
+        await answer.wait()
+
+    async def expect_untouched(when: str) -> None:
+        listed, ended = bool(target.bridge.lists), bool(ends_of(target, call))  # before the state
+        if (await target.state())["state"] == target.spec.quiet_state:
+            target.note("it finished by itself")
+            return
+        expect(not listed, f"List was called {when}: wait until what asked has ended")
+        expect(not ended, f"End was sent {when}")
+
+    target.bridge.on_reply = hold
+    starting = asyncio.create_task(target.call(start[0], **start[1]))
+    try:
+        await target.wait_for(
+            lambda: _openings(target) or starting.done(), SIGNAL_WINDOW, "no Begin reached the bridge"
+        )
+        reply = await starting
+        if reply.code == "unavailable":
+            raise Skipped(f"{start[0]} is unavailable here")
+        expect(_openings(target), "no Begin reached the bridge")
+        call = _openings(target)[0]
+        expect(reply.ok, f"{start[0]} must go on without the bridge's reply, got {reply.code}")
+        await asyncio.sleep(max(0.0, call.time + TAKE_DEADLINE + PAST_DEADLINE - time.monotonic()))
+        expect(len(_openings(target)) == 1, "a second Begin came after the one that timed out")
+        await expect_untouched("while what asked was still active")
+        if while_active:
+            answer.set()
+            await asyncio.sleep(QUIET_WINDOW / 3)
+            await expect_untouched("after a late reply, while what asked was still active")
+        reply = await target.call(stop[0], **stop[1])
+        expect(reply.ok, f"{stop[0]} must be ok, got {reply.code}")
+        await target.wait_state(target.spec.quiet_state)
+        if not while_active:
+            message = f"no List within {SIGNAL_WINDOW:g} s after the {stop[0]}, with Begin unanswered"
+            await target.wait_for(lambda: target.bridge.lists, SIGNAL_WINDOW, message)
+            message = f"the listed id {call.id} was not ended after the {stop[0]}, with Begin unanswered"
+            await target.wait_for(lambda: ends_of(target, call), SIGNAL_WINDOW, message)
+            answer.set()
+        await expect_one_end(target, call)
+    finally:
+        answer.set()
+        target.bridge.on_reply = None
+        starting.cancel()
 
 
 async def expect_one_end(target: Target, call: Call) -> None:

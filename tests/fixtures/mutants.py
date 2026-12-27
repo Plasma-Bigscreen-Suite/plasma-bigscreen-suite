@@ -16,7 +16,7 @@ from bigscreen_contract.fakes.ambient import AmbientModel
 from bigscreen_contract.fakes.assist import AssistModel
 from bigscreen_contract.fakes.glance import GlanceModel, Overlay
 from bigscreen_contract.fakes.model import Refusal
-from bigscreen_contract.fakes.service import ContractInterface
+from bigscreen_contract.fakes.service import TIMED_OUT, BridgePorts, ContractInterface
 
 # --- request-level faults, for any model --------------------------------------------------------
 
@@ -512,13 +512,33 @@ class AmbientNeverEnds(AmbientModel):
         self.pending_ends.clear()
 
 
+def ambient_saying(sound):
+    """An Ambient whose `get_state.sound` is `sound(held, output)`."""
+
+    class Says(AmbientModel):
+        def extra_state(self):
+            state = super().extra_state()
+            output = self.interruptions.output if self.interruptions else "unknown"
+            return {**state, "sound": sound(self.active, state["sound"], output)}
+
+    return Says
+
+
+class AmbientWithoutSound(AmbientModel):
+    def extra_state(self):
+        return {key: value for key, value in super().extra_state().items() if key != "sound"}
+
+
 def ending_twice(base):
     """A subclass of `base` that sends every `End` two times."""
 
     class EndsTwice(base):
         async def settle(self):
-            self.pending_ends[:] = [held for held in self.pending_ends for _ in range(2)]
+            owed = list(self.pending_ends)
             await super().settle()
+            for held in owed:
+                self.interruptions.ended.discard(held)
+                await self.interruptions.end(held)
 
     return EndsTwice
 
@@ -534,6 +554,35 @@ def ending_at_once(base):
                 await self.settle()
 
     return EndsHold
+
+
+class ListsAtTheDeadline(BridgePorts):
+    async def take(self, *args):
+        interruption = await super().take(*args)
+        await self.released()
+        return interruption
+
+
+class NeverLists(BridgePorts):
+    async def released(self):
+        self.late.clear()
+
+
+class EndsTheLateId(BridgePorts):
+    async def take(self, owner, reason, wanted, _adopt):
+        return await super().take(owner, reason, wanted)
+
+
+class ForgetsWhatItEnded(BridgePorts):
+    async def _end(self, interruption):
+        self.ended.discard(interruption)
+        await super()._end(interruption)
+
+
+class AsksAgain(BridgePorts):
+    async def _begin(self, *args):
+        interruption, error = await super()._begin(*args)
+        return await super()._begin(*args) if error == TIMED_OUT else (interruption, error)
 
 
 def refusing(base):
@@ -638,6 +687,7 @@ FULLSCREEN = "glance.fullscreen_takes_the_sound"
 OPT_OUT = "glance.explicit_opt_out_guards"
 SPEECH = "assist.speech_takes_the_sound"
 MANUAL = "ambient.manual_takes_the_sound"
+SOUND = "ambient.sound_in_state"
 
 MUTANTS = {
     "MapsBeforeReply": (MapsBeforeReply, None, FULLSCREEN, "before the bridge answered"),
@@ -687,6 +737,27 @@ MUTANTS = {
     "AmbientTakesTwice": (AmbientTakesTwice, None, MANUAL, "exactly one Begin or Guard"),
     "AmbientNeverEnds": (AmbientNeverEnds, None, MANUAL, "no End"),
     "AmbientEndsTwice": (AmbientEndsTwice, None, MANUAL, "exactly one End"),
+    "AmbientWithoutSound": (AmbientWithoutSound, None, SOUND, "lacks 'sound'"),
+    "AmbientSaysFreeIdle": (ambient_saying(lambda *_: "free"), None, SOUND, "while idle"),
+    "AmbientSaysFree": (ambient_saying(lambda _, held, __: held and "free"), None, SOUND, "must be 'busy'"),
+    "AmbientSaysBusy": (
+        ambient_saying(lambda _, held, __: "busy" if held == "unknown" else held),
+        None,
+        SOUND,
+        "must be 'unknown'",
+    ),
+    "AmbientSaysHeld": (
+        ambient_saying(lambda active, _, output: output if active else None),
+        None,
+        SOUND,
+        "when the bridge gave no hold",
+    ),
+    "AmbientKeepsSound": (
+        ambient_saying(lambda _, held, output: held or (output if output != "unknown" else None)),
+        None,
+        SOUND,
+        "after the stop",
+    ),
     "CoercesTypes": (CoercesTypes, None, "c1.arguments.configure", 'interval="50"'),
     "ForgetsIds": (ForgetsIds, None, "c1.idempotent", "must return exactly the first reply"),
     "ExecutesTwice": (ExecutesTwice, None, "c1.idempotent", "ran the command again"),
@@ -747,7 +818,7 @@ MUTANTS = {
 RELEASED = {
     "ReleasedGlance": (ReleasedGlance, (FULLSCREEN, OPT_OUT)),
     "ReleasedAssist": (ReleasedAssist, (SPEECH,)),
-    "ReleasedAmbient": (ReleasedAmbient, (MANUAL,)),
+    "ReleasedAmbient": (ReleasedAmbient, (MANUAL, SOUND)),
 }
 
 # Allowed by the contract: (model, check id, a text the passing detail contains).

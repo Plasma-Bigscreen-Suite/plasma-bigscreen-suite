@@ -3,7 +3,7 @@ import pytest
 from bigscreen_contract import spec
 from bigscreen_contract.fakes.ambient import AmbientModel
 
-from .helpers import Asker, GatedPort
+from .helpers import Asker, GatedPort, QuietPort
 
 
 @pytest.fixture
@@ -39,6 +39,11 @@ async def test_configure_round_trips_every_key(ambient, ask):
         assert predicate(state[key]), key
 
 
+async def test_nothing_is_held_without_a_bridge(ambient, ask):
+    await ask("start")
+    assert ambient.get_state()["sound"] is None and ambient.get_state()["features"] == ["sound_takeover"]
+
+
 async def test_configure_rules(ambient, ask):
     assert await ask("configure", collection="nope") == "not_found"
     assert await ask("configure", interval=4) == "invalid_request"
@@ -56,14 +61,16 @@ async def test_lock_refuses_start_and_stops_a_session(ambient, ask):
     assert ambient.state == "idle"
 
 
-class Port:
+class Port(QuietPort):
     """A recording bridge; `during` runs inside `take`, before it answers."""
+
+    output = "busy"
 
     def __init__(self):
         self.calls = []
         self.during = lambda: None
 
-    async def take(self, owner, reason):
+    async def take(self, owner, reason, wanted, adopt):
         self.calls.append(("take", owner, reason))
         self.during()
         return "i1"
@@ -82,11 +89,11 @@ async def test_a_start_takes_the_sound_and_a_stop_gives_it_back():
     port.during = lambda: port.calls.append(("shown", model.active))
     await ask("start", reason="remote")
     await ask("start")  # already shown: nothing more to take
-    assert port.calls == [TAKE, ("shown", False)]
+    assert port.calls == [TAKE, ("shown", False)] and model.get_state()["sound"] == "busy"
     assert model.active and [event for event, _ in model.journal] == ["surface"]
     await ask("stop")
     await ask("stop")
-    assert port.calls[2:] == [("end", "i1")]
+    assert port.calls[2:] == [("end", "i1")] and model.get_state()["sound"] is None
 
 
 async def test_a_lock_while_taking_gives_the_sound_back():
@@ -95,6 +102,19 @@ async def test_a_lock_while_taking_gives_the_sound_back():
     port.during = lambda: model.set_locked(True)
     assert await Asker(model)("start") == "locked"
     assert not model.active and port.calls == [TAKE, ("end", "i1")] and model.journal == []
+
+
+async def test_a_late_reply_is_refused_as_soon_as_the_session_is_over():
+    offers = []
+
+    class Silent(Port):
+        async def take(self, owner, reason, wanted, adopt):
+            offers.append(adopt)
+
+    model = AmbientModel(interruptions=Silent())
+    await Asker(model)("start")
+    model.set_locked(True)  # and `settle` has not run
+    assert offers[0]("late") is False and model.hold is None
 
 
 async def test_a_lock_gives_the_sound_back():

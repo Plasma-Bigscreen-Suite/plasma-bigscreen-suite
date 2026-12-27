@@ -76,7 +76,12 @@ class AmbientModel(ComponentModel):
                 "favorites": settings["favorites"],
             },
             "current": dict(SCENES[self.scene]) if self.active else None,
+            "sound": self._sound(),
         }
+
+    def _sound(self) -> str | None:
+        port = self.interruptions
+        return port.output if port and (self.hold or (self.asker and port.late)) else None
 
     async def handle(self, command: str, arguments: dict[str, Any]) -> dict[str, Any]:
         if command == "start":

@@ -240,8 +240,16 @@ the layout; an older Glance answers `invalid_request`.
 A card is for `show` only: it is not an experience. An unknown key anywhere in it is
 `invalid_request`. All text is plain text, shown as plain text (never as markup): no character of the
 Unicode category Cc (U+0000 to U+001F and U+007F to U+009F, so no newline) and no lone surrogate. The whole
-content object is at most 12000 bytes, counted as compact UTF-8 JSON; the bounds below do not guarantee
-that, so this rule is the binding one. A larger card is `invalid_request`.
+content object is at most 12000 bytes; the bounds below do not guarantee that, so this rule is the binding
+one. A larger card is `invalid_request`.
+
+The bytes are counted the same way everywhere: the UTF-8 length of the card written as compact JSON, with no
+spaces, the keys as given, text written raw with only `"` and `\` escaped, and `true`, `false` and `null`
+as they are. A number counts by its value, however the message spells it: with an integral value of a
+magnitude below 2^53, as many bytes as its decimal digits, plus one for the `-` of a negative one (`1.0` is
+1 byte, `1e3` is 4, `-0.0` is 1); any other number, exactly 24 bytes. This is only a measure: the bridge
+forwards the card as it came. Measuring never fails with another error: a card that cannot be measured, for
+example for its depth or the length of a number, is `invalid_request`.
 
 Lengths of text in a card count Unicode code points, not UTF-16 units and not bytes: 120 emoji fit a label
 of 120. Only the size counts bytes. An integer in a card is a number with an integral value: `1` and `1.0`
@@ -293,8 +301,8 @@ itself. With `duration` 0 a card that has `expires` goes after `expires`. Items:
 - the host is exactly one of: a name of at most 253 characters, in labels of 1 to 63 characters of
   `[A-Za-z0-9_-]` with no `-` at either end of a label, where one final dot is allowed and counts; a valid
   IPv4 address; or a valid IPv6 address in brackets, without a zone. A host whose last label is digits only
-  is always read as IPv4, so `192.168.1.999` is malformed;
-- a port is 1 to 65535. An empty port (`https://h:/x`) counts as no port.
+  is always read as IPv4, so `192.168.1.999` and `1.2.3.4.` are malformed;
+- a port is 1 to 65535, where leading zeros do not count. An empty port (`https://h:/x`) counts as no port.
 
 It is loaded only from an origin in `trusted_origins`. A well-formed `image` that is untrusted or fails to
 load leaves a text tile, never an error for the card.
@@ -304,9 +312,10 @@ order is the items with a `ref` in their order (`list`, `poster_grid`), then `ac
 without refs the page is the focus unit. Left/Up and Right/Down move; past the edge of a page they
 turn it. Select on a `ref` sends the request `select` (section 6) once; on `delivered` the overlay is
 dismissed with the reason `user`; on any error the footer shows the fixed sentence "Home Assistant
-did not answer" and the focus stays. Back dismisses a card shown `interactive` or `fullscreen`. At
-expiry the overlay is dismissed with the reason `timeout`. A card is refused while the session is
-locked (`locked`), like a `notification`, and locking dismisses one that is on the screen. It follows section 5 as any content of its presentation: it never asks for the sound
+did not answer" and the focus stays. Back minimizes an expanded card and dismisses one shown
+`interactive` or `fullscreen`. At expiry the overlay is dismissed with the reason `timeout`. A card is
+refused while the session is locked (`locked`), like a `notification`, and locking dismisses one that is
+on the screen. It follows section 5 as any content of its presentation: it never asks for the sound
 itself unless it is shown `fullscreen`.
 
 A `ref` is for the bridge only: none appears in `get_state`, in `OverlayEvent` or in any log of Glance.
@@ -368,6 +377,14 @@ offline copy). Offline copies are made only by an explicit action in the setting
 back to photos when the network is unavailable or the stream cannot be decoded smoothly. A
 client offers `motion` only to an Ambient that reports `scenery`; an older Ambient refuses the key
 with `invalid_request`. The contract-test kit does not check these keys yet.
+
+Since the next release of Ambient, `get_state` also adds `features`, `["sound_takeover"]`: it follows
+section 5 "Who takes the sound". A client tells an older Ambient by the missing key. An Ambient that lists
+it also has `sound` in `get_state`: `"free"`, `"busy"` or `"unknown"`, what the bridge answered about the
+sound output for the session that is shown (section 5, "Taking the sound", step 3), or `null` when nothing is
+held: while idle, and in a session for which the bridge gave no interruption. The one exception is a session
+whose `Begin` timed out: it says `"unknown"`, although it holds nothing, unless a late reply is
+adopted. The contract-test kit checks both.
 
 `albums` and `tags` match ANY of the listed ids; `people_match` applies to people only.
 
@@ -647,9 +664,11 @@ differently is said below and in section 14.
    why.
 4. If `Begin` fails with `org.freedesktop.DBus.Error.UnknownMethod`, call the plain
    `Begin(owner, reason)` (timeout 1.5 seconds); the output is `unknown`. If it fails with
-   `org.freedesktop.DBus.Error.InvalidArgs`, call it once more with `{"release_audio":true}`. After a
-   timeout or any other error there is no second `Begin`: the owner holds nothing new, the output is
-   `unknown`, and it reconciles, except after `org.bigscreen.Bridge.Error.Busy`, which started nothing.
+   `org.freedesktop.DBus.Error.InvalidArgs`, call it once more with `{"release_audio":true}`. Either
+   call is sent only if the session, overlay or exchange that asked is still wanted. After a timeout or any
+   other error there is no second `Begin`: the owner holds nothing new and the output is `unknown`. After a
+   timeout "A `Begin` that timed out" below applies; after another error it reconciles, except after
+   `org.bigscreen.Bridge.Error.Busy`, which started nothing.
 5. While it waits, `cancel` (Assist), `stop` (Ambient) and `dismiss` (Glance) are carried out and
    answered at once, without waiting for the bridge's reply: not refused with `busy`, and not queued
    behind it. The contract-test kit leaves `Begin` unanswered for 1 second and requires the answer to
@@ -666,13 +685,29 @@ Then the owner closes its own sound output, gives the keyboard focus back, and c
 once for each id, waiting for the reply for at most 5 seconds. A failure is logged and not repeated.
 Couchloom Cast gives `End` the `resume` of its setting, which may have changed meanwhile.
 
-**Reconciling.** A `Begin` that timed out may still have started an interruption whose id the
-owner never learned, and that would keep the player paused. The owner calls `List` and ends every
-entry that has its own `owner` and an id it does not hold. It never ends another owner's entry. It does
-this at start-up, and after a `Begin` that timed out or failed in a way that does not say whether it
-started anything; never while one of its own `Begin` or `Guard` calls is still unanswered (one that
-timed out no longer counts). A `List` that fails is ignored and tried again at the next transition: the
-next time the owner takes, guards or ends. Couchloom Cast does not reconcile (section 14).
+**A `Begin` that timed out** may still have started an interruption whose id the owner never learned, and
+that would keep the player paused. Glance, Ambient and Assist do this:
+
+1. After the deadline (4.5 seconds) the owner goes on without a hold; its `sound` is `unknown`. It sends no
+   second `Begin`.
+2. While the session, overlay or exchange that asked is still active, the owner does not call `List`: ending
+   that id now would let the film resume under what is on screen. A late reply that arrives in that time is
+   adopted: its id is the hold, and is ended once when what asked ends, after the surface is unmapped.
+   A late reply that arrives when what asked is gone is ended at once, exactly once.
+3. When what asked ends and no reply has arrived, the call no longer counts as unanswered. The owner
+   reconciles at once: it waits neither for the late reply nor for the D-Bus error that comes after 30
+   seconds. When a reply still arrives later, its id is ended unless it already was.
+
+An id for which `End` was sent is remembered until the bridge's bus name changes its owner, and is never
+given to `End` again: not when that `End` failed or timed out, and not when a later `List` still has it.
+
+**Reconciling.** The owner calls `List` and ends every entry that has its own `owner` and an id it does not
+hold. It never ends another owner's entry. It does this at start-up, when what asked with a `Begin` that
+timed out has ended without a reply (above), and after a `Begin` that failed in another way that does not
+say whether it started anything; never while one of its own `Begin` or `Guard` calls is still unanswered,
+and a `Begin` that timed out counts as unanswered until what asked has ended. A `List`
+that fails is ignored and tried again at the next transition: the next time the owner takes, guards or
+ends. Couchloom Cast does not reconcile (section 14).
 
 **Older peers.**
 
@@ -786,9 +821,9 @@ and shows that the camera is unavailable.
 Since the next release of the bridge (contract-test kit: only Glance's side, section 2):
 
 - **Cards.** `features` also lists `cards`. `glance_show` then accepts `content` of the type `card`,
-  exactly as section 2 "Cards" defines it, when `components.glance.card_schema` is 1 and
-  `components.glance.card_layouts` has the layout; otherwise it is `unsupported`. The card is checked
-  (a key, type, bound or size the section does not allow is `invalid_request`) and forwarded
+  exactly as section 2 "Cards" defines it. The bridge forwards a card only to a Glance whose `features`
+  list `cards` and whose `card_schema` is 1; to any other every card is `unsupported`. It judges the card as
+  that section says, in its order, against `components.glance.card_layouts`, and forwards a valid one
   unchanged.
 - **Selections.** `Requests.Glance` also takes the command `select`, which Glance sends when a person
   presses Select on a `ref` of a card: `{"request_id": 1..128, "command": "select", "arguments":

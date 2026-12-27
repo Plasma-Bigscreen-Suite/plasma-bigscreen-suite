@@ -137,7 +137,9 @@ The checks of "Who takes the sound" (section 5) read `Journal`, because neither 
 a sound shows on the bus, and `State` may change before the bridge answers. A component's own launch
 script for the kit can serve that one method at the same object path to have its order checked.
 Without it those checks still cover the calls, their options and the `End`, and their result says
-"order not checked". No released component serves `Journal`, and it is never required.
+"order not checked". No released component serves `Journal`, and it is never required. So against the
+real Ambient, which has no journal of its surface, `ambient.manual_takes_the_sound` passes with "order not
+checked": that it maps nothing before the bridge answers is proven only by its own tests.
 
 The fakes follow "Who takes the sound" (section 5) and list `sound_takeover` in `features`. The fake
 Glance takes the sound (fullscreen, unless `pause_media` is false or it is `tv-controls`) or calls
@@ -152,7 +154,8 @@ The kit's fake bridge (`bigscreen_contract.fakes.bridge.FakeBridge`) takes the o
 interruption and `calls` for every `Begin`, `Guard` and `End` with its arguments, options, id, `time`
 and `replied`, set `begin_options` to act as an older bridge, and set `limit` (64) to the number of
 interruptions from which `Begin` and `Guard` answer `Busy`, and `card_select` to `False` for a Glance
-that does not list it. The fake Assist activates when it
+that does not list it. It has no WebSocket: `forward_card` answers what the bridge decides about a card,
+given the `get_state` of Glance, and `forwarded` lists the cards it let through. The fake Assist activates when it
 has a microphone and Home Assistant and stays `listening` until `cancel`. The fake Ambient starts on
 an explicit `start` whatever else runs; only the lock refuses it.
 
@@ -196,12 +199,15 @@ Generated with `bigscreen-contract list --markdown`. Sections are those of contr
 | `a3.start-stop` | 3 | ambient | - | start is active, stop is idle, next needs a session, reason has a fixed form. |
 | `a3.configure` | 3 | ambient | - | Each setting round-trips into the result and into get_state; immich shows ids only. |
 | `ambient.manual_takes_the_sound` | 5 | ambient | bridge | A start by a person asks for the sound, maps nothing before the reply, and sends one End. |
+| `ambient.begin_timed_out` | 5 | ambient | bridge | Begin answered too late: its id is held while the asker is active, else List, and one End. |
+| `ambient.sound_in_state` | 3 | ambient | bridge | get_state.sound says free, busy or unknown while the sound is held, and null otherwise. |
 | `a9.lock` | 9 | ambient | lock | Locked: a running session stops and start is refused. |
 | `a9.start-overrides` | 9 | ambient | peers | An explicit start runs even while Glance is fullscreen, Assist listens and a video plays. |
 | `s4.mute` | 4 | assist | - | set_muted answers {muted} and microphone.muted follows. |
 | `s4.wake-word` | 4 | assist | - | set_wake_word answers the wake_word object; enabled with mode off and unknown modes are refused. |
 | `s4.activate-cancel` | 4 | assist | - | activate is ok or unavailable; cancel is always ok and returns to idle. |
 | `assist.speech_takes_the_sound` | 5 | assist | bridge | A turn asks for the sound at its start, is silent until the reply, and sends one End. |
+| `assist.begin_timed_out` | 5 | assist | bridge | Begin answered too late: its id is held while the asker is active, else List, and one End. |
 | `s9.lock` | 9 | assist | lock | Locked: activate is refused. |
 | `g2.show-notification` | 2 | glance | - | show of a notification: an overlay_id, State passive, active describes it. |
 | `g2.content-rules` | 2 | glance | - | Content rules of section 2: types, message length, item and camera counts. |
@@ -218,8 +224,9 @@ Generated with `bigscreen-contract list --markdown`. Sections are those of contr
 | `g5.interruption` | 5 | glance | bridge | Fullscreen with pause_media calls Begin, End after focus is back; passive calls neither. |
 | `glance.fullscreen_takes_the_sound` | 5 | glance | bridge | Fullscreen, also a timer or weather card: Begin asks for the sound, its reply is awaited, one End. |
 | `glance.explicit_opt_out_guards` | 5 | glance | bridge | Fullscreen with pause_media: false, and tv-controls always: Guard, its reply awaited, one End. |
+| `glance.begin_timed_out` | 5 | glance | bridge | Begin answered too late: its id is held while the asker is active, else List, and one End. |
 | `glance.card_strict` | 2 | glance | - | A malformed card is invalid_request; another schema or an unknown layout is unsupported. |
-| `glance.card_size` | 2 | glance | - | A card of 12000 bytes of compact UTF-8 JSON is shown; one byte more is invalid_request. |
+| `glance.card_size` | 2 | glance | - | A card of 12000 bytes is shown, one byte more is invalid_request; a number counts by its value. |
 | `glance.card_layouts` | 2 | glance | - | get_state names schema 1, the seven layouts and card_select; a small and a full card of each show. |
 | `glance.card_locked` | 2 | glance | lock | Locking dismisses a card that is shown, and a card is refused, whatever its layout. |
 | `glance.card_expiry` | 2 | glance | - | A ref needs expires; a card goes after min(duration, expires), also replaced by key; no ref is told. |
@@ -246,16 +253,20 @@ text message.
   allowed.
 - `busy`, `timeout`, `internal`, `not_ready` (except Ambient `next` while idle): they cannot be
   forced from outside; every reply is still checked against the closed list.
-- Floats for whole-number arguments (`50.0` for a priority): JSON parsers differ.
+- Floats for whole-number arguments (`50.0` for a priority): JSON parsers differ. In a card they are
+  checked (section 2 "Cards": `6.0` is the integer 6).
 - Whether a component waits for the bridge before it maps a surface or makes a sound: the four checks
   of "Who takes the sound" verify that order only for a component that serves `Journal` (above). Each
   component proves it in its own tests.
 - What a fullscreen `show` without `pause_media` does: the stored setting `default_pause_media` decides,
   and `Execute` does not show it. `glance.fullscreen_takes_the_sound` uses `open` for the default.
-- What a person sees and does on a card: paging, focus, the `select` a press sends, artwork and
-  the footer. The `glance.card_*` checks are skipped for a Glance whose `features` do not list `cards`.
-- The fallbacks for older bridges, the reconciling and the held follow-ups of section 5, against a
-  real component: the kit's bridge is a current one.
+- What a person sees and does on a card: paging, focus, artwork and the footer. The kit cannot press keys,
+  so it checks neither the `select` that a press sends (its new `request_id` and the bridge's `unsupported`
+  without `card_select` included) nor what Back does to a card. Nor does it see whether a log of Glance has
+  a `ref`. The `glance.card_*` checks are skipped for a Glance whose `features` do not list `cards`.
+- The fallbacks for older bridges, the reconciling at start-up and the held follow-ups of section 5, against
+  a real component: the kit's bridge is a current one. The reconciling after a `Begin` that timed out is
+  checked (`*.begin_timed_out`, about 13 seconds each), except that an `End` that failed is not repeated.
 - Mapping and focus (section 9: State before the focus surface is mapped, Begin before mapping,
   stacking): there is no compositor in the kit. These belong to the cross-repository tests under
   a headless KWin.

@@ -85,11 +85,11 @@ class _Interruptions(ServiceInterface):
 
     @method(name="Begin")
     async def Begin_(self, owner: "s", reason: "s") -> "s":
-        return await self.bridge._open("Begin", owner, reason)
+        return (await self.bridge._open("Begin", owner, reason)).id
 
     @method()
     async def Guard(self, owner: "s", reason: "s") -> "s":
-        return await self.bridge._open("Guard", owner, reason)
+        return (await self.bridge._open("Guard", owner, reason)).id
 
     @method(name="End")
     async def EndOptions(self, interruption: "s", options: "s"):
@@ -102,6 +102,7 @@ class _Interruptions(ServiceInterface):
 
     @method()
     def List(self) -> "s":
+        self.bridge.lists.append(time.monotonic())
         return json.dumps([i.listed() for i in self.bridge.interruptions.values()])
 
 
@@ -142,8 +143,13 @@ class FakeBridge:
 
     `on_begin` and `on_end` run inside the call, before it answers, so a check can read the
     component's `State` at that moment; what they return is stored as the call's `observed`.
+    `on_reply` runs once the interruption exists and is listed: held long enough, the owner never
+    learns the id. `lists` has the time of every `List`.
     `connected` is whether a Home Assistant client is connected (it decides `Requests.Glance`), and
     `card_select` whether Glance's features list that name (the real bridge reads its state).
+
+    It has no WebSocket either: `forward_card` is what the bridge decides about the card of a
+    `glance_show`, and `forwarded` lists the cards that would reach Glance.
 
     It has no players. `sound` is what `Begin` answers as `players` when asked for the sound, and
     `ended` lists each interruption that ended with the `resume` that applied: what `End` said, else
@@ -161,7 +167,10 @@ class FakeBridge:
         self.begin_options: set[str] | None = {"release_audio", "resume"}
         self.limit = MAX_INTERRUPTIONS
         self.requests: list[dict[str, Any]] = []
+        self.forwarded: list[dict[str, Any]] = []
         self.on_begin: Hook | None = None
+        self.on_reply: Hook | None = None
+        self.lists: list[float] = []
         self.on_end: Hook | None = None
         self.connected = True
         self.card_select = True
@@ -223,7 +232,7 @@ class FakeBridge:
 
     async def _begin(self, owner: str, reason: str, text: str) -> dict[str, Any]:
         options = _options(text, self._need_options())
-        interruption = self.interruptions[await self._open("Begin", owner, reason, options)]
+        interruption = await self._open("Begin", owner, reason, options)
         interruption.resume = options.get("resume")
         if not options.get("release_audio"):
             return {"interruption_id": interruption.id}
@@ -232,7 +241,7 @@ class FakeBridge:
 
     async def _open(
         self, member: str, owner: str, reason: str, options: dict[str, bool] | None = None
-    ) -> str:
+    ) -> Interruption:
         entry = self.record(member, owner, reason)
         entry.options = options
         name = OWNERS.get(owner)
@@ -244,8 +253,11 @@ class FakeBridge:
             entry.observed = await self.on_begin(entry)
         interruption = Interruption(f"fake-{next(self._ids)}", owner, reason, member.lower())
         self.interruptions[interruption.id] = interruption
-        entry.id, entry.replied = interruption.id, time.monotonic()
-        return interruption.id
+        entry.id = interruption.id
+        if self.on_reply is not None:
+            await self.on_reply(entry)
+        entry.replied = time.monotonic()
+        return interruption
 
     async def _end(self, interruption: str, options: dict[str, bool] | None = None) -> None:
         entry = self.record("End", interruption)
@@ -269,6 +281,20 @@ class FakeBridge:
                 for interruption in [i for i in self.interruptions.values() if i.owner == key]:
                     self.record("End", interruption.id).observed = "owner left the bus"
                     self._remove(interruption.id)
+
+    def forward_card(self, content: dict[str, Any], glance: dict[str, Any]) -> str | None:
+        """Section 6 "Cards": the error code for a card, or None when it goes to a Glance whose
+        `get_state` is `glance`."""
+        offered = [name for name in spec.CARD_LAYOUTS if name in (glance.get("card_layouts") or ())]
+        listed = (
+            spec.CARDS in (glance.get("features") or ()) and glance.get("card_schema") == spec.CARD_SCHEMA
+        )
+        if not listed or spec.card_unsupported(content, offered):
+            return "unsupported"
+        if spec.card_problem(content):
+            return "invalid_request"
+        self.forwarded.append(content)
+        return None
 
     def _glance_request(self, text: str) -> str:
         try:

@@ -129,7 +129,8 @@ snapshot.
 
 A `show` or `open` whose camera content has an `entity` but no `sources` is forwarded to Home
 Assistant (section 6) and answers `{"overlay_id": null, "forwarded": true}`, or `unavailable`
-when no Home Assistant client is connected to the bridge.
+when the bridge could send it to no client or is not there. Every paired client counts, so
+`forwarded` does not say that Home Assistant is connected.
 
 Queueing: one overlay is visible at a time. A `show` with the `key` of the active or a queued
 overlay replaces it in place: the new content's `duration` (and the `expires` of a card) applies, and
@@ -633,9 +634,11 @@ The price is that some films stay paused although the viewer did not pause them,
   play. An app with a second MPRIS player that stays paused is not resumed at all, because the bridge cannot tell
   which of them shows the film.
 
-When the bridge leaves a player paused at `End` that the interruption held, it writes one line to its journal
-with the app, the owner and the reason ("stays paused after"), and no title; not when `resume` was `false`, nor
-when an interruption expires.
+When the bridge decides at `End` that the pause of a player was not its own, and the player is still paused, it
+writes one line to its journal with the app, the owner and the reason ("stays paused after"), and no title. The
+reasons: it was paused through the bridge; it was not seen playing after the answer; it was played, commanded or
+changed meanwhile. The bridge writes no such line when the app refuses the play, when `resume` is `false`, when the
+interruption expires, or when another interruption still holds the player.
 
 Passive overlays never call `Begin` or `Guard`. Without the bridge on the bus, `pause_media` does nothing
 and the component carries on.

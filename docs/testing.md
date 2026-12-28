@@ -400,12 +400,13 @@ the end of rows 3, 6 and 7. Two exceptions:
 - The film cannot be brought back to that start, or there is noise: stop that format, write "not tested" for its
   other rows, and go on with the next format only if row 1 passes there.
 
-### Surfaces that only take the keyboard
+### Surfaces that take the keyboard
 
-These surfaces do not ask for the sound; the bridge only watches the film (`Guard`). Stremio TV pauses itself when
-it loses the keyboard, and has to go on when the surface closes. Whether the bridge sees that pause as the film's
-own depends on timing that only the real television can show. Use a film with Atmos, or the best format that plays
-here, and do each row ten times: one failure in ten counts as a failure.
+The surfaces of rows 9 to 12 do not ask for the sound; the bridge only watches the film (`Guard`). Ambient, when you
+start it yourself (row 13), also takes the sound. Stremio TV pauses itself when it loses the keyboard, and has to go
+on when the surface closes. Whether the bridge sees that pause as the film's own depends on timing that only the
+real television can show. Use a film with Atmos, or the best format that plays here, and do each row ten times: one
+failure in ten counts as a failure.
 
 | # | Do, while the film plays | Expected | Result |
 | --- | --- | --- | --- |
@@ -415,14 +416,22 @@ here, and do each row ten times: one failure in ten counts as a failure.
 | 12 | Pause the film with the remote, then rows 9 to 11 once each | The film stays paused every time | not yet run |
 | 13 | Start Ambient yourself (its button, or by voice), wait 10 seconds, end it with the remote | Held by `ambient`, `audio_open: False` meanwhile; afterwards the film goes on by itself, once, with the same track and format | not yet run |
 
-**When a film does not go on** though nobody paused it, the bridge says why. Read its line; this changes nothing:
+**When a film does not go on** though nobody paused it, the bridge may have written why. Look for its line; this changes
+nothing:
 
 ```sh
 journalctl --user --since -15min | grep 'stays paused after'
 ```
 
-Note the line with the row. No line means that the bridge held nothing for that film any more, for example
-because it was played, paused or changed meanwhile.
+Note the line with the row, or "no line". A line means that the bridge decided, when the surface closed, that the
+pause was not its own: the film was paused through the bridge, was not seen playing after the bridge's answer, or was
+played, commanded or changed meanwhile. No line does not mean any of these. It means one of the following:
+
+- the app refused to play;
+- the surface ended with the order to leave the film paused (`resume` is `false`);
+- the interruption expired, after 6 hours;
+- another interruption still holds the film: `look` shows it;
+- the bridge never held the film, for example because it was not playing when the surface opened.
 
 ### Cards and the assistant's prompt
 

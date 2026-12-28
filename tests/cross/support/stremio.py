@@ -48,15 +48,23 @@ class FakeStremio(FakePlayer):
     """`commands` has what came through the control hook and `calls` what came through MPRIS; `played`
     is when the film went on, whoever asked for it, and `audio` is every (time, open) of the sound
     output. `asked` is every command with its time and who sent it (the unique name on the bus): "hook
-    pause", "mpris Play". Times are `time.time()`."""
+    pause", "mpris Play". Times are `time.time()`.
 
-    def __init__(self, bus: MessageBus, *, status: str = "Playing") -> None:
+    With `trails` it is an application like VacuumTube instead: its control hook publishes what it does
+    only that many seconds after a change, announces nothing and knows nothing of the sound output, while
+    its MPRIS player announces each change at once."""
+
+    def __init__(self, bus: MessageBus, *, status: str = "Playing", trails: float = 0.0) -> None:
         super().__init__(bus, APPLICATION, status=status, track=TITLE)
+        self.trails = trails
+        self._shown = status  # what the control hook says
+        self._publishing: asyncio.TimerHandle | None = None
         self.audio_open = True
         self.closes_after: float | None = 0.0  # seconds; None: it never lets go
         self.commands: list[tuple[str, dict[str, object]]] = []
         self.asked: list[tuple[float, str, str]] = []
         self.on_read: Callable[[], None] | None = None  # called as its state is asked for, before it answers
+        self.held: asyncio.Event | None = None  # it answers `get_state` after this, with the state it had
         self.played: list[float] = []
         self.audio: list[tuple[float, bool]] = [(time.time(), True)]
         self._control = _Control(self)
@@ -104,15 +112,26 @@ class FakeStremio(FakePlayer):
             self.played.append(time.time())
         changed = status != self.status
         super().set_status(status)
+        if not self.trails:
+            self._shown = status
+        elif changed and self._publishing is None:
+            self._publishing = asyncio.get_running_loop().call_later(self.trails, self._publish)
         if status == "Playing":
             self._set_audio(True)
         elif changed:
+            self._announce()
+
+    def _publish(self) -> None:
+        self._publishing, self._shown = None, self.status
+
+    def _announce(self) -> None:
+        if not self.trails:
             self._control.StateChanged()
 
     def _set_audio(self, is_open: bool) -> None:
         self.audio_open = is_open
         self.audio.append((time.time(), is_open))
-        self._control.StateChanged()
+        self._announce()
 
     def held_audio_at(self, at: float) -> bool:
         """Whether the film had the sound output at that time."""
@@ -136,19 +155,22 @@ class FakeStremio(FakePlayer):
 
     def state(self) -> dict[str, object]:
         media = {
-            "state": self.status.lower(),
+            "state": self._shown.lower(),
             "type": "movie",
             "content_id": "tt0000001",
             "title": self.track,
             "position": POSITION,
             "duration": DURATION,
-            "audio_open": self.audio_open,
         }
+        capabilities = ["play", "pause", "stop", "seek"]
+        if not self.trails:
+            media["audio_open"] = self.audio_open
+            capabilities.append("release_audio")
         return {
             "protocol": 1,
             "ready": True,
             "content_types": ["movie", "series", "episode"],
-            "capabilities": ["play", "pause", "stop", "seek", "release_audio"],
+            "capabilities": capabilities,
             "media": media,
         }
 
@@ -156,7 +178,10 @@ class FakeStremio(FakePlayer):
         request = dict(request)
         request_id, command = request.pop("id"), request.pop("command")
         if command == "get_state":
-            return {"id": request_id, "ok": True, "result": self.state()}
+            state = self.state()
+            if self.held:
+                await self.held.wait()
+            return {"id": request_id, "ok": True, "result": state}
         if command not in ("play", "pause") or self._busy:
             code = "busy" if self._busy else "unsupported"
             return {"id": request_id, "ok": False, "error": {"code": code, "message": command}}

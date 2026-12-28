@@ -9,6 +9,7 @@ from dbus_next import Message, MessageType
 
 from bigscreen_contract.bus import PrivateBus
 from bigscreen_contract.fakes.bridge import FakeBridge
+from bigscreen_contract.fakes.mpris import PATH as PLAYER_PATH
 from bigscreen_contract.fakes.service import own
 from bigscreen_contract.launch import name_owner
 from tests.cross.support.calls import INTERFACE, BridgeCalls
@@ -151,6 +152,62 @@ async def test_the_film_tells_when_it_is_read_and_before_it_answers(connect, con
         await execute(client, "get_state")
         await execute(client, "pause")
         assert reads == ["Playing"]
+
+
+async def test_a_trailing_film_shows_a_change_later_on_its_hook_but_at_once_on_mpris(connect):
+    """As VacuumTube: its state is published now and then, unannounced, without the sound output."""
+    film, client = await FakeStremio(await connect(), trails=0.3).start(), await connect()
+    announced = []
+    client.add_message_handler(
+        lambda message: (
+            announced.append((message.member, message.body))
+            if message.message_type == MessageType.SIGNAL and message.path in (OBJECT_PATH, PLAYER_PATH)
+            else None
+        )
+    )
+    await client.call(
+        Message(
+            destination="org.freedesktop.DBus",
+            path="/org/freedesktop/DBus",
+            interface="org.freedesktop.DBus",
+            member="AddMatch",
+            signature="s",
+            body=["type='signal'"],
+        )
+    )
+
+    async def shown():
+        return (await execute(client, "get_state"))["result"]
+
+    state = await shown()
+    assert "release_audio" not in state["capabilities"] and "audio_open" not in state["media"]
+    film.set_status("Paused")
+    assert film.status == "Paused" and (await shown())["media"]["state"] == "playing"
+    await asyncio.sleep(0.4)
+    assert (await shown())["media"]["state"] == "paused"
+    film.set_status("Playing")
+    await asyncio.sleep(0.1)
+    film.set_status("Paused")
+    seen = set()
+    for _ in range(8):
+        seen.add((await shown())["media"]["state"])
+        await asyncio.sleep(0.05)
+    assert seen == {"paused"}, "what is over before it is published is never seen"
+    changes = [body[1]["PlaybackStatus"].value for member, body in announced if member == "PropertiesChanged"]
+    assert changes == ["Paused", "Playing", "Paused"]
+    assert [member for member, _ in announced if member == "StateChanged"] == []
+
+
+async def test_a_held_answer_says_what_was_true_when_it_was_asked(connect):
+    film, client = await FakeStremio(await connect()).start(), await connect()
+    film.held = asyncio.Event()
+    reading = asyncio.create_task(execute(client, "get_state"))
+    await asyncio.sleep(0.1)
+    film.set_status("Paused")
+    assert not reading.done()
+    film.held.set()
+    assert (await reading)["result"]["media"]["state"] == "playing"
+    assert (await execute(client, "get_state"))["result"]["media"]["state"] == "paused"
 
 
 async def test_kwin_runs_each_script_once_and_answers_the_one_that_asks_for_the_windows(connect):

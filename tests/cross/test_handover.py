@@ -178,12 +178,12 @@ async def watching_a_bridge_that_hangs(tv, owner):
     return film, calls, owners[owner]
 
 
-async def watching(tv, *components, status="Playing", control=True):
+async def watching(tv, *components, status="Playing", control=True, trails=0.0):
     """The television with a film the bridge knows (`tv.film`): the film, what the bridge is asked, and
     the components."""
     await tv.start(components=components)
     await require_takeover(tv, components)
-    film = await tv.film(status, control=control)
+    film = await tv.film(status, control=control, trails=trails)
     calls = await tv.bridge_calls()
     return film, calls, {name: Component(await tv.target(name), name) for name in components}
 
@@ -756,12 +756,13 @@ async def test_a_film_that_pauses_itself_before_a_late_answer_stays_paused(telev
 # the caller. What Glance shows for each call, and for how long the bridge is stopped: past its own deadline
 # (1 and 3 seconds), within Glance's (1.5 and 4.5).
 CARDS = {"Guard": ("interactive", 1.2), "Begin": ("fullscreen", 3.3)}
+DEADLINES = {"Guard": 1.0, "Begin": 3.0}  # seconds the bridge takes at most to answer them
 
 
-async def showing(tv, member: str, *, control: bool = True):
+async def showing(tv, member: str, *, control: bool = True, trails: float = 0.0):
     """The film, what the bridge is asked, and a Glance whose card makes this call."""
     require_viewers_pause(tv)
-    film, calls, components = await watching(tv, "glance", control=control)
+    film, calls, components = await watching(tv, "glance", control=control, trails=trails)
     glance = components["glance"]
     glance.begin = ("show", notification(duration=0, presentation=CARDS[member][0]))
     return film, calls, glance
@@ -784,7 +785,8 @@ async def test_the_viewer_pauses_while_the_bridge_is_stopped_inside_a_request(
 ):
     """The bridge asks the film, which says that it plays, and is stopped before it can read that. When it
     goes on, its deadline is over and all it knows is out of date. A request asks more than once: at the
-    start, and again before the bridge pauses the film or answers."""
+    start, and again before the bridge pauses the film or answers. The film takes a moment over what it is
+    asked next, so that the bridge has to judge by what it had."""
     tv = television
     film, calls, glance = await showing(tv, member, control=control)
     stopped = asyncio.Event()
@@ -806,7 +808,10 @@ async def test_the_viewer_pauses_while_the_bridge_is_stopped_inside_a_request(
     film.set_status("Paused")
     await asyncio.sleep(CARDS[member][1] - 0.2)
     assert call.replied is None and film.asked == []
+    film.held = asyncio.Event()
     tv.thaw("bridge")
+    await asyncio.sleep(0.2)
+    film.held.set()
     await taken(calls, "glance")
     await assert_no_play(tv, film, await closed_again(calls, glance, member))
     assert await listed(tv) == []
@@ -816,7 +821,8 @@ async def test_the_viewer_pauses_while_the_bridge_is_stopped_inside_a_request(
 @pytest.mark.parametrize("member", CARDS)
 async def test_the_viewer_pauses_while_another_player_keeps_the_bridge_waiting(television, member, control):
     """The film has said that it plays; the bridge waits up to 5 seconds for a player that hangs, and answers
-    Glance before that."""
+    Glance before that. The viewer pauses just before the answer, after the last time that the film said so:
+    it takes a moment to answer what it is asked in between."""
     tv = television
     film, calls, glance = await showing(tv, member, control=control)
     silent = await tv.silent_player()
@@ -824,12 +830,71 @@ async def test_the_viewer_pauses_while_another_player_keeps_the_bridge_waiting(t
     await until(lambda: silent.asked and time.time() - silent.asked[-1] > 5.3, 30, "the bridge to give up")
     await glance.start()
     (call,) = await until(lambda: calls.begun("glance"), 5, "the call")
-    await asyncio.sleep(0.4)
-    assert call.replied is None and film.asked == [], "the pause must come before the answer"
+    answer = call.time + DEADLINES[member]
+    await asyncio.sleep(answer - 0.4 - time.time())
+    film.held = asyncio.Event()
+    await asyncio.sleep(answer - 0.07 - time.time())
+    film.held.set()
     film.set_status("Paused")
+    assert call.replied is None and film.asked == [], "the pause must come before the answer"
     await taken(calls, "glance")
     silent.leave()
     await assert_no_play(tv, film, await closed_again(calls, glance, member))
+    assert await listed(tv) == []
+
+
+# The film's control hook trails what it does; its MPRIS player announces it at once (`FakeStremio.trails`).
+TRAILS = 1.0
+
+
+@pytest.mark.parametrize("member", CARDS)
+async def test_the_viewer_pauses_just_before_the_overlay_and_the_hook_does_not_show_it_yet(
+    television, member
+):
+    tv = television
+    film, calls, glance = await showing(tv, member, trails=TRAILS)
+    paused = time.time()
+    film.set_status("Paused")
+    await glance.start()
+    (call,) = await until(lambda: calls.begun("glance"), 5, "the call")
+    assert call.time - paused < TRAILS / 2, "the hook must still say that it plays"
+    await taken(calls, "glance")
+    await asyncio.sleep(TRAILS + 0.3)
+    await assert_no_play(tv, film, await closed_again(calls, glance, member))
+    assert await listed(tv) == []
+
+
+async def test_the_viewer_plays_and_pauses_again_after_the_bridges_pause_and_the_hook_never_shows_it(
+    television,
+):
+    tv = television
+    film, calls, glance = await showing(tv, "Begin", trails=TRAILS)
+    await glance.start()
+    await taken(calls, "glance")
+    await asyncio.sleep(TRAILS + 0.3)
+    assert [what for _, _, what in film.asked] == ["hook pause"] and film.played == []
+    film.set_status("Playing")
+    await asyncio.sleep(0.3)
+    film.set_status("Paused")
+    assert len(film.played) == 1
+    film.played.clear()  # that was the viewer
+    await asyncio.sleep(TRAILS + 0.3)
+    await assert_no_play(tv, film, await closed_again(calls, glance, "Begin"))
+    assert await listed(tv) == []
+
+
+async def test_a_film_whose_hook_trails_goes_on_once_after_the_overlay(television):
+    """Nobody but the bridge touches it: what the MPRIS player says must not cost it its resume."""
+    tv = television
+    film, calls, glance = await showing(tv, "Begin", trails=TRAILS)
+    await glance.start()
+    await taken(calls, "glance")
+    await asyncio.sleep(TRAILS + 0.3)
+    assert film.status == "Paused"
+    await closed_again(calls, glance, "Begin")
+    await until(lambda: film.status == "Playing", 5, "the film to go on")
+    await asyncio.sleep(TRAILS)
+    await assert_told(film, ("pause", {}), PLAY)
     assert await listed(tv) == []
 
 

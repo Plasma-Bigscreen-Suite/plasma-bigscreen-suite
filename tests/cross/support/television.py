@@ -298,7 +298,9 @@ class Television:
         """From now on, what the components ask of the bridge."""
         return await BridgeCalls(await self.connect()).start()
 
-    async def film(self, status: str = "Playing", *, control: bool = True) -> FakeStremio:
+    async def film(
+        self, status: str = "Playing", *, control: bool = True, trails: float = 0.0
+    ) -> FakeStremio:
         """Stremio TV's stand-in with a film, its window in front.
 
         With the real bridge, it returns once the bridge has read the film both ways. The bridge lists no
@@ -306,7 +308,8 @@ class Television:
         listed as Stremio TV's; only then comes the hook (unless `control` is false), which takes its
         place. Without that, "nothing was sent over MPRIS" would also hold for a player it cannot read.
         """
-        film = await FakeStremio(await self.connect(), status=status).start(control=False)
+        film = FakeStremio(await self.connect(), status=status, trails=trails)
+        await film.start(control=False)
         self.players["film"] = film
         assert self.kwin is not None
         self.kwin.windows = [{**WINDOW, "active": True}]

@@ -159,7 +159,9 @@ _HOST_NAME = re.compile(rf"(?=.{{1,253}}\Z){_LABEL}(?:\.{_LABEL})*\.?")
 
 def card_image_problem(value: object) -> str | None:
     """Section 2 "Cards", the rules of `image`, on their own: no URL library is asked."""
-    if not isinstance(value, str) or not re.fullmatch(r"(?:[!#$&-;=?-\[\]_a-z~]|%[0-9A-Fa-f]{2})+", value):
+    if not isinstance(value, str) or not re.fullmatch(
+        r"(?:[!#$&'()*+,\-./0-9:;=?@A-Z\[\]_a-z~]|%[0-9A-Fa-f]{2})+", value
+    ):
         return "has a character a URL cannot have"
     parts = re.match(
         r"(?i:https?)://(?:\[([0-9A-Fa-f:.]+)\]|([A-Za-z0-9._-]+))(?::([0-9]*))?(?=[/?#]|$)", value

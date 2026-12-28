@@ -145,6 +145,13 @@ async def test_a_card_goes_when_its_references_expire_and_nothing_can_be_chosen(
     await asyncio.sleep(QUIET)
     assert requests(ha) == [] and ha.chosen == []
     assert gone(ha, shown["overlay_id"]) == ["timeout"]
+    # The same key does choose on the next card, so it was not a dead keyboard that chose nothing.
+    newer = ha.look_up(*TITLES)
+    await show(television, newer, 2)
+    remote.press("ok")
+    await ha.until(lambda: ha.chosen, 5, "the choice")
+    assert ha.chosen == [("The first film", None)]
+    assert [request["arguments"]["ref"] for request in requests(ha)] == newer[:1]
 
 
 async def test_without_a_client_the_card_stays_and_the_next_press_is_a_new_choice(television):

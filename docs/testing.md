@@ -293,3 +293,86 @@ text message.
   from its own connection, which counts as a person; only `glance.takeover_under_passive` sends its overlays
   from the connection that owns the bridge's name, as an automation.
 - Idle activation of Ambient (needs idle time and real players) and the 6-hour interruption expiry.
+
+## The sound handover across components
+
+`tests/cross/test_handover.py` runs the bridge, Assist, Glance and Ambient as real programs on one private
+bus, with stand-ins for Stremio TV, Couchloom Cast and an older bridge. It checks who asks whom for the
+sound, in what order, and that a film goes on once or stays paused. `BIGSCREEN_CROSS_REFS` chooses the
+builds; with a release that does not know the policy (section 5, "Who takes the sound") its tests are skipped.
+
+**These results are simulated and prove nothing about hardware.** The stand-in film has a variable where a
+real player has an audio device, and the voice is a stub that writes down when it was started. No test in
+this repository can show that a television is silent, that a receiver changes its format, or that a film
+comes back with its own track. Only the list below can, and only for the television it was done on.
+
+## On the television and the receiver
+
+For a person in front of the television, with the receiver on and its display in view. The list observes and
+uses the applications as usual. It changes no setting and restarts nothing; do not change the passthrough,
+HDMI or sound settings for it. Leave out a format that the television does not play as it is set up, and
+write "not tested". Never write "passed" for something that was only simulated or that you did not see or hear.
+
+Write down first: the date, the version of each component, the models of the television and the receiver, and
+how Stremio TV sends its sound (as it is set, without changing it).
+
+### Reading the state
+
+`audio_open` says whether Stremio TV holds the sound output. In a terminal on the television, or over SSH as
+the same user, define this once. It only reads:
+
+```sh
+look() {
+  busctl --user --auto-start=no --json=short call org.bigscreen.Bridge /org/bigscreen/Bridge \
+    org.bigscreen.Bridge.Control Execute s "{\"id\":\"$(date +%s%N)\",\"command\":\"get_state\"}" |
+  python3 -c '
+import json, sys
+state = json.loads(json.load(sys.stdin)["data"][0])["result"]
+for app in state["apps"]:
+    if app.get("audio_open") is not None:
+        print(app["id"], app["state"], "audio_open:", app["audio_open"])
+for row in state.get("interruptions") or []:
+    print("held by", row["owner"], "for", row["reason"], "released:", row.get("released"))
+'
+}
+```
+
+Then type `look` before, during and after each step. `released` true means that the film's player said it let
+go. That is what the software says; what you hear and what the receiver shows is the result.
+
+### For each format
+
+Do all rows with one film per format: PCM (stereo or multichannel), Dolby Digital Plus, TrueHD or Atmos, and
+DTS. Choose the audio track in Stremio TV, play for a minute, and note the track's name, the position and
+what the receiver shows.
+
+| # | Do | Expected |
+| --- | --- | --- |
+| 1 | Before anything: `look`, listen, read the receiver | `audio_open: True`, nothing held; the film is heard; the receiver shows the film's format |
+| 2 | Ask Assist a question with a spoken answer. `look` while it answers | The film is paused, `audio_open: False`, held by `assist`; the whole answer is heard, also its first word; note what the receiver shows |
+| 3 | After the answer: `look`, listen, read the receiver | `audio_open: True`, nothing held; the film goes on by itself, once, at the place where it was, with the same audio track; the receiver shows the film's format again |
+| 4 | Pause the film with the remote, ask a question, wait 10 seconds after the answer | The answer is heard; the film stays paused and silent. Press play: same place, same track, same format |
+| 5 | While the film plays, say "pause this and tell me who stars in it"; wait 10 seconds after the answer | The answer is heard; the film stays paused |
+| 6 | Cast something with sound from a phone with Couchloom Cast; `look` while it plays; end the cast | The cast is heard and the film is not; held by `cast`. Afterwards the film does what the setting for after a cast says (by default it stays paused) |
+| 7 | Open a camera full screen, and while it is open have a doorbell or another full-screen card of higher priority come over it. Close the upper one, then the lower one | Closing the upper one returns to the camera, and the film stays paused and silent; closing the lower one returns to the film, which goes on once |
+| 8 | Right after the last one closed in rows 3, 6 and 7: `look`, and listen for 10 seconds | Nothing held; one player is heard, never two at once, no noise and no dropout that lasts |
+
+Record for each format and row:
+
+| Format | Row | `audio_open` before / during / after | New owner heard | Track before / after | Position before / after | Receiver before / during / after | Result |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| PCM | 1 | | | | | | |
+
+If a row fails, note what `look` printed, what you heard and the time, and stop there: use the television's
+own remote to go on. Do not repair it from the terminal.
+
+### Cards on the real screen
+
+- **A held OK.** Open a card with choices, move to one, and hold OK for two seconds. The choice is made once
+  and the card closes once; nothing is chosen behind it, in a following card or in the application below.
+  Repeat with every remote that is used, above all the television's own: over HDMI-CEC some remotes send a
+  held button as several separate presses, which no test here can imitate for your remote. Then press OK twice
+  quickly: still one choice.
+- **The margins.** Show a full-screen card, sit where you usually sit, and look at all four edges: no text,
+  focus frame or page number is cut off, the margins look even, and the smallest text can be read. This
+  is a first look at the real panel; until now the card was only seen in pictures drawn without a screen.

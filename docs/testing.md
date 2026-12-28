@@ -299,7 +299,12 @@ text message.
 `tests/cross/test_handover.py` runs the bridge, Assist, Glance and Ambient as real programs on one private
 bus, with stand-ins for Stremio TV, Couchloom Cast and an older bridge. It checks who asks whom for the
 sound, in what order, and that a film goes on once or stays paused. `BIGSCREEN_CROSS_REFS` chooses the
-builds; with a release that does not know the policy (section 5, "Who takes the sound") its tests are skipped.
+builds; with a release from before the policy (section 5, "Who takes the sound") its tests are skipped, and
+the reason is printed. A branch or a newer release that does not know the policy fails.
+
+Two things it does not show. The pause tool of the voice agent belongs to the Home Assistant integration: the
+test sends the `pause` itself. And a film that the viewer pauses while the bridge hangs is played again by the
+bridge; that test is marked as an expected failure, and turns red once the bridge is fixed, so that the mark goes.
 
 **These results are simulated and prove nothing about hardware.** The stand-in film has a variable where a
 real player has an audio device, and the voice is a stub that writes down when it was started. No test in
@@ -312,6 +317,10 @@ For a person in front of the television, with the receiver on and its display in
 uses the applications as usual. It changes no setting and restarts nothing; do not change the passthrough,
 HDMI or sound settings for it. Leave out a format that the television does not play as it is set up, and
 write "not tested". Never write "passed" for something that was only simulated or that you did not see or hear.
+
+Turn the receiver down before each format and up again only when the film sounds right: Dolby or DTS data that
+is played without being decoded is loud noise. If you hear noise, mute the receiver, pause the film with the
+remote and leave out the rest of that format.
 
 Write down first: the date, the version of each component, the models of the television and the receiver, and
 how Stremio TV sends its sound (as it is set, without changing it).
@@ -344,7 +353,11 @@ go. That is what the software says; what you hear and what the receiver shows is
 
 Do all rows with one film per format: PCM (stereo or multichannel), Dolby Digital Plus, TrueHD or Atmos, and
 DTS. Choose the audio track in Stremio TV, play for a minute, and note the track's name, the position and
-what the receiver shows.
+what the receiver shows. `look` prints neither track nor position: read both in Stremio TV's own player.
+
+Row 5 needs the build of the Home Assistant integration whose pause tool also pauses a film that the bridge
+has paused for the question, and that build's scripts in Home Assistant. With an older one the tool sends
+nothing, so the film goes on after the answer: write "not tested, older integration".
 
 | # | Do | Expected |
 | --- | --- | --- |
@@ -352,10 +365,10 @@ what the receiver shows.
 | 2 | Ask Assist a question with a spoken answer. `look` while it answers | The film is paused, `audio_open: False`, held by `assist`; the whole answer is heard, also its first word; note what the receiver shows |
 | 3 | After the answer: `look`, listen, read the receiver | `audio_open: True`, nothing held; the film goes on by itself, once, at the place where it was, with the same audio track; the receiver shows the film's format again |
 | 4 | Pause the film with the remote, ask a question, wait 10 seconds after the answer | The answer is heard; the film stays paused and silent. Press play: same place, same track, same format |
-| 5 | While the film plays, say "pause this and tell me who stars in it"; wait 10 seconds after the answer | The answer is heard; the film stays paused |
+| 5 | Only with the integration build named above. While the film plays, say "pause this and tell me who stars in it"; wait 10 seconds after the answer | The answer is heard; the film stays paused |
 | 6 | Cast something with sound from a phone with Couchloom Cast; `look` while it plays; end the cast | The cast is heard and the film is not; held by `cast`. Afterwards the film does what the setting for after a cast says (by default it stays paused) |
 | 7 | Open a camera full screen, and while it is open have a doorbell or another full-screen card of higher priority come over it. Close the upper one, then the lower one | Closing the upper one returns to the camera, and the film stays paused and silent; closing the lower one returns to the film, which goes on once |
-| 8 | Right after the last one closed in rows 3, 6 and 7: `look`, and listen for 10 seconds | Nothing held; one player is heard, never two at once, no noise and no dropout that lasts |
+| 8 | Right after the last one closed in rows 3, 6 and 7: `look`, and listen for 10 seconds | Nothing held; at most one player is heard, and none if the film stays paused (as after a cast by default); no noise and no dropout that lasts |
 
 Record for each format and row:
 
@@ -363,8 +376,14 @@ Record for each format and row:
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | PCM | 1 | | | | | | |
 
-If a row fails, note what `look` printed, what you heard and the time, and stop there: use the television's
-own remote to go on. Do not repair it from the terminal.
+If a row fails, note what `look` printed, what you heard and the time. Do not repair it from the terminal. Bring
+the film back to where the next row starts with the remote (playing, heard, nothing held in `look`) and go on:
+a failed row 5, for example, says nothing about rows 6 to 8. Only rows 2 and 3 are one try, and row 8 is
+the end of rows 3, 6 and 7. Two exceptions:
+
+- Row 1 fails: leave out the rest of that format, since there is no working start to compare with.
+- The film cannot be brought back to that start, or there is noise: stop that format, write "not tested" for its
+  other rows, and go on with the next format only if row 1 passes there.
 
 ### Cards on the real screen
 

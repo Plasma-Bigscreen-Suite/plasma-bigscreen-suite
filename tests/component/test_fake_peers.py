@@ -48,6 +48,16 @@ async def test_begin_needs_the_owner_on_the_bus(bridge, client):
     assert bridge.interruptions == {}
 
 
+@pytest.mark.parametrize("member, options", [("Begin", []), ("Begin", ["{}"]), ("Guard", [])])
+async def test_a_reason_is_at_most_128_characters(bridge, client, member, options):
+    await client.request_name("org.bigscreen.Glance")
+    signature = "ss" + "s" * len(options)
+    reply = await interruptions(client, member, signature, ["glance", "x" * 129, *options])
+    assert reply.error_name == INVALID_ARGS and bridge.interruptions == {}
+    reply = await interruptions(client, member, signature, ["glance", "x" * 128, *options])
+    assert reply.message_type == MessageType.METHOD_RETURN and len(bridge.interruptions) == 1
+
+
 async def test_begin_guard_end_list_and_hooks(bridge, client):
     await client.request_name("org.bigscreen.Glance")
     seen = []

@@ -574,30 +574,42 @@ Order matters for apps that pause themselves when they lose focus (Stremio TV do
 calls `Begin` and waits for the reply **before** it maps a surface that takes keyboard focus, and
 calls `End` **after** it has given focus back.
 
-**Whose pause it was.** Since the next release of the bridge, a pause gives a receipt, so that `End` may undo
-it, only in two cases:
+**Whose pause it was.** A film the viewer pauses stays paused. Since the next release of the bridge, `End`
+undoes a pause only when one of these holds:
 
-- the bridge sent the pause itself, to a player it had read as playing right before;
-- the player paused **after** `Begin` or `Guard` was answered, and the bridge knows that it played until then:
-  it read it as playing after the call came in, or an MPRIS player announced the pause after the answer. This
-  is the app that loses the focus: its caller maps nothing before the answer.
+- The bridge made it: it read the player right before, as playing, and sent the pause within half a second of
+  asking.
+- The player paused by itself **after** `Begin` or `Guard` was answered: a reading the bridge asked for after it
+  sent the answer said that it was still playing. The caller maps nothing before the answer, so an app cannot
+  lose the focus to it earlier. The bridge asks the players it holds and has not paused as soon as the answer is
+  out, also while a launch or another player keeps it busy. No earlier reading counts.
 
-Every other pause counts as the viewer's: the player is not held and nothing starts it. That is so when it was
-paused before the call although the bridge last knew it as playing, and while the call was unanswered, for
-example because the bridge hung. With `release_audio` its open output is still closed. In doubt a film stays
-paused: that costs one press, while a film that starts by itself is wrong. (Bridges up to 0.15.1 undo any
-pause they find between `Begin` and `End`, also the viewer's.)
+Every other pause counts as the viewer's: the player is not held and nothing starts it. With `release_audio` its
+open output is still closed. Whatever hangs or is slow, a pause before the answer stays, except in the one
+round trip named below. A pause sent through the bridge (`pause`, `pause_active`, `pause_all`) is always the
+viewer's, from the moment it arrives, also while it or `Begin` waits for a launch, and for 2 seconds after an app
+accepted it without pausing yet. (Bridges up to 0.15.1 undo any pause they find between `Begin` and `End`, also
+the viewer's.)
 
-What follows from it:
+An interruption also takes on every player that another one has paused, also when the player pauses while it
+begins, so nothing plays under an interruption until the last one that holds the player has ended.
 
-- A caller whose deadline passed maps its surface without an answer. An app that then pauses itself before
-  the bridge has answered stays paused at `End`, also when the owner adopts the late reply. The same goes for
-  one that the bridge could not read between the call and an answer given while it was busy.
-- After the answer, a pause the viewer makes in the app itself looks like the app's own, where the bridge has
-  not paused that player: under a `Guard`, or a `Begin` whose pausing is still waiting or was refused. It is
-  undone at `End`. A pause through the bridge is an explicit command and never is.
-- A viewer's pause between the bridge's last read and its answer or its own pause cannot be seen either, and is
-  undone: about 0.1 seconds while the bridge is busy, otherwise the time between two messages.
+A viewer's pause is still undone where the bridge cannot tell it apart:
+
+- **After the answer**, when it reaches the app directly: it looks like the app's own. This concerns a `Guard`,
+  and a `Begin` whose own pause still waits (for a launch, up to 25 seconds) or was refused.
+- **Between the app's last answer and the arrival of the bridge's pause**: one round trip, at most half a second.
+- **After the bridge's pause**, when the viewer plays and pauses again in an app with a control hook before the
+  bridge has read it once: one round trip for an app that announces its changes, up to 2 seconds (longer behind a
+  slow command) for one that does not, and as long as the bridge hangs. An MPRIS player announces both changes,
+  and they count.
+
+The price is that a film sometimes stays paused although the viewer did not pause it, which costs one press:
+
+- The caller's deadline passes without an answer and it maps its surface. An app that then pauses itself stays
+  paused, also when the late reply is adopted and ended.
+- An app pauses itself before it has answered the reading that follows the answer, or does not answer it.
+- The bridge paused the film more than half a second after it asked for its state.
 
 Passive overlays never call `Begin` or `Guard`. Without the bridge on the bus, `pause_media` does nothing
 and the component carries on.
@@ -684,7 +696,9 @@ differently is said below and in section 14.
   settings file that contains the key keeps its meaning, for both values: with `false`, a fullscreen
   `show` without `pause_media` calls `Guard`. Only when the file has no such key does the default for
   fullscreen become `true`.
-- A reason is free text of at most 128 characters. It is fixed for Glance (`glance_fullscreen`,
+- A reason is free text of at most 128 characters. With a longer one `Begin` and `Guard` fail with
+  `org.freedesktop.DBus.Error.InvalidArgs` and start nothing, which looks like an option the bridge does
+  not know (step 4 below), so a caller shortens it first. It is fixed for Glance (`glance_fullscreen`,
   `glance_interactive`), Assist (`assist_speech`) and Ambient (`ambient_manual`). Couchloom Cast
   sends its own (`sound for a cast`).
 

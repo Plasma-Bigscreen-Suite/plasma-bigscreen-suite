@@ -24,6 +24,7 @@ OWNERS = {
 INVALID_OWNER = f"{BRIDGE}.Error.InvalidOwner"  # not one of OWNERS
 UNKNOWN_OWNER = f"{BRIDGE}.Error.UnknownOwner"  # its name is not on the bus
 OPTIONS_LIMIT = 16384  # bytes
+REASON_LIMIT = 128  # characters
 MAX_INTERRUPTIONS = 64  # at a time, of all owners together
 
 
@@ -251,6 +252,8 @@ class FakeBridge:
             raise DBusError(INVALID_OWNER, f"the owner is one of {', '.join(OWNERS)}")
         if not await self._has_owner(name):
             raise DBusError(UNKNOWN_OWNER, f"{owner} is not on the bus")
+        if len(reason) > REASON_LIMIT:
+            raise DBusError(INVALID_ARGS, f"the reason has at most {REASON_LIMIT} characters")
         if len(self.interruptions) >= self.limit:
             raise DBusError(BUSY, f"{self.limit} interruptions are running")
         if self.on_begin is not None:

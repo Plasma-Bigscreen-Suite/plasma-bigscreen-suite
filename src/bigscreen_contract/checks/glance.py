@@ -9,11 +9,20 @@ import uuid
 from collections.abc import Iterator
 from typing import Any
 
+from dbus_next import Message, MessageType
 from dbus_next.errors import DBusError
 
 from .. import spec
 from ..client import Target
-from ..registry import EXPIRY_WINDOW, QUIET_WINDOW, SIGNAL_WINDOW, Skipped, check, expect
+from ..registry import (
+    EXPIRY_WINDOW,
+    QUIET_WINDOW,
+    SIGNAL_WINDOW,
+    ContractViolation,
+    Skipped,
+    check,
+    expect,
+)
 from . import takeover
 from .common import expect_code, expect_ok, with_trusted
 from .takeover import (
@@ -262,6 +271,26 @@ async def _interruption_held(target: Target) -> bool:
     return (await target.state())["interruption"] is True
 
 
+async def _ping_from_bridge(target: Target) -> None:
+    """A barrier: what the component sent the bridge before this call is recorded when it returns.
+
+    D-Bus keeps the order between one sender and one receiver, so this holds for a component that
+    calls `Begin` on the connection that owns its bus name. Nothing that it sends later is waited for.
+    """
+    ping = Message(
+        destination=target.bus_name,
+        path=target.spec.path,
+        interface="org.freedesktop.DBus.Peer",
+        member="Ping",
+    )
+    failed = "the component did not answer org.freedesktop.DBus.Peer.Ping, so Begin cannot be counted"
+    try:
+        reply = await asyncio.wait_for(target.bridge.bus.call(ping), SIGNAL_WINDOW)  # type: ignore[union-attr]
+    except TimeoutError:
+        raise ContractViolation(f"{failed}: no reply within {SIGNAL_WINDOW:g} s") from None
+    expect(reply.message_type == MessageType.METHOD_RETURN, f"{failed}: {reply.error_name}")
+
+
 @check("g5.interruption", "5", components=["glance"], needs=["bridge"])
 async def interruption(target: Target) -> None:
     """Fullscreen with pause_media calls Begin, End after focus is back; passive calls neither."""
@@ -280,8 +309,9 @@ async def interruption(target: Target) -> None:
         return [c for c in bridge.calls if c.member == "Begin"]
 
     # The bridge is on another connection: its record of the call may follow the State just read.
-    missing = "exactly one Begin before the fullscreen overlay, got 0"
-    begins = await target.wait_for(all_begins, SIGNAL_WINDOW, missing)
+    # Waiting for it would also accept a Begin that was sent only after the overlay was shown.
+    await _ping_from_bridge(target)
+    begins = all_begins()
     expect(len(begins) == 1, f"exactly one Begin before the fullscreen overlay, got {len(begins)}")
     expect(begins[0].arguments[0] == "glance", "the owner of Begin must be glance")
     # State and the Begin reply are not ordered by the contract: wait for interruption to follow.
@@ -293,17 +323,20 @@ async def interruption(target: Target) -> None:
     expect(len(began) == 1, "Begin's interruption must be held while the overlay is shown")
     expect_ok(await target.call("dismiss"), "dismiss")
     # An End of an older interruption may come first; wait for the one Begin returned.
+    # Waited for: End comes after focus is given back, which may be after the reply to dismiss.
     ends = await target.wait_for(
-        # Answered, so that what State was during the call has been read.
-        lambda: [c for c in bridge.calls if c.member == "End" and c.arguments[0] == began[0] and c.replied],
+        lambda: [c for c in bridge.calls if c.member == "End" and c.arguments[0] == began[0]],
         SIGNAL_WINDOW,
         f"no End after the dismiss for {began[0]}, the id Begin returned (calls: {_calls(bridge)})",
     )
+    # Answered, so that what State was during the call has been read.
+    await target.wait_for(lambda: ends[0].replied, SIGNAL_WINDOW, "State could not be read during End")
     expect(
         ends[0].observed not in FOCUSED,
         f"End must come after focus is given back (State was {ends[0].observed})",
     )
-    # What was sent before that End has been recorded by now.
+    # What was sent before that End has been recorded by now. A Begin sent after it may still be on
+    # its way; the passive part below then reports it.
     expect(len(all_begins()) == 1, f"exactly one Begin for the overlay, got {len(all_begins())}")
     bridge.calls.clear()
     await show(target, "passive")

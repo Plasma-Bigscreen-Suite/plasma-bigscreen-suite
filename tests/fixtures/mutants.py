@@ -245,6 +245,21 @@ class ShowsStateBeforeReply(GlanceModel):
         await asyncio.sleep(0)  # `Begin` is on its way
 
 
+class BeginsAfterShowing(GlanceModel):
+    """Maps the fullscreen overlay first and calls `Begin` a while later: not allowed."""
+
+    async def _interrupt(self, overlay, presentation):
+        if presentation == "passive":
+            return await super()._interrupt(overlay, presentation)
+        ask = super()._interrupt
+
+        async def later():
+            await asyncio.sleep(0.5)
+            await ask(overlay, presentation)
+
+        self.asked_bridge = asyncio.create_task(later())
+
+
 class EndsBeforeFocus(GlanceModel):
     """Sends End and gives the focus back a little later, without waiting for the answer."""
 

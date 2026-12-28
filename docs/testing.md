@@ -237,6 +237,13 @@ Generated with `bigscreen-contract list --markdown`. Sections are those of contr
 | `g6.forward` | 6 | glance | bridge | A camera with an entity and no sources goes to Home Assistant through the bridge. |
 | `g9.lock` | 9 | glance | lock | Locked: what shows is dismissed; private content and tv-controls are refused. |
 
+`g5.interruption` requires that `Begin` was sent by the time `State` reads `fullscreen`. The bridge
+is on another connection than the kit, so the check first calls `org.freedesktop.DBus.Peer.Ping` on
+the component's bus name from the bridge's connection, and then counts at once: D-Bus keeps the order
+between one sender and one receiver. This assumes that the component calls `Begin` on the connection
+that owns its bus name. A `Begin` sent later is not waited for, and a `Ping` without an answer fails
+the check. It does not show that the component waited for the reply (below).
+
 `c1.arguments.<command>` probes come from `spec.py`: for every argument, a value of each wrong
 JSON type, values just outside each range or length, a string breaking each pattern, a control
 character, `null` (where null is not a valid value), unknown keys inside closed objects, and each

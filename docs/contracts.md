@@ -1123,8 +1123,8 @@ those of a refused reference (below), of `lookup_media` and of the bridge:
 **References.** A `ref` is 22 characters of `[A-Za-z0-9_-]`, random, kept in the integration's memory
 only, and never logged. It is bound to one television, the Home Assistant user of the call (which may be
 none) and its result set. It is valid for 300 seconds and can be used once; the other references of
-its set stay valid. A newer lookup by the same user on the same television retires the older set. A
-`ref` that cannot be used answers `status` `error` with `"clarify": true`, and nothing is sent to the
+its set stay valid. A newer lookup by the same user on the same television that finds something retires the
+older set. A `ref` that cannot be used answers `status` `error` with `"clarify": true`, and nothing is sent to the
 television; the code is `unknown_reference`, `superseded`, `expired`, `wrong_tv`, `wrong_user`, `used`,
 or `stale` (what it named is no longer there). A `glance_request` with the command `select` (section 6)
 redeems its `ref` for the television it came from: the press proves presence there, so the television
@@ -1135,13 +1135,25 @@ so a selection that is refused or cannot be played shows nothing on the televisi
 `show_card` takes exactly one of `card` (section 2 "Cards", without `type`) and `builtin`
 (`now_playing`, `audio_diagnostics`, `media_results`); `result_set` with `media_results`;
 `presentation` (default `passive`, for `media_results` `interactive`; also `auto`: `interactive` for a card of
-more than one page, else `passive`), `position`, `duration` (default 30, for `media_results` 0; on a card with
-`expires`, 0 is replaced by it) and `key` (default `couchloom`). The `expires` of `media_results` is the whole
+more than one page, else `passive`), `position`, `duration` (default 30; 120 for a card of more than one page
+with `auto`; 0 for `media_results`; on a card with `expires`, 0 is replaced by it) and `key` (default
+`couchloom`). The `expires` of `media_results` is the whole
 seconds that its references still work, so by default that card stays as long as something on it can be chosen;
 with less than 5 seconds left the answer is `unknown_reference`. It answers `{"status":
 "shown" | "unavailable" | "error", "code", "overlay_id", "items": <count>, "pages": <count>}`. Codes:
 `glance_absent`, `cards_unsupported`, `layout_unsupported`, `card_too_large`, `locked`,
 `nothing_playing`, `unknown_reference` and the bridge's own.
+
+A card with references takes the remote, so the integration dismisses it, by its `overlay_id`, once it is of no
+more use or in the way of what was opened:
+
+- when `play_reference` for a reference of a set on it answers `playing`, `requested`, `details_opened` or
+  `selection_required` (the film's page is open, for the person to choose a stream);
+- when a newer lookup retires a set on it;
+- when a `youtube` lookup of the user whose results it shows opens its search on that television.
+
+After any other answer of `play_reference` (`unavailable`, `error`) it stays. A choice made with the remote sends
+no dismiss: Glance closes the card itself when that was delivered.
 
 `live_summary` takes `kind` (`alerts`, `radar`, `news`, `scores`, `traffic`) and `show` (boolean,
 default `false`: also show it on the television). It answers `{"status": "ok" | "unavailable" |

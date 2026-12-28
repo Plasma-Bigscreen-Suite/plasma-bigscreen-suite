@@ -536,8 +536,9 @@ Owned by the bridge, which already pauses and resumes players with receipts
 
 - `Begin(s owner, s reason) -> s id`: `owner` is `glance`, `ambient`, `assist` or `cast`
   (Couchloom Cast, section 14). The bridge reads
-  every player, pauses those that are playing, and records a receipt per paused player under this
-  interruption. Returns at once with an id even when nothing was playing.
+  every player, pauses those that are playing (never Music Assistant's player, which is neither held nor
+  paused), and records a receipt per paused player under this interruption. Returns
+  at once with an id even when nothing was playing.
 - `End(s id)`: removes the interruption. A player is resumed only if a receipt of this bridge
   still exists for it ("Whose pause it was" below), its content identity is unchanged, it is still
   paused, and **no other** interruption holds a receipt for it. A player the user paused, stopped, changed or resumed
@@ -597,18 +598,21 @@ viewer's too, also while it or `Begin` waits for a launch, when the launch has o
 An interruption also takes over every player that another one has paused, also when the player pauses while it
 begins, so that ending the other one does not start it.
 
-What remains depends on how soon the bridge learns of a pause made in the app itself. Stremio TV and MPRIS players
-publish it at the change; the state of Flimmer trails by up to 0.5 seconds, that of VacuumTube without its MPRIS
-player by up to 1 second, and any app that is busy or hangs by longer. The viewer's pause is undone:
+What remains depends on how soon the bridge learns of a pause made in the app itself. Stremio TV publishes it at
+the change, and an MPRIS player, also VacuumTube's, tells it as soon as it announces it. The state of Flimmer, which
+has no MPRIS player, trails by up to 0.5 seconds, that of VacuumTube without its MPRIS player by up to 1 second, and
+any app that is busy or hangs by longer, which the bridge cannot tell. The viewer's pause is undone:
 
 - **Just before the bridge's pause, or before the answer**, when the bridge does not know of it yet as it sends its
   own pause or reads the player after the answer: the delay above plus one round trip. The half second limits the
-  sending of the bridge's pause, not how long the app then takes to act on it.
+  sending of the bridge's pause, not how long the app then takes to act on it: a viewer's pause that the app
+  handles first is taken for the bridge's.
 - **After the answer**, when it reaches the app directly: it looks like the app's own. This concerns a `Guard`,
   and a `Begin` whose own pause still waits (for a launch, up to 25 seconds) or was refused.
 - **After the bridge's pause**, when the viewer plays and pauses again before the bridge has seen it play. Where an
-  MPRIS player announces both, they count. Otherwise the time is one round trip for Stremio TV, up to 0.5 seconds
-  more for Flimmer, up to 3 seconds for VacuumTube (longer behind a slow command), or as long as the bridge hangs.
+  MPRIS player announces both, they count, also when the bridge hung meanwhile. Without one it is one round trip
+  for Stremio TV and up to 0.5 seconds more for Flimmer, or as long as the bridge hangs, and up to 3 seconds for
+  VacuumTube, longer behind a slow command.
 
 The price is that some films stay paused although the viewer did not pause them, which costs one press:
 
@@ -643,14 +647,14 @@ bridge repeats the value as `audio_open` on its `apps` and `sessions` entries (s
 means the application does not say, as with every player known only through MPRIS.
 
 **The bridge.** D-Bus has no optional arguments, so `Begin` and `End` also exist with one more
-argument, `options`, a JSON object:
+argument, `options`, a JSON object of at most 16 KiB:
 
 - `Begin(s owner, s reason, s options) -> s result` with `{"release_audio": true}`: as `Begin`,
   but the playing players also close their audio output where the application can, and so does a
   player that is already paused and reports `audio_open: true` (without a receipt: it was not
   playing, so nothing resumes it). The result is a JSON object: `{"interruption_id", "players":
-  [{"player", "app", "released"}]}`. `released` is `true` (closed), `false` (not confirmed in time)
-  or `null` (the application cannot tell). An empty list means nothing was playing and nothing
+  [{"player", "app", "released"}]}`. `released` is `true` (closed), `false` (not closed in
+  time, or playing again) or `null` (the application cannot tell). An empty list means nothing was playing and nothing
   reported an open output.
 - It replies when every application that can tell has closed its output, and within 3 seconds in
   any case. Callers time out no sooner than 4 seconds. `Begin` without options still replies
@@ -658,8 +662,9 @@ argument, `options`, a JSON object:
 - `End(s id, s options)` with `{"resume": bool}`, which `Begin` takes too: see "Whether the players
   may resume".
 - `List` adds `"release_audio": true` and `"released": {"<player>": true | false | null}` to such an
-  interruption, read at that moment, and `"resume": bool` to one whose `Begin` gave it.
-- Unknown or mistyped options fail with `org.freedesktop.DBus.Error.InvalidArgs`.
+  interruption, read at that moment, and `"resume": bool` to one whose `Begin` gave it. `released` has only the
+  players that are still the interruption's own.
+- Unknown, mistyped or longer options fail with `org.freedesktop.DBus.Error.InvalidArgs`.
 - Over the WebSocket, `interrupt_begin` takes `release_audio` and `resume`, and `interrupt_end`
   takes `resume`, all boolean, with the same result.
 
@@ -705,9 +710,9 @@ differently is said below and in section 14.
   settings file that contains the key keeps its meaning, for both values: with `false`, a fullscreen
   `show` without `pause_media` calls `Guard`. Only when the file has no such key does the default for
   fullscreen become `true`.
-- A reason is free text of at most 128 characters. With a longer one `Begin` and `Guard` fail with
-  `org.freedesktop.DBus.Error.InvalidArgs` and start nothing, which looks like an option the bridge does
-  not know (step 4 below), so a caller shortens it first. It is fixed for Glance (`glance_fullscreen`,
+- A reason is free text of at most 128 characters; the bridge removes control characters. With a longer
+  one `Begin` and `Guard` fail with `org.freedesktop.DBus.Error.InvalidArgs` and start nothing, which looks
+  like an option the bridge does not know (step 4 below), so a caller shortens it first. It is fixed for Glance (`glance_fullscreen`,
   `glance_interactive`), Assist (`assist_speech`) and Ambient (`ambient_manual`). Couchloom Cast
   sends its own (`sound for a cast`).
 

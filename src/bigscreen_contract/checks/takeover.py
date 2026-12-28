@@ -171,11 +171,13 @@ async def expect_late_reply(
 async def _starts(target: Target, starting: asyncio.Task, command: str) -> Call:
     """The `Begin` of a session that must start, whatever the bridge says; Skipped when none can."""
     message = "no Begin reached the bridge"
+    deadline = time.monotonic() + SIGNAL_WINDOW
     await target.wait_for(lambda: _openings(target) or starting.done(), SIGNAL_WINDOW, message)
     reply = await starting
     if reply.code == "unavailable":
         raise Skipped(f"{command} is unavailable here")
-    expect(_openings(target), message)
+    # The reply may be here before the bridge, on its own connection, has recorded the call.
+    await target.wait_for(lambda: _openings(target), max(0.0, deadline - time.monotonic()), message)
     expect(reply.ok, f"{command} must go on without the bridge's reply, got {reply.code}")
     return _openings(target)[0]
 

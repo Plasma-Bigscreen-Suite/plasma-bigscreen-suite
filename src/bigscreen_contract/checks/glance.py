@@ -275,7 +275,13 @@ async def interruption(target: Target) -> None:
     request = note_content("media", presentation="fullscreen", pause_media=True)
     expect_ok(await target.call("show", **request), "show fullscreen with pause_media")
     await target.wait_state("fullscreen")
-    begins = [c for c in bridge.calls if c.member == "Begin"]
+
+    def all_begins() -> list[Any]:
+        return [c for c in bridge.calls if c.member == "Begin"]
+
+    # The bridge is on another connection: its record of the call may follow the State just read.
+    missing = "exactly one Begin before the fullscreen overlay, got 0"
+    begins = await target.wait_for(all_begins, SIGNAL_WINDOW, missing)
     expect(len(begins) == 1, f"exactly one Begin before the fullscreen overlay, got {len(begins)}")
     expect(begins[0].arguments[0] == "glance", "the owner of Begin must be glance")
     # State and the Begin reply are not ordered by the contract: wait for interruption to follow.
@@ -288,7 +294,8 @@ async def interruption(target: Target) -> None:
     expect_ok(await target.call("dismiss"), "dismiss")
     # An End of an older interruption may come first; wait for the one Begin returned.
     ends = await target.wait_for(
-        lambda: [c for c in bridge.calls if c.member == "End" and c.arguments[0] == began[0]],
+        # Answered, so that what State was during the call has been read.
+        lambda: [c for c in bridge.calls if c.member == "End" and c.arguments[0] == began[0] and c.replied],
         SIGNAL_WINDOW,
         f"no End after the dismiss for {began[0]}, the id Begin returned (calls: {_calls(bridge)})",
     )
@@ -296,6 +303,8 @@ async def interruption(target: Target) -> None:
         ends[0].observed not in FOCUSED,
         f"End must come after focus is given back (State was {ends[0].observed})",
     )
+    # What was sent before that End has been recorded by now.
+    expect(len(all_begins()) == 1, f"exactly one Begin for the overlay, got {len(all_begins())}")
     bridge.calls.clear()
     await show(target, "passive")
     await target.wait_state("passive")

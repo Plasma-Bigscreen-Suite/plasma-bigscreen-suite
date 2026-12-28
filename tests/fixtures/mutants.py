@@ -220,6 +220,41 @@ class NoBegin(GlanceModel):
         return await super()._arrive(overlay)
 
 
+class TakesTwice(GlanceModel):
+    async def _interrupt(self, overlay, presentation):
+        await super()._interrupt(overlay, presentation)
+        if overlay.interruption and self.interruptions is not None:
+            await self.interruptions.guard("glance", "again")
+            await self.interruptions.begin("glance", "again")
+
+
+class TakesAgainAtDismiss(GlanceModel):
+    """A second Begin once the first has long been counted."""
+
+    async def settle(self):
+        if self.pending_ends and self.interruptions is not None:
+            await self.interruptions.begin("glance", "again")
+        await super().settle()
+
+
+class ShowsStateBeforeReply(GlanceModel):
+    """Shows State while `Begin` still waits for its answer, which the contract allows."""
+
+    async def _interrupt(self, overlay, presentation):
+        self.asked_bridge = asyncio.create_task(super()._interrupt(overlay, presentation))
+        await asyncio.sleep(0)  # `Begin` is on its way
+
+
+class EndsBeforeFocus(GlanceModel):
+    """Sends End and gives the focus back a little later, without waiting for the answer."""
+
+    async def _dismiss(self, overlay):
+        if overlay.interruption and self.interruptions is not None:
+            self.ending = asyncio.create_task(self.interruptions.end(overlay.interruption))
+            await asyncio.sleep(0.1)
+        await super()._dismiss(overlay)
+
+
 class NeverReportsInterruption(GlanceModel):
     def extra_state(self):
         return {**super().extra_state(), "interruption": False}
@@ -470,6 +505,14 @@ class SpeaksBeforeReply(AssistModel):
 class AssistTakesNothing(AssistModel):
     async def take_sound(self, reason):
         pass
+
+
+class AssistAnswersBeforeBegin(AssistModel):
+    """Answers `activate` while `Begin` still waits for its answer."""
+
+    async def take_sound(self, reason):
+        self.asked_bridge = asyncio.create_task(super().take_sound(reason))
+        await asyncio.sleep(0)  # `Begin` is on its way
 
 
 class AssistPlainBegin(AssistModel):
@@ -901,6 +944,8 @@ MUTANTS = {
     "KeyDoesNotReplace": (KeyDoesNotReplace, None, "g2.key-replace", "must not queue another"),
     "LowPriorityPreempts": (LowPriorityPreempts, None, "g2.queue", "the next shown must be q1"),
     "NoBegin": (NoBegin, None, "g5.interruption", "exactly one Begin"),
+    "TakesTwice": (TakesTwice, None, "g5.interruption", "exactly one Begin"),
+    "TakesAgainAtDismiss": (TakesAgainAtDismiss, None, "g5.interruption", "exactly one Begin"),
     "NoEnd": (NoEnd, None, "g5.interruption", "no End after the dismiss"),
     "EndsWrongId": (EndsWrongId, None, "g5.interruption", "End('fake-other',)"),
     "EndsAtOnce": (EndsAtOnce, None, "g5.interruption", "must be held while the overlay is shown"),

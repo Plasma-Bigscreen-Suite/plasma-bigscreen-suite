@@ -289,7 +289,7 @@ text message.
 - Mapping and focus (section 9: State before the focus surface is mapped, Begin before mapping,
   stacking): there is no compositor in the kit. These belong to the cross-repository tests under
   a headless KWin.
-- Whether a fullscreen experience that a person opened is protected from preemption. The kit's requests come
+- What may come over an overlay that a person opened (section 2, "Queueing"). The kit's requests come
   from its own connection, which counts as a person; only `glance.takeover_under_passive` sends its overlays
   from the connection that owns the bridge's name, as an automation.
 - Idle activation of Ambient (needs idle time and real players) and the 6-hour interruption expiry.

@@ -509,6 +509,20 @@ async def test_minimized_over_one_that_needs_it_keeps_the_takeover(glance, ask, 
     assert shown(glance) == ("below", "fullscreen") and names(port) == calls
 
 
+async def test_the_takeover_ends_with_the_one_below_that_it_was_kept_for(glance, ask, port):
+    take = port.take
+    unanswered(port, glance)
+    below = await ask("show", **BELOW)
+    port.take = take
+    await ask("show", **over("interactive"))
+    await ask("expand")
+    await ask("minimize")  # the one on screen has the takeover, and only the one below needs it
+    await ask("dismiss", overlay_id=below["overlay_id"])
+    assert names(port) == ["asked", "guard", "take", "end", "guard", "end"]
+    assert port.calls[-1][1] == "i3" and glance.state == "interactive"
+    assert glance.get_state()["sound"] is None and glance.get_state()["interruption"] is True
+
+
 async def test_minimized_without_a_guard_keeps_the_takeover(glance, ask, port):
     await expanded(ask)
 

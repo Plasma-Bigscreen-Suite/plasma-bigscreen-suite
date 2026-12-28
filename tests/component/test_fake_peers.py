@@ -19,7 +19,7 @@ from bigscreen_contract.fakes.mpris import FakePlayer
 from bigscreen_contract.fakes.screensaver import FakeScreenSaver
 from bigscreen_contract.fakes.service import BRIDGE, BRIDGE_PATH, BridgePorts, NameTaken
 
-from .kit import fake_target, make
+from .kit import ORIGIN, fake_target, make
 from .support import dbus_call, execute, get_property, watch
 
 
@@ -804,27 +804,60 @@ async def test_a_component_reconciles_when_it_starts(bridge, private_bus, client
     other.disconnect()
 
 
+@pytest.mark.parametrize("second", ["call", "call_as_bridge"])
 @pytest.mark.parametrize(
-    "first, second, expand, preempted",
+    "first, size, expand, above, preempted",
     [
-        ("call", "call_as_bridge", False, False),  # a person opened it
-        ("call", "call", False, False),
-        ("call_as_bridge", "call", False, True),
-        ("call_as_bridge", "call_as_bridge", False, True),
-        ("call_as_bridge", "call_as_bridge", True, False),  # a person expanded it
+        # A person opened it. Only another fullscreen overlay comes over it, and only when it is fullscreen.
+        ("call", "fullscreen", False, "fullscreen", True),
+        ("call", "fullscreen", False, "interactive", False),
+        ("call", "fullscreen", False, "passive", False),
+        ("call", "interactive", False, "fullscreen", False),
+        ("call", "interactive", False, "passive", False),
+        ("call", "passive", False, "passive", True),  # it has no keyboard
+        # A person expanded what the bridge showed.
+        ("call_as_bridge", "passive", True, "fullscreen", True),
+        ("call_as_bridge", "passive", True, "passive", False),
+        # Nobody's.
+        ("call_as_bridge", "fullscreen", False, "passive", True),
+        ("call_as_bridge", "interactive", False, "passive", True),
     ],
 )
-async def test_what_a_person_has_fullscreen_is_not_preempted(first, second, expand, preempted):
+async def test_what_comes_over_an_overlay_that_a_person_has(first, size, expand, above, preempted, second):
     async with fake_target(make(GlanceModel)) as (target, model):
         shown = {"content": {"type": "notification", "title": "low"}, "priority": 10, "key": "low"}
-        size = "passive" if expand else "fullscreen"
         await getattr(target, first)("show", **shown, presentation=size)
         if expand:
             await target.call("expand")
             await target.call_as_bridge("show", **shown)  # new content, still expanded by a person
         high = {"type": "notification", "title": "high"}
-        await getattr(target, second)("show", content=high, priority=90)
+        await getattr(target, second)("show", content=high, priority=90, presentation=above)
         assert model.active.title == ("high" if preempted else "low") and len(model.queue) == 1
+        if preempted:
+            await target.call("dismiss")
+            assert model.active.title == "low" and model.queue == []
+
+
+@pytest.mark.parametrize("command", ["show", "open"])
+async def test_the_camera_that_a_person_asked_for_is_theirs(command):
+    """The bridge brings the answer to a request that was made on the television (section 2)."""
+    async with fake_target(make(GlanceModel)) as (target, model):
+        entity = {"entity": "camera.door"}
+        ready = {**entity, "sources": [{"kind": "snapshot", "url": f"{ORIGIN}/s"}]}
+
+        def asked(camera):
+            if command == "show":
+                return {"content": {"type": "camera", **camera}, "presentation": "fullscreen"}
+            return {"experience": "camera", "params": camera}
+
+        assert (await target.call(command, **asked(entity))).result["forwarded"] is True
+        await target.call_as_bridge(command, **asked({**ready, "entity": "camera.other"}))
+        assert not model.active.person
+        await target.call("dismiss")
+        for theirs in (True, False):  # one request, one answer
+            await target.call_as_bridge(command, **asked(ready))
+            assert model.active.person is theirs
+            await target.call("dismiss")
 
 
 async def test_new_content_says_anew_who_opened_it():

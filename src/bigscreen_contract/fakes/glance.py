@@ -95,6 +95,7 @@ class GlanceModel(ComponentModel):
         self.default_pause_media = default_pause_media
         self.active: Overlay | None = None
         self.queue: list[Overlay] = []
+        self.forwarded: list[list[str]] = []  # the cameras of each request that waits for its answer
         self.opening = False  # an overlay is on its way to the screen or to another size
         self._ids = itertools.count(1)
         self._selecting = False
@@ -214,9 +215,24 @@ class GlanceModel(ComponentModel):
         )
         return bool(reply and reply.get("ok"))
 
-    async def _forward(self, command: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    def _entities(self, content: dict[str, Any]) -> list[str]:
+        cameras = content.get("cameras", [content])
+        return [camera["entity"] for camera in cameras if "entity" in camera]
+
+    def _answers_a_person(self, content: dict[str, Any]) -> bool:
+        """Whether this is the camera of a request that was forwarded; that one is answered then."""
+        entities = self._entities(content)
+        if FROM_PERSON.get() or entities not in self.forwarded:
+            return False
+        self.forwarded.remove(entities)
+        return True
+
+    async def _forward(
+        self, command: str, arguments: dict[str, Any], content: dict[str, Any]
+    ) -> dict[str, Any]:
         if not await self._request(command, arguments):
             raise Refusal("unavailable", "no Home Assistant client is connected to the bridge")
+        self.forwarded.append(self._entities(content))
         return {"overlay_id": None, "forwarded": True}
 
     async def _show(self, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -240,7 +256,7 @@ class GlanceModel(ComponentModel):
             raise Refusal("locked", "the session is locked")
         self._check_urls(content)
         if self._needs_resolving(experience, content.get("params", content)):
-            return await self._forward("show", arguments)
+            return await self._forward("show", arguments, content.get("params", content))
         overlay = Overlay(
             overlay_id="",
             key=arguments.get("key"),
@@ -254,6 +270,7 @@ class GlanceModel(ComponentModel):
             experience=experience,
             refs=refs,
         )
+        overlay.person = overlay.person or self._answers_a_person(content.get("params", content))
         return await self._arrive(overlay)
 
     async def _open(self, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -264,7 +281,7 @@ class GlanceModel(ComponentModel):
             raise Refusal("locked", "the session is locked")
         self._check_urls(params)
         if self._needs_resolving(experience, params):
-            return await self._forward("open", arguments)
+            return await self._forward("open", arguments, params)
         overlay = Overlay(
             overlay_id="",
             key=None,
@@ -278,6 +295,7 @@ class GlanceModel(ComponentModel):
             experience=experience,
             direct=True,
         )
+        overlay.person = overlay.person or self._answers_a_person(params)
         return await self._arrive(overlay)
 
     async def _arrive(self, overlay: Overlay) -> dict[str, Any]:
@@ -294,11 +312,7 @@ class GlanceModel(ComponentModel):
                     self._restart(existing, overlay.duration)
                     return {"overlay_id": existing.overlay_id}
         active = self.active
-        preempts = (
-            active is not None
-            and overlay.priority > active.priority
-            and not (active.person and active.presentation == "fullscreen")
-        )
+        preempts = active is not None and self._preempts(overlay, active)
         if active is not None and not preempts:
             if len(self.queue) >= self.MAX_QUEUED:
                 raise Refusal("busy", f"{self.MAX_QUEUED} overlays are already queued")
@@ -323,6 +337,14 @@ class GlanceModel(ComponentModel):
             self._suspend(active)  # type: ignore[arg-type]
         await self.settle()
         return {"overlay_id": overlay.overlay_id}
+
+    def _preempts(self, overlay: Overlay, active: Overlay) -> bool:
+        if overlay.priority <= active.priority:
+            return False
+        if not (active.person and active.focused):
+            return True
+        # What a person opened gives way only full screen to full screen, and comes back (section 2).
+        return active.presentation == overlay.presentation == "fullscreen"
 
     def _target(self, arguments: dict[str, Any]) -> Overlay:
         wanted = arguments.get("overlay_id")
@@ -482,11 +504,18 @@ class GlanceModel(ComponentModel):
 
     async def _drop(self, overlay: Overlay) -> None:
         """Remove `overlay` from the queue; the bridge is asked before its takeover is ended."""
+        active, holder = self.active, self._holder()
+        needed = overlay.suspended and self._takes(overlay, overlay.presentation)
         self.queue.remove(overlay)
-        active = self.active
-        downgrade = overlay.holds_take and active is not None and active.focused and not self._needed(overlay)
-        if downgrade:  # the one on screen has the takeover until its guard is answered
-            self._pass(overlay, active)  # type: ignore[arg-type]
+        downgrade = (
+            needed
+            and holder is not None
+            and active is not None
+            and active.focused
+            and not self._needed(overlay)
+        )
+        if downgrade and holder is not active:  # which has it until its guard is answered
+            self._pass(holder, active)  # type: ignore[arg-type]
         self._hand_on(overlay)
         if downgrade:
             await self._interrupt(active, active.presentation)  # type: ignore[arg-type,union-attr]
@@ -611,6 +640,7 @@ class GlanceModel(ComponentModel):
             self.active = None
 
     def reset(self) -> None:
+        self.forwarded.clear()
         self._clear_queue()
         if self.active is not None:
             self._leave(self.active)

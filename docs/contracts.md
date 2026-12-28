@@ -105,7 +105,7 @@ Commands:
 | `expand` | `overlay_id` optional (default: the active overlay) | `{}`; `invalid_request` for an overlay shown with `expandable: false` |
 | `minimize` | `overlay_id` optional | `{}`; an expanded overlay goes back to the presentation it was expanded from; a fullscreen experience opened directly is dismissed instead |
 | `dismiss` | `overlay_id` optional (default: the overlay accepted last for the screen, also while it waits for the bridge and is not mapped yet; the one it preempts then stays); `all` bool | `{}` |
-| `toggle` | none | passive → fullscreen, fullscreen → passive or dismissed; `not_found` when idle |
+| `toggle` | none | passive → fullscreen, else as `minimize`; `not_found` when idle |
 | `get_state` | none | above |
 
 `content` objects (closed list of `type`; a newer Glance also has `card`, "Cards" below):
@@ -135,9 +135,13 @@ Queueing: one overlay is visible at a time. A `show` with the `key` of the activ
 overlay replaces it in place: the new content's `duration` (and the `expires` of a card) applies, and
 the time starts again. A higher `priority` preempts the active overlay, which goes back to
 the head of the queue with its remaining time, *suspended*. Equal or lower priority queues first-in first-out,
-at most 8; a ninth is refused with `busy`. A fullscreen experience opened by a person (remote,
-voice, command line: every D-Bus client but the bridge counts as one) is never preempted; overlays that
-arrive meanwhile queue.
+at most 8; a ninth is refused with `busy`.
+
+What a person opened or expanded gives way less easily while it has the keyboard. An `interactive` overlay of
+theirs is never preempted. A `fullscreen` one is preempted only by another `fullscreen` overlay of higher
+priority, as when a doorbell comes over a profile card; when that one is gone, theirs returns. Everything else
+that arrives meanwhile queues. Every D-Bus client but the bridge counts as a person (remote, voice, command
+line), and so does the answer that the bridge brings to a camera request made on the television (section 6).
 
 Experience registry (built-in ids): `camera` (`params`: a `camera` content object without `type`),
 `cameras` (`params.cameras`: 2..6 camera objects, grid), `tv-controls` (no params), `image`,
@@ -788,6 +792,11 @@ Ambient and Assist do this:
    A late reply that arrives when what asked is gone is ended at once, exactly once. The one exception: the
    owner may adopt it for its current session, overlay or exchange, when that asked for the sound output too
    and holds none. It is then ended once, when that one ends.
+
+   An overlay counts as active also while it is suspended. One that was minimized and no longer needs the sound
+   does not: a late reply to its take is ended, unless it stands in for a `Guard` that the overlay needs and
+   does not have. Whether the owner reconciles as soon as it was minimized, or only when it is gone, is its
+   choice.
 3. When what asked ends and no reply has arrived, the call no longer counts as unanswered. The owner
    reconciles at once: it waits neither for the late reply nor for the D-Bus error that comes after 30
    seconds. While an overlay on screen has the keyboard, this `List` may wait ("Reconciling" below). When a

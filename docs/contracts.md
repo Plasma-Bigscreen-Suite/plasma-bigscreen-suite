@@ -539,14 +539,15 @@ Owned by the bridge, which already pauses and resumes players with receipts
   every player, pauses those that are playing, and records a receipt per paused player under this
   interruption. Returns at once with an id even when nothing was playing.
 - `End(s id)`: removes the interruption. A player is resumed only if a receipt of this bridge
-  still exists for it, its content identity is unchanged, it is still paused, and **no other**
-  interruption holds a receipt for it. A player the user paused, stopped, changed or resumed
+  still exists for it ("Whose pause it was" below), its content identity is unchanged, it is still
+  paused, and **no other** interruption holds a receipt for it. A player the user paused, stopped, changed or resumed
   meanwhile is left alone and its receipts are dropped. Unknown id: no error, nothing happens. An
   owner can also ask that its players stay paused ("Whether the players may resume" below).
 - `Guard(s owner, s reason) -> s id`: for a surface that takes keyboard focus without wanting
   media paused (TV controls, an expanded camera with `pause_media` off). The bridge records the
   players that are playing and pauses nothing. `End` resumes those that paused **themselves**
-  meanwhile (an application that pauses when it loses focus), under the same conditions as above.
+  after `Guard` was answered (an application that pauses when it loses focus), under the same conditions
+  as above.
 - `Begin` and `Guard` also take on the players that another interruption has paused and still holds. Ending
   that one then does not resume them: they resume when the last interruption that holds them ends, also when
   that is a `Guard`.
@@ -556,7 +557,8 @@ Owned by the bridge, which already pauses and resumes players with receipts
   than 1.5 seconds.
 - The owner is identified by its well-known name (`org.bigscreen.Glance`, `.Ambient`, `.Assist`,
   `.Cast`),
-  not by the calling connection. `Begin` or `Guard` for an owner whose name is not on the bus
+  not by the calling connection. `Begin` or `Guard` for any other `owner` fails with the D-Bus error
+  `org.bigscreen.Bridge.Error.InvalidOwner`. For an owner whose name is not on the bus it
   fails with the D-Bus error `org.bigscreen.Bridge.Error.UnknownOwner`. When that name loses its
   owner, its interruptions are ended as if `End(s id)` was called, so a crashed component never
   leaves the television paused, unless it asked for that at `Begin`. An interruption older than
@@ -570,8 +572,32 @@ Owned by the bridge, which already pauses and resumes players with receipts
 
 Order matters for apps that pause themselves when they lose focus (Stremio TV does): a component
 calls `Begin` and waits for the reply **before** it maps a surface that takes keyboard focus, and
-calls `End` **after** it has given focus back. The bridge counts a pause the app made itself
-between `Begin` and `End` as the bridge's own, because the player was playing at `Begin`.
+calls `End` **after** it has given focus back.
+
+**Whose pause it was.** Since the next release of the bridge, a pause gives a receipt, so that `End` may undo
+it, only in two cases:
+
+- the bridge sent the pause itself, to a player it had read as playing right before;
+- the player paused **after** `Begin` or `Guard` was answered, and the bridge knows that it played until then:
+  it read it as playing after the call came in, or an MPRIS player announced the pause after the answer. This
+  is the app that loses the focus: its caller maps nothing before the answer.
+
+Every other pause counts as the viewer's: the player is not held and nothing starts it. That is so when it was
+paused before the call although the bridge last knew it as playing, and while the call was unanswered, for
+example because the bridge hung. With `release_audio` its open output is still closed. In doubt a film stays
+paused: that costs one press, while a film that starts by itself is wrong. (Bridges up to 0.15.1 undo any
+pause they find between `Begin` and `End`, also the viewer's.)
+
+What follows from it:
+
+- A caller whose deadline passed maps its surface without an answer. An app that then pauses itself before
+  the bridge has answered stays paused at `End`, also when the owner adopts the late reply. The same goes for
+  one that the bridge could not read between the call and an answer given while it was busy.
+- After the answer, a pause the viewer makes in the app itself looks like the app's own, where the bridge has
+  not paused that player: under a `Guard`, or a `Begin` whose pausing is still waiting or was refused. It is
+  undone at `End`. A pause through the bridge is an explicit command and never is.
+- A viewer's pause between the bridge's last read and its answer or its own pause cannot be seen either, and is
+  undone: about 0.1 seconds while the bridge is busy, otherwise the time between two messages.
 
 Passive overlays never call `Begin` or `Guard`. Without the bridge on the bus, `pause_media` does nothing
 and the component carries on.
@@ -668,7 +694,8 @@ differently is said below and in section 14.
    timeout of 4.5 seconds. `resume` is `true` for Glance, Assist and Ambient. Couchloom Cast gives its
    setting, by default `false`, which then also holds if it crashes.
 2. Wait for the reply, or for the timeout, before mapping the surface that takes the keyboard and
-   before making any sound. Assist may listen meanwhile: its overlay takes no keyboard.
+   before making any sound. Assist may listen meanwhile: its overlay takes no keyboard. After a
+   timeout an app that pauses itself may stay paused ("Whose pause it was").
    The one exception is AirPlay in Couchloom Cast: the receiver asks when the AirPlay
    session shows up and cannot hold UxPlay back, so the first moments may be silent.
 3. The output is `busy` when any `released` is `false`, else `unknown` when any is `null`, else `free`.

@@ -6,7 +6,14 @@ from dbus_next import MessageType
 from dbus_next.errors import DBusError
 
 from bigscreen_contract import spec
-from bigscreen_contract.fakes.bridge import BUSY, INVALID_ARGS, UNKNOWN_METHOD, UNKNOWN_OWNER, FakeBridge
+from bigscreen_contract.fakes.bridge import (
+    BUSY,
+    INVALID_ARGS,
+    INVALID_OWNER,
+    UNKNOWN_METHOD,
+    UNKNOWN_OWNER,
+    FakeBridge,
+)
 from bigscreen_contract.fakes.glance import GlanceModel
 from bigscreen_contract.fakes.mpris import FakePlayer
 from bigscreen_contract.fakes.screensaver import FakeScreenSaver
@@ -35,8 +42,10 @@ async def interruptions(client, member, signature="", body=()):
 async def test_begin_needs_the_owner_on_the_bus(bridge, client):
     reply = await interruptions(client, "Begin", "ss", ["glance", "x"])
     assert reply.message_type == MessageType.ERROR and reply.error_name == UNKNOWN_OWNER
-    reply = await interruptions(client, "Begin", "ss", ["nobody", "x"])
-    assert reply.error_name == UNKNOWN_OWNER
+    for member in ("Begin", "Guard"):
+        reply = await interruptions(client, member, "ss", ["nobody", "x"])
+        assert reply.error_name == INVALID_OWNER
+    assert bridge.interruptions == {}
 
 
 async def test_begin_guard_end_list_and_hooks(bridge, client):
@@ -635,7 +644,7 @@ async def test_a_full_bridge_answers_busy(bridge, client):
     ):
         reply = await interruptions(client, member, "s" * len(body), body)
         assert reply.message_type == MessageType.ERROR and reply.error_name == BUSY
-    assert (await interruptions(client, "Begin", "ss", ["nobody", "x"])).error_name == UNKNOWN_OWNER
+    assert (await interruptions(client, "Begin", "ss", ["nobody", "x"])).error_name == INVALID_OWNER
     assert list(bridge.interruptions) == [held] and bridge.calls[1].replied is None
     await interruptions(client, "End", "s", [held])
     assert (await interruptions(client, "Guard", "ss", ["glance", "x"])).body[0] in bridge.interruptions

@@ -21,7 +21,8 @@ OWNERS = {
     "assist": "org.bigscreen.Assist",
     "cast": "org.bigscreen.Cast",  # Couchloom Cast, section 14
 }
-UNKNOWN_OWNER = f"{BRIDGE}.Error.UnknownOwner"
+INVALID_OWNER = f"{BRIDGE}.Error.InvalidOwner"  # not one of OWNERS
+UNKNOWN_OWNER = f"{BRIDGE}.Error.UnknownOwner"  # its name is not on the bus
 OPTIONS_LIMIT = 16384  # bytes
 MAX_INTERRUPTIONS = 64  # at a time, of all owners together
 
@@ -151,11 +152,12 @@ class FakeBridge:
     It has no WebSocket either: `forward_card` is what the bridge decides about the card of a
     `glance_show`, and `forwarded` lists the cards that would reach Glance.
 
-    It has no players. `sound` is what `Begin` answers as `players` when asked for the sound, and
-    `ended` lists each interruption that ended with the `resume` that applied: what `End` said, else
-    what `Begin` said, else None. `begin_options` are the options `Begin` knows: without `resume` it
-    acts as an older bridge, and None is a bridge without the forms with options. With `limit`
-    interruptions running, `Begin` and `Guard` answer `Busy`.
+    It has no players, so it does not decide whose pause it was (section 5). What a component owes that
+    rule is to map nothing before the answer, whose time is a call's `replied`. `sound` is what `Begin`
+    answers as `players` when asked for the sound, and `ended` lists each interruption that ended with
+    the `resume` that applied: what `End` said, else what `Begin` said, else None. `begin_options` are
+    the options `Begin` knows: without `resume` it acts as an older bridge, and None is a bridge without
+    the forms with options. With `limit` interruptions running, `Begin` and `Guard` answer `Busy`.
     """
 
     def __init__(self, bus: MessageBus) -> None:
@@ -245,7 +247,9 @@ class FakeBridge:
         entry = self.record(member, owner, reason)
         entry.options = options
         name = OWNERS.get(owner)
-        if name is None or not await self._has_owner(name):
+        if name is None:
+            raise DBusError(INVALID_OWNER, f"the owner is one of {', '.join(OWNERS)}")
+        if not await self._has_owner(name):
             raise DBusError(UNKNOWN_OWNER, f"{owner} is not on the bus")
         if len(self.interruptions) >= self.limit:
             raise DBusError(BUSY, f"{self.limit} interruptions are running")

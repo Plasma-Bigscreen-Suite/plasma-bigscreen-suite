@@ -125,11 +125,19 @@ async def until(probe, seconds: float, what: str):
         await asyncio.sleep(0.02)
 
 
+# The last released bridge that plays a film the viewer paused while it hung.
+LAST_UNSURE = (0, 15, 1)
+
+
+def is_release_up_to(tv, repository: str, last: tuple[int, int, int]) -> bool:
+    release = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", tv.built[repository].ref)
+    return bool(release) and tuple(map(int, release.groups())) <= last
+
+
 def lacks_takeover(tv, repository: str, what: str) -> None:
     """Skip with an older release in the set; a branch or a newer release must know the policy."""
     ref = tv.built[repository].ref
-    release = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", ref)
-    if release and tuple(map(int, release.groups())) <= LAST_WITHOUT[repository]:
+    if is_release_up_to(tv, repository, LAST_WITHOUT[repository]):
         pytest.skip(f"{repository} {ref} {what}: an older release")
     pytest.fail(f"{repository} {ref} {what}")
 
@@ -153,6 +161,16 @@ async def require_takeover(tv, components) -> None:
         )
         if reply.error_name in (UNKNOWN_METHOD, INVALID_ARGS):
             lacks_takeover(tv, "bigscreen-bridge", "does not know release_audio and resume")
+
+
+async def watching_a_bridge_that_hangs(tv, owner):
+    """`watching`, and the bridge is stopped. For what a newer bridge decides (section 5, "Whose pause it
+    was")."""
+    if is_release_up_to(tv, "bigscreen-bridge", LAST_UNSURE):
+        pytest.skip(f"bigscreen-bridge {tv.built['bigscreen-bridge'].ref} undoes any pause: an older release")
+    film, calls, owners = await watching(tv, owner)
+    tv.freeze("bridge")
+    return film, calls, owners[owner]
 
 
 async def watching(tv, *components, status="Playing", control=True):
@@ -220,15 +238,31 @@ async def assert_told(film, *commands, mpris=()) -> None:
     assert film.status == ("Playing" if plays else "Paused")
 
 
-async def senders(tv, film) -> dict[str, set[str]]:
-    """Who sent the film its commands: `bridge`, a component, or the unique name; and what."""
+async def told_by(tv, film, since: float = 0.0) -> list[tuple[float, str, str]]:
+    """Every command the film got: seconds after `since`, who sent it (`bridge`, a component, or the unique
+    name) and what."""
     names = {await name_owner(tv.kit, "org.bigscreen.Bridge"): "bridge"}
     for name in OWNERS:
         names[await name_owner(tv.kit, f"org.bigscreen.{name.capitalize()}")] = name
+    return [(round(at - since, 3), names.get(sender, sender), what) for at, sender, what in film.asked]
+
+
+async def senders(tv, film) -> dict[str, set[str]]:
     sent: dict[str, set[str]] = {}
-    for _, sender, what in film.asked:
-        sent.setdefault(names.get(sender, sender), set()).add(what)
+    for _, sender, what in await told_by(tv, film):
+        sent.setdefault(sender, set()).add(what)
     return sent
+
+
+async def assert_never_played(tv, film, since: float) -> None:
+    """A film that somebody else had paused already: no play of any kind reached it, and the bridge sent
+    the one pause that closes its sound output."""
+    await asyncio.sleep(QUIET)
+    told = await told_by(tv, film, since)
+    plays = [entry for entry in told if entry[2] not in ("hook pause", "mpris Pause")]
+    assert plays == [], f"{told}, in seconds from Begin"
+    assert [entry[1:] for entry in told] == [("bridge", "hook pause")], told
+    assert (film.commands, film.played, film.status) == ([RELEASE], [], "Paused")
 
 
 async def failed_answers(tv) -> list[str]:
@@ -539,6 +573,18 @@ async def test_an_owner_that_crashes_leaves_the_film_to_the_one_that_is_left(tel
     assert calls.ended("assist") == []
 
 
+async def test_an_ambient_that_crashes_gives_the_film_back(television):
+    tv = television
+    film, calls, components = await watching(tv, "ambient")
+    await components["ambient"].start()
+    await taken(calls, "ambient")
+    await assert_told(film, RELEASE)
+    await tv.kill("ambient")
+    await until(lambda: only(tv), 10, "the crashed owner's interruption to end")
+    await assert_told(film, RELEASE, PLAY)
+    assert calls.named("End") == []
+
+
 async def only(tv, *owners) -> bool:
     return [entry["owner"] for entry in await listed(tv)] == list(owners)
 
@@ -582,6 +628,30 @@ async def test_a_release_that_fails_is_not_repeated(television, owner):
     assert await owners[owner].sound() is None
 
 
+@pytest.mark.parametrize("owner", ["assist", "glance", "ambient"])
+async def test_a_busy_bridge_is_not_asked_again(television, owner):
+    """The real bridge is full: 64 guards, which pause nothing. After `Busy` there is no second `Begin` in
+    any form, and nothing to end or to look for."""
+    tv = television
+    tv.assist_scenario = HELD
+    film, calls, owners = await watching(tv, owner)
+    bus = await tv.connect()
+    await own(bus, "org.bigscreen.Cast")
+    cast = Cast(bus)
+    for _ in range(64):
+        await cast._call("Guard", "cast", "the test fills the bridge")
+    await owners[owner].start()
+    refused = await taken(calls, owner)
+    assert (refused.options, refused.error) == (TAKE, "org.bigscreen.Bridge.Error.Busy")
+    await asyncio.sleep(QUIET)
+    assert await owners[owner].sound() is None
+    await owners[owner].stop()
+    await owners[owner].target.wait_state("idle", timeout=10)
+    await asyncio.sleep(QUIET)
+    assert calls.begun(owner) == [refused] and film.commands == []
+    assert calls.named("End") == [] and calls.named("List") == []
+
+
 @pytest.mark.parametrize("while_active", [True, False], ids=["while_active", "after_it_ended"])
 @pytest.mark.parametrize("owner", ["assist", "glance", "ambient"])
 async def test_a_bridge_that_hangs_answers_late(television, owner, while_active):
@@ -623,16 +693,6 @@ async def test_a_bridge_that_hangs_answers_late(television, owner, while_active)
     assert await listed(tv) == [] and await owners[owner].sound() is None
 
 
-class StartedAgain(AssertionError):
-    """The film the viewer paused plays again."""
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=StartedAgain,
-    reason="bigscreen-bridge, sessions.py: `_start` holds what was playing at its last read, and `_settle` "
-    "takes a pause of the viewer that it learns of later for its own, so `end` plays the film",
-)
 @pytest.mark.parametrize("paused", ["before_begin", "after_begin"])
 @pytest.mark.parametrize("owner", ["assist", "glance", "ambient"])
 async def test_a_film_the_viewer_pauses_while_the_bridge_hangs_stays_paused(television, owner, paused):
@@ -640,11 +700,10 @@ async def test_a_film_the_viewer_pauses_while_the_bridge_hangs_stays_paused(tele
     unanswered, or after it. Nobody but the viewer paused the film, so no `End` may play it."""
     tv = television
     tv.assist_scenario = HELD
-    film, calls, owners = await watching(tv, owner)
-    tv.freeze("bridge")
+    film, calls, component = await watching_a_bridge_that_hangs(tv, owner)
     if paused == "before_begin":
         film.set_status("Paused")
-    await owners[owner].start()
+    await component.start()
     (begin,) = await until(lambda: calls.begun(owner), 5, "Begin")
     if paused == "after_begin":
         film.set_status("Paused")
@@ -652,17 +711,33 @@ async def test_a_film_the_viewer_pauses_while_the_bridge_hangs_stays_paused(tele
     assert begin.replied is None and film.asked == [], "the viewer's own pause, and nobody else's"
     tv.thaw("bridge")
     await taken(calls, owner)
-    await until(lambda: holds(owners[owner]), 5, "the answer to be adopted")
-    await assert_told(film, RELEASE)  # closes the output of a film that is paused already
-    await owners[owner].stop()
+    await until(lambda: holds(component), 5, "the answer to be adopted")
+    await component.stop()
     await gave_back(calls, owner)
     assert_one_take(calls, owner)
-    await asyncio.sleep(QUIET)
+    await assert_never_played(tv, film, begin.time)
     assert await listed(tv) == []
-    if film.played:
-        since = [(round(at - begin.time, 3), sender, what) for at, sender, what in film.asked]
-        raise StartedAgain(f"{since}, in seconds from Begin")
-    await assert_told(film, RELEASE)
+
+
+@pytest.mark.parametrize("owner", ["glance", "ambient"])
+async def test_a_film_that_pauses_itself_before_a_late_answer_stays_paused(television, owner):
+    """The owner's deadline passes, so it shows its surface without an answer, and the film loses the
+    focus and pauses itself (there is no compositor here: the test pauses it at that time). The bridge
+    learns of that pause only with the `Begin`, cannot tell it from the viewer's, and leaves the film
+    paused (section 5). Assist is not here: without an answer it pauses the film itself."""
+    tv = television
+    film, calls, component = await watching_a_bridge_that_hangs(tv, owner)
+    await component.start()
+    (begin,) = await until(lambda: calls.begun(owner), 5, "Begin")
+    await asyncio.sleep(TAKE_DEADLINE + 0.5)
+    assert begin.replied is None and film.asked == []
+    film.set_status("Paused")
+    tv.thaw("bridge")
+    await until(lambda: holds(component), 10, "the late reply to be adopted")
+    await component.stop()
+    await gave_back(calls, owner)
+    assert_one_take(calls, owner)
+    await assert_never_played(tv, film, begin.time)
 
 
 async def holds(component) -> bool:

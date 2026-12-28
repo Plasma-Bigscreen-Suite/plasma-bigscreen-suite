@@ -157,6 +157,10 @@ async def test_the_monitor_has_each_call_with_its_answer(connect):
     for held in (plain, taken):
         await ask("End", held)
     await ask("End", "another", '{"resume":false}')
+    for _ in range(250):  # the monitor has its own connection: it may read an answer after the client did
+        if monitor.calls[-1].replied:
+            break
+        await asyncio.sleep(0.02)
     refused, first, second = monitor.begun("assist")
     assert (refused.error, refused.id) == ("org.freedesktop.DBus.Error.UnknownMethod", None)
     assert (first.options, first.id) == (None, plain)

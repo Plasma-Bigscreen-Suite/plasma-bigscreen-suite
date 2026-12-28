@@ -193,6 +193,7 @@ async def test_a_trailing_film_shows_a_change_later_on_its_hook_but_at_once_on_m
         seen.add((await shown())["media"]["state"])
         await asyncio.sleep(0.05)
     assert seen == {"paused"}, "what is over before it is published is never seen"
+    assert [state for _, state in film.said] == ["playing", "playing", "paused", *["paused"] * 8]
     changes = [body[1]["PlaybackStatus"].value for member, body in announced if member == "PropertiesChanged"]
     assert changes == ["Paused", "Playing", "Paused"]
     assert [member for member, _ in announced if member == "StateChanged"] == []

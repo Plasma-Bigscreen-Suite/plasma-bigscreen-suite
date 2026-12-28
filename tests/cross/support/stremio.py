@@ -63,6 +63,7 @@ class FakeStremio(FakePlayer):
         self.closes_after: float | None = 0.0  # seconds; None: it never lets go
         self.commands: list[tuple[str, dict[str, object]]] = []
         self.asked: list[tuple[float, str, str]] = []
+        self.said: list[tuple[float, str]] = []  # each state the hook gave, "playing" or "paused"
         self.on_read: Callable[[], None] | None = None  # called as its state is asked for, before it answers
         self.held: asyncio.Event | None = None  # it answers `get_state` after this, with the state it had
         self.played: list[float] = []
@@ -179,6 +180,7 @@ class FakeStremio(FakePlayer):
         request_id, command = request.pop("id"), request.pop("command")
         if command == "get_state":
             state = self.state()
+            self.said.append((time.time(), state["media"]["state"]))
             if self.held:
                 await self.held.wait()
             return {"id": request_id, "ok": True, "result": state}

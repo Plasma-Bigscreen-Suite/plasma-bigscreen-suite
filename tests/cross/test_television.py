@@ -11,7 +11,7 @@ from .support.television import BIN, Television
 
 
 @pytest.fixture
-async def tv():
+async def tv(dbus_daemon):
     television = Television({})
     await television.start(components=(), bridge=False)
     yield television

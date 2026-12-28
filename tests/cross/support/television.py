@@ -23,6 +23,7 @@ import signal
 import socket
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -34,6 +35,7 @@ from bigscreen_contract.client import Target
 from bigscreen_contract.fakes.bridge import FakeBridge
 from bigscreen_contract.fakes.mpris import FakePlayer
 from bigscreen_contract.fakes.screensaver import FakeScreenSaver
+from bigscreen_contract.fakes.service import own
 from bigscreen_contract.launch import Launcher, name_owner
 from bigscreen_contract.spec import SPECS
 
@@ -65,6 +67,26 @@ def free_port() -> int:
         return probe.getsockname()[1]
 
 
+class SilentPlayer:
+    """`asked` is when it was asked for its state (`time.time()`); it never answers anything."""
+
+    def __init__(self, bus: MessageBus) -> None:
+        self.bus = bus
+        self.asked: list[float] = []
+        bus.add_message_handler(self._ignore)
+
+    def _ignore(self, message: Message) -> bool:
+        if message.message_type != MessageType.METHOD_CALL:
+            return False
+        if message.member == "GetAll" and message.body == ["org.mpris.MediaPlayer2.Player"]:
+            self.asked.append(time.time())
+        return True  # else dbus-next would answer with an error
+
+    def leave(self) -> None:
+        """Everyone who waits for an answer gets an error from the bus."""
+        self.bus.disconnect()
+
+
 class Television:
     def __init__(self, built: dict[str, Built]) -> None:
         self.built = built
@@ -82,6 +104,8 @@ class Television:
         self.screensaver: FakeScreenSaver | None = None
         self.kwin: FakeKWin | None = None
         self.fifo = self.root / "ambient-idle"
+        self.bridge_environment: dict[str, str] = {}
+        self.launch = self.root / "launch"  # a pipe, see `install`
         self.assist_scenario: dict[str, Any] = {}  # fields of Assist's tests.fake_ha.Behaviour
         self.assist_environment: dict[str, str] = {}  # of Assist's stub audio tools (STUB_PLAY_EXIT, ...)
 
@@ -153,7 +177,7 @@ class Television:
 
     async def start_bridge(self) -> None:
         bridge = self.built["bigscreen-bridge"]
-        env = self.environment()
+        env = self.environment(self.bridge_environment)
         folder = Path(env["XDG_CONFIG_HOME"]) / "bigscreen-bridge"
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         config = folder / "config.json"
@@ -247,6 +271,28 @@ class Television:
     async def stand_in_bridge(self) -> FakeBridge:
         """The kit's fake bridge in place of the real one (`start(bridge=False)`)."""
         return await FakeBridge(await self.connect()).start()
+
+    def install(self, application: str) -> None:
+        """Before `start`: this Flatpak is installed. Once the bridge launches it (`launching`), the
+        launch takes until `end_launch`, and fails."""
+        os.mkfifo(self.launch, 0o600)
+        self.bridge_environment = {
+            "CROSS_FLATPAK_APP": application,
+            "CROSS_FLATPAK_RUN": str(self.launch),
+        }
+
+    def launching(self) -> bool:
+        log = self.root / "stubs.log"
+        return log.is_file() and "flatpak run " in log.read_text()
+
+    def end_launch(self) -> None:
+        os.close(os.open(self.launch, os.O_WRONLY | os.O_NONBLOCK))
+
+    async def silent_player(self) -> SilentPlayer:
+        """An MPRIS player that hangs. Whoever reads it waits until it leaves, or gives up."""
+        player = SilentPlayer(await self.connect())
+        await own(player.bus, "org.mpris.MediaPlayer2.silent")
+        return player
 
     async def bridge_calls(self) -> BridgeCalls:
         """From now on, what the components ask of the bridge."""

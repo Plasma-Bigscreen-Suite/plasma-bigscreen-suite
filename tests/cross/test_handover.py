@@ -31,6 +31,7 @@ from dbus_next.errors import DBusError
 from bigscreen_contract.fakes.service import own
 from bigscreen_contract.launch import name_owner
 
+from .support.ha import BridgeRefused
 from .support.television import REPOSITORY
 from .test_glance import notification
 from .test_scenarios import DOOR, listed
@@ -163,11 +164,15 @@ async def require_takeover(tv, components) -> None:
             lacks_takeover(tv, "bigscreen-bridge", "does not know release_audio and resume")
 
 
-async def watching_a_bridge_that_hangs(tv, owner):
-    """`watching`, and the bridge is stopped. For what a newer bridge decides (section 5, "Whose pause it
-    was")."""
+def require_viewers_pause(tv) -> None:
+    """Section 5, "Whose pause it was"."""
     if is_release_up_to(tv, "bigscreen-bridge", LAST_UNSURE):
         pytest.skip(f"bigscreen-bridge {tv.built['bigscreen-bridge'].ref} undoes any pause: an older release")
+
+
+async def watching_a_bridge_that_hangs(tv, owner):
+    """`watching`, and the bridge is stopped."""
+    require_viewers_pause(tv)
     film, calls, owners = await watching(tv, owner)
     tv.freeze("bridge")
     return film, calls, owners[owner]
@@ -254,15 +259,22 @@ async def senders(tv, film) -> dict[str, set[str]]:
     return sent
 
 
-async def assert_never_played(tv, film, since: float) -> None:
-    """A film that somebody else had paused already: no play of any kind reached it, and the bridge sent
-    the one pause that closes its sound output."""
+async def assert_no_play(tv, film, since: float) -> list[tuple[float, str, str]]:
+    """No play of any kind reached the film, and it is paused. What it was told."""
     await asyncio.sleep(QUIET)
     told = await told_by(tv, film, since)
     plays = [entry for entry in told if entry[2] not in ("hook pause", "mpris Pause")]
     assert plays == [], f"{told}, in seconds from Begin"
+    assert (film.played, film.status) == ([], "Paused")
+    return told
+
+
+async def assert_never_played(tv, film, since: float) -> None:
+    """The same for a film whose pause the bridge can see: it sends only the one pause that closes the
+    sound output."""
+    told = await assert_no_play(tv, film, since)
     assert [entry[1:] for entry in told] == [("bridge", "hook pause")], told
-    assert (film.commands, film.played, film.status) == ([RELEASE], [], "Paused")
+    assert film.commands == [RELEASE]
 
 
 async def failed_answers(tv) -> list[str]:
@@ -738,6 +750,113 @@ async def test_a_film_that_pauses_itself_before_a_late_answer_stays_paused(telev
     await gave_back(calls, owner)
     assert_one_take(calls, owner)
     await assert_never_played(tv, film, begin.time)
+
+
+# The viewer pauses inside a request: after the bridge has asked the film for its state, before it answers
+# the caller. What Glance shows for each call, and for how long the bridge is stopped: past its own deadline
+# (1 and 3 seconds), within Glance's (1.5 and 4.5).
+CARDS = {"Guard": ("interactive", 1.2), "Begin": ("fullscreen", 3.3)}
+
+
+async def showing(tv, member: str, *, control: bool = True):
+    """The film, what the bridge is asked, and a Glance whose card makes this call."""
+    require_viewers_pause(tv)
+    film, calls, components = await watching(tv, "glance", control=control)
+    glance = components["glance"]
+    glance.begin = ("show", notification(duration=0, presentation=CARDS[member][0]))
+    return film, calls, glance
+
+
+async def closed_again(calls, glance, member: str) -> float:
+    """Glance's card is closed and its interruption ended; when that had begun."""
+    (call,) = calls.begun("glance")
+    assert (call.member, call.error) == (member, None)
+    await glance.stop()
+    await gave_back(calls, "glance")
+    return call.time
+
+
+@pytest.mark.parametrize("read", [1, 2], ids=["first_read", "second_read"])
+@pytest.mark.parametrize("control", [True, False], ids=["hook", "mpris"])
+@pytest.mark.parametrize("member", CARDS)
+async def test_the_viewer_pauses_while_the_bridge_is_stopped_inside_a_request(
+    television, member, control, read
+):
+    """The bridge asks the film, which says that it plays, and is stopped before it can read that. When it
+    goes on, its deadline is over and all it knows is out of date. A request asks more than once: at the
+    start, and again before the bridge pauses the film or answers."""
+    tv = television
+    film, calls, glance = await showing(tv, member, control=control)
+    stopped = asyncio.Event()
+    reads = 0
+
+    def stop() -> None:
+        nonlocal reads
+        reads += bool(calls.begun("glance"))
+        if reads == read and not stopped.is_set():
+            tv.freeze("bridge")
+            stopped.set()
+
+    film.on_read = stop
+    await glance.start()
+    await asyncio.wait_for(stopped.wait(), 5)
+    await asyncio.sleep(0.2)
+    (call,) = calls.begun("glance")
+    assert call.replied is None and film.asked == [] and film.status == "Playing"
+    film.set_status("Paused")
+    await asyncio.sleep(CARDS[member][1] - 0.2)
+    assert call.replied is None and film.asked == []
+    tv.thaw("bridge")
+    await taken(calls, "glance")
+    await assert_no_play(tv, film, await closed_again(calls, glance, member))
+    assert await listed(tv) == []
+
+
+@pytest.mark.parametrize("control", [True, False], ids=["hook", "mpris"])
+@pytest.mark.parametrize("member", CARDS)
+async def test_the_viewer_pauses_while_another_player_keeps_the_bridge_waiting(television, member, control):
+    """The film has said that it plays; the bridge waits up to 5 seconds for a player that hangs, and answers
+    Glance before that."""
+    tv = television
+    film, calls, glance = await showing(tv, member, control=control)
+    silent = await tv.silent_player()
+    # The bridge reads the new player on its own first. After that it is quiet until its next full pass.
+    await until(lambda: silent.asked and time.time() - silent.asked[-1] > 5.3, 30, "the bridge to give up")
+    await glance.start()
+    (call,) = await until(lambda: calls.begun("glance"), 5, "the call")
+    await asyncio.sleep(0.4)
+    assert call.replied is None and film.asked == [], "the pause must come before the answer"
+    film.set_status("Paused")
+    await taken(calls, "glance")
+    silent.leave()
+    await assert_no_play(tv, film, await closed_again(calls, glance, member))
+    assert await listed(tv) == []
+
+
+@pytest.mark.parametrize("answered", [False, True], ids=["before_the_answer", "after_the_answer"])
+async def test_a_pause_through_the_bridge_while_begin_waits_for_a_launch_stays(television, answered):
+    """An application that starts slowly keeps the bridge busy. `Begin` waits for it, and so does the pause
+    that Home Assistant sends, which is the viewer's wherever it lands in between."""
+    tv = television
+    tv.install("io.github.shreyasajj.Couchside")
+    film, calls, glance = await showing(tv, "Begin")
+    launch = asyncio.create_task(tv.ha.command("focus", app="couchside"))
+    await until(lambda: tv.launching() or launch.done(), 10, "the launch")
+    assert not launch.done(), launch.exception()
+    await glance.start()
+    (call,) = await until(lambda: calls.begun("glance"), 5, "Begin")
+    if answered:
+        await taken(calls, "glance")
+    pause = asyncio.create_task(tv.ha.command("pause", app="stremio"))
+    await asyncio.sleep(0.5)
+    assert bool(call.replied) is answered and film.asked == [], "both must still wait for the launch"
+    tv.end_launch()
+    with pytest.raises(BridgeRefused):
+        await launch
+    await pause
+    await taken(calls, "glance")
+    await assert_no_play(tv, film, await closed_again(calls, glance, "Begin"))
+    assert await listed(tv) == []
 
 
 async def holds(component) -> bool:

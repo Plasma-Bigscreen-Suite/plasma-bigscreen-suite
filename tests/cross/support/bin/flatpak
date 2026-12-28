@@ -1,5 +1,9 @@
 #!/bin/sh
-# A stand-in for a desktop tool the bridge asks about. It records how it was called and answers
-# with nothing, so no real display, sound server or application is reached.
+# flatpak: only what the test installed (Television.install), and an application that takes as long to
+# start as the test wants and then fails. Nothing real is reached.
 printf '%s\n' "${0##*/} $*" >>"${CROSS_STUB_LOG:-/dev/null}"
+case "$1" in
+list) [ -z "$CROSS_FLATPAK_APP" ] || echo "$CROSS_FLATPAK_APP" ;;
+run) [ -z "$CROSS_FLATPAK_RUN" ] || { : <"$CROSS_FLATPAK_RUN"; exit 1; } ;; # until the pipe is opened
+esac
 exit 0

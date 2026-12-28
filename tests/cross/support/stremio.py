@@ -11,6 +11,7 @@ No `from __future__ import annotations`: dbus-next reads the signature strings.
 import asyncio
 import json
 import time
+from collections.abc import Callable
 
 from dbus_next import Message, MessageType, Variant
 from dbus_next.aio import MessageBus
@@ -22,6 +23,7 @@ from bigscreen_contract.fakes.service import own
 APPLICATION = "io.github.shreyasajj.StremioTV"
 BUS_NAME = f"{APPLICATION}.Control"
 OBJECT_PATH = "/io/github/shreyasajj/StremioTV/Control"
+ROOT = "org.mpris.MediaPlayer2"
 RELEASE_TIME = 2.5  # seconds the application gives its player to close the output
 WINDOW = {"id": "stremio", "desktop": APPLICATION, "resource": APPLICATION, "class": APPLICATION}
 TITLE = "A Film"
@@ -54,10 +56,12 @@ class FakeStremio(FakePlayer):
         self.closes_after: float | None = 0.0  # seconds; None: it never lets go
         self.commands: list[tuple[str, dict[str, object]]] = []
         self.asked: list[tuple[float, str, str]] = []
+        self.on_read: Callable[[], None] | None = None  # called as its state is asked for, before it answers
         self.played: list[float] = []
         self.audio: list[tuple[float, bool]] = [(time.time(), True)]
         self._control = _Control(self)
         self._busy = False
+        self._controlled = False
 
     async def start(self, *, control: bool = True) -> "FakeStremio":
         """`control` false: only the MPRIS player, as while the application starts."""
@@ -68,6 +72,7 @@ class FakeStremio(FakePlayer):
         return self
 
     async def start_control(self) -> None:
+        self._controlled = True
         self.bus.export(OBJECT_PATH, self._control)
         await own(self.bus, BUS_NAME)
 
@@ -75,12 +80,21 @@ class FakeStremio(FakePlayer):
         """Notes who asks for what; the exported objects answer."""
         if message.message_type != MessageType.METHOD_CALL:
             return
-        if message.interface == "org.mpris.MediaPlayer2.Player":
+        if message.interface == f"{ROOT}.Player":
             self.asked.append((time.time(), message.sender, f"mpris {message.member}"))
         elif message.interface == BUS_NAME and message.member == "Execute":
             command = json.loads(message.body[0])["command"]
             if command != "get_state":
                 self.asked.append((time.time(), message.sender, f"hook {command}"))
+            elif self.on_read:
+                self.on_read()
+        elif (
+            self.on_read
+            and not self._controlled
+            and message.member == "GetAll"
+            and message.body == [f"{ROOT}.Player"]
+        ):
+            self.on_read()
 
     # --- what the film does -------------------------------------------------------------------
 

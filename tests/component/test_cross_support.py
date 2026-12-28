@@ -12,6 +12,7 @@ from bigscreen_contract.fakes.bridge import FakeBridge
 from bigscreen_contract.fakes.service import own
 from bigscreen_contract.launch import name_owner
 from tests.cross.support.calls import INTERFACE, BridgeCalls
+from tests.cross.support.kwin import FakeKWin
 from tests.cross.support.stremio import BUS_NAME, OBJECT_PATH, TITLE, FakeStremio
 
 TAKE = '{"release_audio":true,"resume":true}'
@@ -128,6 +129,69 @@ async def test_the_film_may_be_there_without_its_control_hook(connect):
     assert await name_owner(client, film.bus_name) and not await name_owner(client, BUS_NAME)
     await film.start_control()
     assert (await execute(client, "get_state"))["ok"]
+
+
+@pytest.mark.parametrize("control", [True, False], ids=["hook", "mpris"])
+async def test_the_film_tells_when_it_is_read_and_before_it_answers(connect, control):
+    """Read the way the bridge reads it: through the hook where there is one, else through MPRIS."""
+    film, client = await FakeStremio(await connect()).start(control=control), await connect()
+    reads = []
+    film.on_read = lambda: reads.append(film.status)
+    properties = Message(
+        destination=film.bus_name,
+        path="/org/mpris/MediaPlayer2",
+        interface="org.freedesktop.DBus.Properties",
+        member="GetAll",
+        signature="s",
+        body=["org.mpris.MediaPlayer2.Player"],
+    )
+    await client.call(properties)
+    assert reads == ([] if control else ["Playing"])
+    if control:
+        await execute(client, "get_state")
+        await execute(client, "pause")
+        assert reads == ["Playing"]
+
+
+async def test_kwin_runs_each_script_once_and_answers_the_one_that_asks_for_the_windows(connect):
+    """The bridge's window monitor reports by itself; its other script brings the windows it waits for."""
+    kwin, bridge = await FakeKWin(await connect()).start(), await connect()
+    kwin.windows = [{"id": "a"}]
+    told = []
+
+    def receive(message):
+        if message.interface == "org.bigscreen.Bridge":
+            told.append((message.member, [json.loads(message.body[0]), *message.body[1:]]))
+            return Message.new_method_return(message)
+
+    bridge.add_message_handler(receive)
+    await own(bridge, "org.bigscreen.Bridge")
+
+    async def ask(member, *body):
+        reply = await bridge.call(
+            Message(
+                destination="org.kde.KWin",
+                path="/Scripting",
+                interface="org.kde.kwin.Scripting",
+                member=member,
+                signature="s" * len(body),
+                body=list(body),
+            )
+        )
+        assert reply.message_type == MessageType.METHOD_RETURN, reply.body
+
+    async def run(name):
+        told.clear()
+        await ask("loadScript", "/a/script.js", name)
+        await ask("start")
+        await asyncio.sleep(0.1)
+        return list(told)
+
+    windows = [{"id": "a"}]
+    assert await run("bigscreen-bridge-monitor") == [("ReportWindows", [windows])]
+    assert await run("bigscreen-bridge-refresh-7") == [("RefreshWindows", [windows, "7"])]
+    await ask("unloadScript", "bigscreen-bridge-monitor")
+    assert await run("bigscreen-bridge-monitor") == [("ReportWindows", [windows])]
 
 
 async def test_the_monitor_has_each_call_with_its_answer(connect):

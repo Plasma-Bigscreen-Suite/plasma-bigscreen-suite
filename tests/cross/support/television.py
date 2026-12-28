@@ -31,15 +31,18 @@ from dbus_next.aio import MessageBus
 
 from bigscreen_contract.bus import PrivateBus, child_environment
 from bigscreen_contract.client import Target
+from bigscreen_contract.fakes.bridge import FakeBridge
 from bigscreen_contract.fakes.mpris import FakePlayer
 from bigscreen_contract.fakes.screensaver import FakeScreenSaver
 from bigscreen_contract.launch import Launcher, name_owner
 from bigscreen_contract.spec import SPECS
 
 from .builds import Built
+from .calls import BridgeCalls
 from .camera import CameraServer
 from .ha import FakeHomeAssistant
 from .kwin import FakeKWin
+from .stremio import WINDOW, FakeStremio
 
 HERE = Path(__file__).resolve().parent
 BIN = HERE / "bin"
@@ -80,6 +83,7 @@ class Television:
         self.kwin: FakeKWin | None = None
         self.fifo = self.root / "ambient-idle"
         self.assist_scenario: dict[str, Any] = {}  # fields of Assist's tests.fake_ha.Behaviour
+        self.assist_environment: dict[str, str] = {}  # of Assist's stub audio tools (STUB_PLAY_EXIT, ...)
 
     # --- environment --------------------------------------------------------------------------
 
@@ -191,13 +195,23 @@ class Television:
         # Assist with its own test doubles (support/assist_launch.py): its fake Home Assistant for
         # the voice pipeline and its stub audio tools, so nothing records or plays.
         env = self.environment(
-            {"PYTHONPATH": str(built.source), "CROSS_ASSIST_SCENARIO": json.dumps(self.assist_scenario)}
+            {
+                "PYTHONPATH": str(built.source),
+                "CROSS_ASSIST_SCENARIO": json.dumps(self.assist_scenario),
+                **self.assist_environment,
+            }
         )
         return [str(built.paths["python"]), str(HERE / "assist_launch.py")], env
 
     async def start_component(self, name: str) -> Launcher:
         argv, env = self.component_command(name)
         return await self._launch(name, argv, env, NAMES[name])
+
+    async def start_fake_glance(self) -> Launcher:
+        """The kit's reference Glance in place of the real one."""
+        argv = [sys.executable, "-m", "bigscreen_contract", "fake", "glance", "--session"]
+        argv += ["--trusted-origin", self.camera.origin]
+        return await self._launch("glance", argv, self.environment(), NAMES["glance"])
 
     async def stop(self, key: str) -> int:
         return await self.processes.pop(key).stop()
@@ -209,6 +223,50 @@ class Television:
         with contextlib.suppress(ProcessLookupError):
             os.killpg(launcher.process.pid, signal.SIGKILL)
         await launcher.process.wait()
+
+    def freeze(self, key: str) -> None:
+        """SIGSTOP: the process stays on the bus and answers nothing, as on a television that hangs."""
+        self._signal(key, signal.SIGSTOP)
+
+    def thaw(self, key: str) -> None:
+        self._signal(key, signal.SIGCONT)
+
+    def _signal(self, key: str, number: int) -> None:
+        process = self.processes[key].process
+        assert process is not None
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, number)
+
+    async def restart_bridge(self, *, crash: bool = False) -> None:
+        """Another bridge process on the same configuration, and Home Assistant connected to it."""
+        await (self.kill if crash else self.stop)("bridge")
+        if self.ha is not None:
+            await self.ha.close()
+        await self.start_bridge()
+
+    async def stand_in_bridge(self) -> FakeBridge:
+        """The kit's fake bridge in place of the real one (`start(bridge=False)`)."""
+        return await FakeBridge(await self.connect()).start()
+
+    async def bridge_calls(self) -> BridgeCalls:
+        """From now on, what the components ask of the bridge."""
+        return await BridgeCalls(await self.connect()).start()
+
+    async def film(self, status: str = "Playing") -> FakeStremio:
+        """Stremio TV's stand-in with a film, its window in front."""
+        film = await FakeStremio(await self.connect(), status=status).start()
+        self.players["film"] = film
+        assert self.kwin is not None
+        self.kwin.windows = [{**WINDOW, "active": True}]
+        if "bridge" in self.processes:
+            await self.kwin.report()
+        return film
+
+    def spoken(self) -> list[dict[str, Any]]:
+        """Each start of Assist's stub `pw-play` (`at`: `time.time()`): the voice, had it been real."""
+        log = self.root / "television" / "state" / "cross-assist" / "stubs.jsonl"
+        lines = log.read_text().splitlines() if log.is_file() else []
+        return [entry for entry in map(json.loads, lines) if entry["tool"] == "pw-play"]
 
     async def player(self, name: str, status: str = "Playing", track: str = "track-1") -> FakePlayer:
         player = await FakePlayer(await self.connect(), name, status=status, track=track).start()
@@ -265,6 +323,7 @@ class Television:
             await self.ha.close()
         # The components first, the bridge last, so it sees them leave.
         for key in sorted(self.processes, key=lambda key: key == "bridge"):
+            self.thaw(key)
             with contextlib.suppress(Exception):
                 await self.processes[key].stop()
         for bus in self.connections:

@@ -30,6 +30,16 @@ async def test_a_frozen_program_stays_on_the_bus_and_answers_once_thawed(tv):
     assert (await asyncio.wait_for(asked, 5))["state"] == "idle"
 
 
+async def test_a_television_that_was_never_started_removes_only_its_own_folder(monkeypatch):
+    """A test that skips before it starts one still closes it. The removal is only recorded here."""
+    television, removed = Television({}), []
+    with monkeypatch.context() as patched:
+        patched.setattr("shutil.rmtree", lambda path, **_: removed.append(path))
+        await television.close()
+    television.root.rmdir()
+    assert removed == [television.root]
+
+
 async def test_only_the_voice_counts_as_spoken(tv):
     assert tv.spoken() == []
     log = tv.root / "television" / "state" / "cross-assist" / "stubs.jsonl"

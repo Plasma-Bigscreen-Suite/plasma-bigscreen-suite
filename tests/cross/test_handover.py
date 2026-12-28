@@ -387,8 +387,12 @@ async def test_a_film_the_viewer_paused_stays_paused_after_the_answer(television
 
 @pytest.mark.parametrize("status", ["Playing", "Paused"])
 @pytest.mark.parametrize("kind", ["real", "fake"])
-async def test_a_doorbell_over_a_profile_returns_to_it_and_then_to_the_film(television, kind, status):
-    """`fake`: the kit's reference Glance, which every other repository develops against."""
+@pytest.mark.parametrize("opened_by", ["automation", "person"])
+async def test_a_doorbell_over_a_profile_returns_to_it_and_then_to_the_film(
+    television, opened_by, kind, status
+):
+    """`fake`: the kit's reference Glance, which every other repository develops against. `person`: the
+    profile was opened on the television itself, not by Home Assistant (section 2, "Queueing")."""
     tv = await television.start(components=("glance",) if kind == "real" else ())
     if kind == "fake":
         await tv.start_fake_glance()
@@ -398,7 +402,17 @@ async def test_a_doorbell_over_a_profile_returns_to_it_and_then_to_the_film(tele
     film, calls = await tv.film(status), await tv.bridge_calls()
     content = {"type": "sensor", "title": "Profile", "items": [{"label": "Name", "value": "Someone"}]}
     shown = {"presentation": "fullscreen", "duration": 0}
-    profile = (await ha.command("glance_show", content=content, priority=50, **shown))["overlay_id"]
+    if opened_by == "person":
+        reply = await glance.call("show", content=content, priority=50, **shown)
+        assert reply.ok, (reply.code, reply.message)
+        profile = reply.result["overlay_id"]
+        await until(lambda: active(glance, profile), 5, "the profile")
+        # It is a person's: what is not fullscreen has to wait.
+        waiting = (await ha.command("glance_show", **notification(duration=0), priority=80))["overlay_id"]
+        assert await active(glance, profile) and (await glance.state())["queued"] == 1
+        await ha.command("glance_dismiss", overlay_id=waiting)
+    else:
+        profile = (await ha.command("glance_show", content=content, priority=50, **shown))["overlay_id"]
     await taken(calls, "glance")
     await until(lambda: active(glance, profile), 5, "the profile")
 

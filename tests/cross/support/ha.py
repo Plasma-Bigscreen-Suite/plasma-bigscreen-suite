@@ -2,7 +2,8 @@
 
 Not Home Assistant: it sends commands, keeps the latest state frame and every event frame, and
 answers `glance_request` events the way contracts.md section 7 describes (camera sources, best
-first, pointing at the fake camera server), with a `glance_show` or `glance_open` of its own.
+first, pointing at the fake camera server), with a `glance_show` or `glance_open` of its own. A choice made
+on a card is redeemed once, as section 7 says, and written down; nothing is played.
 """
 
 from __future__ import annotations
@@ -15,6 +16,8 @@ from collections.abc import Callable
 from typing import Any
 
 import aiohttp
+
+from .references import references
 
 
 class BridgeRefused(Exception):
@@ -30,6 +33,9 @@ class FakeHomeAssistant:
         self.snapshot: dict[str, Any] = {}
         self.events: list[dict[str, Any]] = []
         self.answered: list[dict[str, Any]] = []  # glance_request events and what was sent back
+        self.now = 1000.0  # its clock, for the references; a test moves it
+        self.references = references(lambda: self.now)
+        self.chosen: list[tuple[str | None, str | None]] = []  # what was chosen, or why it was refused
         self.camera_origin: str | None = None
         self.session: aiohttp.ClientSession | None = None
         self.socket: aiohttp.ClientWebSocketResponse | None = None
@@ -120,8 +126,11 @@ class FakeHomeAssistant:
         ]
 
     async def _answer(self, data: dict[str, Any]) -> None:
-        """Resolve a camera request made on the television, as the integration does."""
+        """Resolve a camera request made on the television, or redeem a choice, as the integration does."""
         command, arguments = data["command"], dict(data["arguments"])
+        if command == "select":
+            self.chosen.append(self._redeem(arguments["ref"]))
+            return
         if command == "show":
             content = dict(arguments["content"])
             content["sources"] = self.sources(content["entity"])
@@ -138,6 +147,16 @@ class FakeHomeAssistant:
         except BridgeRefused as error:
             result = error
         self.answered.append({"request": data, "sent": arguments, "result": result})
+
+    def look_up(self, *titles: str) -> list[str]:
+        """A search with these results: a reference for each, in order. It retires those of the last one."""
+        return self.references.issue("this television", "a user", titles)[1]
+
+    def _redeem(self, ref: str) -> tuple[str | None, str | None]:
+        try:
+            return self.references.redeem(ref, "this television", None, from_tv=True), None
+        except Exception as error:  # the integration's Refused or ours: both have the code
+            return None, error.code  # type: ignore[attr-defined]
 
     async def close(self) -> None:
         if self.socket is not None:

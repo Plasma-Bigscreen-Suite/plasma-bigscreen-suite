@@ -43,6 +43,7 @@ from .builds import Built
 from .calls import BridgeCalls
 from .camera import CameraServer
 from .ha import FakeHomeAssistant
+from .keys import Keyboard
 from .kwin import FakeKWin
 from .stremio import WINDOW, FakeStremio
 
@@ -104,6 +105,7 @@ class Television:
         self.screensaver: FakeScreenSaver | None = None
         self.kwin: FakeKWin | None = None
         self.fifo = self.root / "ambient-idle"
+        self.keyboard: Keyboard | None = None  # Glance's, see `plug_in`
         self.bridge_environment: dict[str, str] = {}
         self.launch = self.root / "launch"  # a pipe, see `install`
         self.assist_scenario: dict[str, Any] = {}  # fields of Assist's tests.fake_ha.Behaviour
@@ -119,12 +121,12 @@ class Television:
                 "PATH": f"{BIN}{os.pathsep}{self.python_folder()}",
                 "DBUS_SYSTEM_BUS_ADDRESS": self.system.address,
                 "CROSS_STUB_LOG": str(self.root / "stubs.log"),
+                "QT_FORCE_STDERR_LOGGING": "1",  # into the component's log, not the machine's journal
                 **(extra or {}),
             },
         )
         home = Path(env["HOME"])
-        # Every program writes only inside this television's folder (AGENT_RULES: private HOME and
-        # XDG folders); refuse to start anything otherwise.
+        # Every program writes only inside this television's folder; refuse to start anything otherwise.
         for variable in FOLDERS:
             assert Path(env[variable]).resolve().is_relative_to(self.root.resolve()), variable
         assert "WAYLAND_DISPLAY" not in env and "DISPLAY" not in env and home.is_dir()
@@ -203,7 +205,7 @@ class Television:
     def component_command(self, name: str) -> tuple[list[str], dict[str, str]]:
         built = self.built[REPOSITORY[name]]
         if name == "glance":
-            env = self.environment()
+            env = self.environment(self.keyboard.environment if self.keyboard else None)
             folder = Path(env["XDG_CONFIG_HOME"]) / "plasma-glance"
             folder.mkdir(parents=True, exist_ok=True)
             (folder / "settings.json").write_text(json.dumps({"trusted_origins": [self.camera.origin]}))
@@ -280,6 +282,20 @@ class Television:
             "CROSS_FLATPAK_APP": application,
             "CROSS_FLATPAK_RUN": str(self.launch),
         }
+
+    def plug_in(self) -> Keyboard:
+        """Before `start`: the keys that the real Glance gets, as from the remote."""
+        self.keyboard = Keyboard(self.root / "keys")
+        return self.keyboard
+
+    async def has_the_keyboard(self, times: int = 1) -> None:
+        """Until the real Glance has mapped a surface that takes the keyboard for the `times`-th time. Its
+        `State` comes before that (contracts.md section 9), and a key pressed too early goes nowhere."""
+        log, deadline = self.processes["glance"].log, time.monotonic() + 10
+        while log.read_text(errors="replace").count("surface exclusive") < times:
+            assert time.monotonic() < deadline, "Glance mapped no surface with the keyboard"
+            await asyncio.sleep(0.05)
+        await asyncio.sleep(0.5)  # the log line comes just before the window has the focus
 
     def launching(self) -> bool:
         log = self.root / "stubs.log"
@@ -397,6 +413,8 @@ class Television:
         for bus in self.connections:
             with contextlib.suppress(Exception):
                 bus.disconnect()
+        if self.keyboard is not None:
+            self.keyboard.close()
         await self.camera.close()
         await self.session.__aexit__(None, None, None)
         await self.system.__aexit__(None, None, None)

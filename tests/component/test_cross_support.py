@@ -2,6 +2,8 @@
 
 import asyncio
 import json
+import os
+import sys
 import time
 
 import pytest
@@ -13,7 +15,9 @@ from bigscreen_contract.fakes.mpris import PATH as PLAYER_PATH
 from bigscreen_contract.fakes.service import own
 from bigscreen_contract.launch import name_owner
 from tests.cross.support.calls import INTERFACE, BridgeCalls
+from tests.cross.support.keys import EV_KEY, EVENT, Keyboard
 from tests.cross.support.kwin import FakeKWin
+from tests.cross.support.references import VARIABLE, references
 from tests.cross.support.stremio import BUS_NAME, OBJECT_PATH, TITLE, FakeStremio
 
 TAKE = '{"release_audio":true,"resume":true}'
@@ -291,3 +295,58 @@ async def test_the_monitor_has_each_call_with_its_answer(connect):
     assert monitor.named("End")[-1].options == {"resume": False}
     assert monitor.begun("glance") == [] and monitor.named("List")[0].id is None
     assert all(call.sender == client.unique_name and call.replied >= call.time for call in monitor.calls)
+
+
+def test_the_keyboard_writes_what_an_input_device_would(tmp_path):
+    keyboard = Keyboard(tmp_path / "keys")
+    plugin, device = keyboard.environment["QT_QPA_GENERIC_PLUGINS"].split(":")
+    assert plugin == "evdevkeyboard" and device.startswith("/dev/")  # else it looks for real keyboards
+    reader = os.open(device, os.O_RDONLY | os.O_NONBLOCK)
+    try:
+        keyboard.press("down", "ok")
+        events = list(EVENT.iter_unpack(os.read(reader, 4096)))
+    finally:
+        os.close(reader)
+        keyboard.close()
+    keys = [(code, value) for _, _, kind, code, value in events if kind == EV_KEY]
+    assert keys == [(108, 1), (108, 0), (28, 1), (28, 0)] and len(events) == 8
+
+
+def refusal(store, ref, entry="tv"):
+    with pytest.raises(Exception) as caught:
+        store.redeem(ref, entry, None, from_tv=True)
+    return caught.value.code
+
+
+def test_a_reference_is_redeemed_as_section_7_says():
+    """By the integration itself when BIGSCREEN_INTEGRATION names a checkout, else by the copy here."""
+    now = [0.0]
+    store = references(lambda: now[0])
+    _, (first, second) = store.issue("tv", "someone", ["one", "two"])
+    _, (elsewhere,) = store.issue("another tv", "someone", ["three"])
+    assert refusal(store, "A" * 22) == "unknown_reference"
+    assert refusal(store, elsewhere) == "wrong_tv"
+    assert store.redeem(second, "tv", None, from_tv=True) == "two"
+    assert refusal(store, second) == "used"
+    now[0] = 299.0
+    assert store.redeem(first, "tv", None, from_tv=True) == "one"
+    now[0] = 300.0
+    assert refusal(store, first) == "expired"
+    store.issue("tv", "someone", ["four"])
+    assert refusal(store, first) == "superseded"
+
+
+def test_the_integrations_own_rules_are_taken_from_a_checkout(tmp_path, monkeypatch):
+    folder = tmp_path / "custom_components" / "bigscreen_bridge"
+    folder.mkdir(parents=True)
+    (folder / "__init__.py").write_text("raise ImportError('Home Assistant is not here')\n")
+    (folder / "const.py").write_text("NAME = 'theirs'\n")
+    (folder / "references.py").write_text(
+        "from .const import NAME\n\n\nclass References:\n"
+        "    def __init__(self, clock):\n        self.said = (NAME, clock())\n"
+    )
+    monkeypatch.setenv(VARIABLE, str(tmp_path))
+    for name in ("", ".const", ".references"):
+        monkeypatch.setitem(sys.modules, f"integration_under_test{name}", None)
+        monkeypatch.delitem(sys.modules, f"integration_under_test{name}")
+    assert references(lambda: 7).said == ("theirs", 7)

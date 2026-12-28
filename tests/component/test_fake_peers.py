@@ -58,6 +58,16 @@ async def test_a_reason_is_at_most_128_characters(bridge, client, member, option
     assert reply.message_type == MessageType.METHOD_RETURN and len(bridge.interruptions) == 1
 
 
+@pytest.mark.parametrize("member", ["Begin", "Guard"])
+async def test_a_reason_loses_its_control_characters(bridge, client, member):
+    await client.request_name("org.bigscreen.Glance")
+    await interruptions(client, member, "ss", ["glance", "a\n\x1b\x7freason \u00e9"])
+    (listed,) = json.loads((await interruptions(client, "List")).body[0])
+    assert listed["reason"] == "areason \u00e9"
+    too_long = await interruptions(client, member, "ss", ["glance", "x" * 128 + "\n"])
+    assert too_long.error_name == INVALID_ARGS, "the length counts before they are removed"
+
+
 async def test_begin_guard_end_list_and_hooks(bridge, client):
     await client.request_name("org.bigscreen.Glance")
     seen = []

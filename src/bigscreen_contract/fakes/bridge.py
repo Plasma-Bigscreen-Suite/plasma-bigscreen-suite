@@ -2,6 +2,7 @@
 
 import itertools
 import json
+import re
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -24,7 +25,8 @@ OWNERS = {
 INVALID_OWNER = f"{BRIDGE}.Error.InvalidOwner"  # not one of OWNERS
 UNKNOWN_OWNER = f"{BRIDGE}.Error.UnknownOwner"  # its name is not on the bus
 OPTIONS_LIMIT = 16384  # bytes
-REASON_LIMIT = 128  # characters
+REASON_LIMIT = 128  # characters, counted before the bridge removes the control characters
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 MAX_INTERRUPTIONS = 64  # at a time, of all owners together
 
 
@@ -258,7 +260,7 @@ class FakeBridge:
             raise DBusError(BUSY, f"{self.limit} interruptions are running")
         if self.on_begin is not None:
             entry.observed = await self.on_begin(entry)
-        interruption = Interruption(f"fake-{next(self._ids)}", owner, reason, member.lower())
+        interruption = Interruption(f"fake-{next(self._ids)}", owner, CONTROL.sub("", reason), member.lower())
         self.interruptions[interruption.id] = interruption
         entry.id = interruption.id
         if self.on_reply is not None:

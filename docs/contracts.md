@@ -592,8 +592,9 @@ player as well, that player can only withdraw the bridge's claim: once it has an
 Every other pause counts as the viewer's: the player is not held and nothing starts it. With `release_audio` its
 open output is still closed. A pause sent through the bridge (`pause`, `pause_active`, `pause_all`) is the
 viewer's too, also while it or `Begin` waits for a launch, when the launch has only just started the film, and for
-2 seconds after an app accepted it without pausing yet. (Bridges up to 0.15.1 undo any pause they find between
-`Begin` and `End`, also the viewer's.)
+2 seconds after an app accepted it without pausing yet. (Bridges up to 0.15.1 undo every pause made in the app
+itself that they find between `Begin` and `End`, also the viewer's, and one sent through the bridge while `Begin`
+waits for a launch.)
 
 An interruption also takes over every player that another one has paused, also when the player pauses while it
 begins, so that ending the other one does not start it.
@@ -654,16 +655,17 @@ argument, `options`, a JSON object of at most 16 KiB:
   player that is already paused and reports `audio_open: true` (without a receipt: it was not
   playing, so nothing resumes it). The result is a JSON object: `{"interruption_id", "players":
   [{"player", "app", "released"}]}`. `released` is `true` (closed), `false` (not closed in
-  time, or playing again) or `null` (the application cannot tell). An empty list means nothing was playing and nothing
-  reported an open output.
+  time, or playing again) or `null` (the application cannot tell). An empty list means nothing was
+  playing and nothing reported an open output.
 - It replies when every application that can tell has closed its output, and within 3 seconds in
   any case. Callers time out no sooner than 4 seconds. `Begin` without options still replies
   within 1 second.
 - `End(s id, s options)` with `{"resume": bool}`, which `Begin` takes too: see "Whether the players
   may resume".
 - `List` adds `"release_audio": true` and `"released": {"<player>": true | false | null}` to such an
-  interruption, read at that moment, and `"resume": bool` to one whose `Begin` gave it. `released` has only the
-  players that are still the interruption's own.
+  interruption, read at that moment, and `"resume": bool` to one whose `Begin` gave it. `released` names
+  the players that the bridge asked for the sound and that nobody has taken back since. A film that was paused
+  already with its output open is among them, but not in `players`: the interruption does not hold it.
 - Unknown, mistyped or longer options fail with `org.freedesktop.DBus.Error.InvalidArgs`.
 - Over the WebSocket, `interrupt_begin` takes `release_audio` and `resume`, and `interrupt_end`
   takes `resume`, all boolean, with the same result.

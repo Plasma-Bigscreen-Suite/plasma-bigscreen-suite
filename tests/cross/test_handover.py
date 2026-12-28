@@ -336,6 +336,7 @@ async def test_a_film_the_viewer_paused_stays_paused_after_the_answer(television
     bridge has paused the film already, and a tool that acts only on a playing film sends nothing. That
     tool belongs to the Home Assistant integration and is proven in its repository."""
     tv = television
+    require_newer_bridge(tv, "has no interruptions in its snapshot")
     tv.assist_scenario = {
         "transcript": "pause this and tell me who stars in it",
         "answer": "It stars two actors.",

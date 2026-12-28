@@ -291,7 +291,8 @@ text message.
   a headless KWin.
 - What may come over an overlay that a person opened (section 2, "Queueing"). The kit's requests come
   from its own connection, which counts as a person; only `glance.takeover_under_passive` sends its overlays
-  from the connection that owns the bridge's name, as an automation.
+  from the connection that owns the bridge's name, as an automation. `tests/cross/test_handover.py` has a
+  doorbell over a card that a person opened.
 - Idle activation of Ambient (needs idle time and real players) and the 6-hour interruption expiry.
 
 ## The sound handover across components
@@ -311,12 +312,26 @@ real player has an audio device, and the voice is a stub that writes down when i
 this repository can show that a television is silent, that a receiver changes its format, or that a film
 comes back with its own track. Only the list below can, and only for the television it was done on.
 
+## Cards across components
+
+`tests/cross/test_cards.py` shows a results card through the real bridge on the real Glance, chooses on it, and
+follows the choice through the bridge to a stand-in for Home Assistant. Glance runs without a display; its keys
+come from a pipe that Qt's `evdevkeyboard` plugin reads as if it were a keyboard, so no input device is opened.
+The tests are skipped with a release from before cards.
+
+Whether a reference still works is decided by the integration. With `BIGSCREEN_INTEGRATION` set to a checkout of
+ha-bigscreen-bridge the stand-in uses that checkout's own `references.py`, else a copy of the rules of section 7
+in `tests/cross/support/references.py`. Either way the rest of the integration does not run here, and nothing is
+played: that part is tested in the bridge's repository (`tests/integration/test_ha_cards.py`).
+
 ## On the television and the receiver
 
 For a person in front of the television, with the receiver on and its display in view. The list observes and
 uses the applications as usual. It changes no setting and restarts nothing; do not change the passthrough,
 HDMI or sound settings for it. Leave out a format that the television does not play as it is set up, and
 write "not tested". Never write "passed" for something that was only simulated or that you did not see or hear.
+
+**No row of this list has been run yet**, on any television: every result below is still to be filled in.
 
 Turn the receiver down before each format and up again only when the film sounds right: Dolby or DTS data that
 is played without being decoded is loud noise. If you hear noise, mute the receiver, pause the film with the
@@ -351,7 +366,7 @@ go. That is what the software says; what you hear and what the receiver shows is
 
 ### For each format
 
-Do all rows with one film per format: PCM (stereo or multichannel), Dolby Digital Plus, TrueHD or Atmos, and
+Do rows 1 to 8 with one film per format: PCM (stereo or multichannel), Dolby Digital Plus, TrueHD or Atmos, and
 DTS. Choose the audio track in Stremio TV, play for a minute, and note the track's name, the position and
 what the receiver shows. `look` prints neither track nor position: read both in Stremio TV's own player.
 
@@ -385,6 +400,48 @@ the end of rows 3, 6 and 7. Two exceptions:
 - The film cannot be brought back to that start, or there is noise: stop that format, write "not tested" for its
   other rows, and go on with the next format only if row 1 passes there.
 
+### Surfaces that only take the keyboard
+
+These surfaces do not ask for the sound; the bridge only watches the film (`Guard`). Stremio TV pauses itself when
+it loses the keyboard, and has to go on when the surface closes. Whether the bridge sees that pause as the film's
+own depends on timing that only the real television can show. Use a film with Atmos, or the best format that plays
+here, and do each row ten times: one failure in ten counts as a failure.
+
+| # | Do, while the film plays | Expected | Result |
+| --- | --- | --- | --- |
+| 9 | Open the quick menu with the remote, wait 3 seconds, close it with Back | The film goes on by itself, once, with its sound and format; `look` shows `held by glance for glance_interactive` or `glance_fullscreen` while it is open and nothing afterwards; at no time are two players heard | not yet run |
+| 10 | The same with an interactive card, for example the results of "find me a film with ..."; close it with Back | As row 9 | not yet run |
+| 11 | Only if Couchloom Cast is already set to ask first (else "not tested"): cast from a phone and refuse on the television | As row 9, held by `cast` | not yet run |
+| 12 | Pause the film with the remote, then rows 9 to 11 once each | The film stays paused every time | not yet run |
+| 13 | Start Ambient yourself (its button, or by voice), wait 10 seconds, end it with the remote | Held by `ambient`, `audio_open: False` meanwhile; afterwards the film goes on by itself, once, with the same track and format | not yet run |
+
+**When a film does not go on** though nobody paused it, the bridge says why. Read its line; this changes nothing:
+
+```sh
+journalctl --user --since -15min | grep 'stays paused after'
+```
+
+Note the line with the row. No line means that the bridge held nothing for that film any more, for example
+because it was played, paused or changed meanwhile.
+
+### Cards and the assistant's prompt
+
+These need the integration, its example scripts and the prompt in Home Assistant, all of the same release, and a
+person who talks to the television. What the assistant's model makes of a request was never tested.
+
+| # | Do | Expected | Result |
+| --- | --- | --- | --- |
+| 14 | "Find me films with ..." for something with several results in the library | A card with numbered results, in the order in which they are read out | not yet run |
+| 15 | Leave that card alone | It stays while its choices work (about 5 minutes after the search), also after the answer was read out, and then closes by itself | not yet run |
+| 16 | Search again, then say "play the second one" | The second result of the list opens, once, and the card closes. Nothing else is started | not yet run |
+| 17 | Search again, move to another result with the remote and press OK | The card closes and that result opens, once | not yet run |
+| 18 | Search twice for different things, then ask for a result of the first search | The card of the first search closes when the second one has results. The old result is not played; the assistant asks again or says that the list is out of date | not yet run |
+| 19 | Search on YouTube with channels or playlists among the tiles, then "play the second one" | A results card that was still on the screen closes when the search opens. The second **video** opens, which need not be the second tile | not yet run |
+| 20 | Ask for something with a long answer, for example a recipe with ten steps | The card shows "1 / 2" or more, the arrow keys turn the pages, the assistant mentions them, and Back closes the card. Note whether the time was enough to read it (2 minutes; other answers 30 seconds) | not yet run |
+| 21 | From Home Assistant's actions page, `show_card` with a `poster_grid` card whose pictures come from an address that Glance trusts; none of the shipped scripts makes one | The pictures appear, sharp and in the right shape; a picture that cannot be loaded leaves its text | not yet run |
+| 22 | While a film plays, rows 14 and 17 with a film as the choice | The film that was paused does not start under the chosen one; one player is heard | not yet run |
+| 23 | Ask for the household's facts that no source is connected for | The assistant says so; no card with invented or empty values | not yet run |
+
 ### Cards on the real screen
 
 - **A held OK.** Open a card with choices, move to one, and hold OK for two seconds. The choice is made once
@@ -395,3 +452,5 @@ the end of rows 3, 6 and 7. Two exceptions:
 - **The margins.** Show a full-screen card, sit where you usually sit, and look at all four edges: no text,
   focus frame or page number is cut off, the margins look even, and the smallest text can be read. This
   is a first look at the real panel; until now the card was only seen in pictures drawn without a screen.
+
+Neither of these two has been run yet.

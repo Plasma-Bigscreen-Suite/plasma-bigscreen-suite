@@ -302,9 +302,9 @@ sound, in what order, and that a film goes on once or stays paused. `BIGSCREEN_C
 builds; with a release from before the policy (section 5, "Who takes the sound") its tests are skipped, and
 the reason is printed. A branch or a newer release that does not know the policy fails.
 
-Two things it does not show. The pause tool of the voice agent belongs to the Home Assistant integration: the
-test sends the `pause` itself. And a film that the viewer pauses while the bridge hangs is played again by the
-bridge; that test is marked as an expected failure, and turns red once the bridge is fixed, so that the mark goes.
+It does not show the pause tool of the voice agent, which belongs to the Home Assistant integration: the test
+sends the `pause` itself. A bridge up to 0.15.1 plays a film again that the viewer paused while the bridge hung,
+so the tests of that need a newer one.
 
 **These results are simulated and prove nothing about hardware.** The stand-in film has a variable where a
 real player has an audio device, and the voice is a stub that writes down when it was started. No test in
@@ -367,7 +367,7 @@ nothing, so the film goes on after the answer: write "not tested, older integrat
 | 4 | Pause the film with the remote, ask a question, wait 10 seconds after the answer | The answer is heard; the film stays paused and silent. Press play: same place, same track, same format |
 | 5 | Only with the integration build named above. While the film plays, say "pause this and tell me who stars in it"; wait 10 seconds after the answer | The answer is heard; the film stays paused |
 | 6 | Cast something with sound from a phone with Couchloom Cast; `look` while it plays; end the cast | The cast is heard and the film is not; held by `cast`. Afterwards the film does what the setting for after a cast says (by default it stays paused) |
-| 7 | Open a camera full screen, and while it is open have a doorbell or another full-screen card of higher priority come over it. Close the upper one, then the lower one | Closing the upper one returns to the camera, and the film stays paused and silent; closing the lower one returns to the film, which goes on once |
+| 7 | After a cast the film is paused: press play first and check that it is heard. Then open a camera full screen, and while it is open have a doorbell or another full-screen card of higher priority come over it. Close the upper one, then the lower one | Closing the upper one returns to the camera, and the film stays paused and silent; closing the lower one returns to the film, which goes on once |
 | 8 | Right after the last one closed in rows 3, 6 and 7: `look`, and listen for 10 seconds | Nothing held; at most one player is heard, and none if the film stays paused (as after a cast by default); no noise and no dropout that lasts |
 
 Record for each format and row:

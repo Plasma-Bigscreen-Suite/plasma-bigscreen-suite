@@ -606,7 +606,8 @@ begins, so that ending the other one does not start it.
 What remains depends on how soon the bridge learns of a pause made in the app itself. Stremio TV publishes it at
 the change, and an MPRIS player, also VacuumTube's, tells it as soon as it announces it. The state of Flimmer, which
 has no MPRIS player, trails by up to 0.5 seconds, that of VacuumTube without its MPRIS player by up to 1 second, and
-any app that is busy or hangs by longer, which the bridge cannot tell. The viewer's pause is undone:
+any app that is busy or hangs by longer, which the bridge cannot tell. These delays were read from the apps' source
+code; they have not been measured on a television. The viewer's pause is undone:
 
 - **Just before the bridge's pause, or before the answer**, when the bridge does not know of it yet as it sends its
   own pause or reads the player after the answer: the delay above plus one round trip. The half second limits the
@@ -627,7 +628,14 @@ The price is that some films stay paused although the viewer did not pause them,
 - The bridge paused the film although two answers in a row took more than half a second. After a plain `Begin`
   that was answered before that pause, the reading after the answer usually still counts; with `release_audio`,
   whose answer waits for the pause, the film stays paused.
-- The MPRIS player of an app says paused, or announces late that it plays, while its hook says playing.
+- The MPRIS player of an app says paused, or announces late that it plays, while its hook says playing: for
+  example when an interruption begins right after another one ended, before VacuumTube's player has announced the
+  play. An app with a second MPRIS player that stays paused is not resumed at all, because the bridge cannot tell
+  which of them shows the film.
+
+When the bridge leaves a player paused at `End` that the interruption held, it writes one line to its journal
+with the app, the owner and the reason ("stays paused after"), and no title; not when `resume` was `false`, nor
+when an interruption expires.
 
 Passive overlays never call `Begin` or `Guard`. Without the bridge on the bus, `pause_media` does nothing
 and the component carries on.
@@ -919,12 +927,13 @@ sources}}}`. The integration resolves the entity to signed sources and answers w
 `glance_show` or `glance_open`. Glance sends such a request through
 `org.bigscreen.Bridge.Requests.Glance(s json) -> s` on the bridge's object: the argument is
 `{"request_id", "command", "arguments"}` and the reply is a section 1 envelope with
-`result: {"delivered": true}`, or the error `unavailable` when no client is connected. Only
-camera content can be requested with `show` and `open` (`url` or `sources` present:
+`result: {"delivered": true}` when it was sent to at least one client, or the error `unavailable` when it was
+sent to none. Only camera content can be requested with `show` and `open` (`url` or `sources` present:
 `invalid_request`).
-`delivered` means sent, not granted: the integration answers only for cameras it is allowed to
-give that television (section 7) and stays silent otherwise, so Glance gives up after 10 seconds
-and shows that the camera is unavailable.
+Every paired client with an open connection counts, also one that ignores the event, such as a remote on a phone:
+no client tells the bridge that it is Home Assistant. `delivered` means sent, not granted: the integration answers
+only for cameras it is allowed to give that television (section 7) and stays silent otherwise, so Glance gives up
+after 10 seconds and shows that the camera is unavailable.
 
 Since the next release of the bridge (contract-test kit: only Glance's side, section 2):
 
@@ -937,17 +946,19 @@ Since the next release of the bridge (contract-test kit: only Glance's side, sec
   presses Select on a `ref` of a card: `{"request_id": 1..128, "command": "select", "arguments":
   {"overlay_id": id, "ref": ref}}`, with exactly those two arguments. `request_id` is a new UUID for
   every selection, so that none is repeated after Glance restarts: the integration drops a repeated id.
-  The reply is the same envelope (`delivered`; `unavailable` when no client is connected;
+  The reply is the same envelope (`delivered`; `unavailable` when it was sent to no client;
   `unsupported` when the `features` of Glance do not list `card_select`). The bridge broadcasts it as the event
-  `glance_request` with `data` holding the same three keys. `delivered` means sent, not played. An
-  older bridge answers `invalid_request`.
+  `glance_request` with `data` holding the same three keys. `delivered` means sent, not played: Glance
+  closes the card, and when only other clients than Home Assistant were connected, nothing follows. With
+  `unavailable` the card stays. An older bridge answers `invalid_request`.
 - **Interruptions.** `features` lists `interruption_list`, and the snapshot has `interruptions`, a
   list of `{"id", "owner", "reason", "players", "resume"?, "release_audio"?, "released"?}`: the rows
   of `List` (section 5), `released` an object of player to `true`, `false` or `null`. It is `[]` while
   nothing interrupts.
 - **Search results.** The command `search_results` with `{"app": "vacuumtube"}` answers `{"app",
-  "query", "results": [{"video_id", "title", "channel"}]}`, at most 12 results in the order on the
-  screen. It only reads: it launches, focuses and plays nothing. Its errors are `unsupported` (the
+  "query", "results": [{"video_id", "title", "channel"}]}`: the videos among the results on the screen, at
+  most 12, in their order there. Channels, playlists and Shorts are left out, so the second result need not be
+  the second tile. It only reads: it launches, focuses and plays nothing. Its errors are `unsupported` (the
   application does not have the capability), `not_ready` (both passed on from the application) and
   `invalid_response` (any other error of the application). It is a WebSocket command, not one of
   `Control`.
@@ -1088,10 +1099,14 @@ and `episode` (1..999, only with `kind` `episode`):
   shown and spoken.
 - It never plays anything. `kind` `youtube` opens the search on the television, the one lookup with a
   visible effect; when nothing in it can be selected the answer is `search_opened` with `selectable`
-  `false`, no refs and the code `results_unsupported`, `results_not_ready`, `results_invalid` or
-  `results_empty`.
+  `false`, no refs and the code `results_unsupported`, `results_not_ready`, `results_invalid`,
+  `results_empty` or `lookup_timeout`. The results are videos only (section 6, "Search results"): their
+  `position` counts them, not the tiles on the screen.
+- A lookup takes at most 45 seconds. After that the code is `lookup_timeout`: with `status` `search_opened` when
+  the search of `youtube` was opened already, else `error`.
 - Other codes: `app_not_installed`, `no_library`, `music_assistant_absent`, `flimmer_no_control`,
-  `tv_offline`, `tv_required` and the bridge's own.
+  `tv_offline`, `tv_required`, `music_search_failed` (`status` `error`: Music Assistant's search failed) and
+  the bridge's own.
 
 `play_reference` takes `ref` (required) and `resume` (boolean, default `false`; Stremio only) and
 answers `{"status", "code", "title", "kind"}`. `status` is `playing` (only with evidence from the
@@ -1113,12 +1128,17 @@ its set stay valid. A newer lookup by the same user on the same television retir
 television; the code is `unknown_reference`, `superseded`, `expired`, `wrong_tv`, `wrong_user`, `used`,
 or `stale` (what it named is no longer there). A `glance_request` with the command `select` (section 6)
 redeems its `ref` for the television it came from: the press proves presence there, so the television
-must match and the user is taken from the stored reference.
+must match and the user is taken from the stored reference. The card is closed by then (`delivered`, section 6),
+so a selection that is refused or cannot be played shows nothing on the television. When the bridge answered
+`unavailable`, the integration never got it and the reference is not used up.
 
 `show_card` takes exactly one of `card` (section 2 "Cards", without `type`) and `builtin`
 (`now_playing`, `audio_diagnostics`, `media_results`); `result_set` with `media_results`;
-`presentation` (default `passive`, for `media_results` `interactive`), `position`, `duration` (default
-30; with refs, 0 is replaced by `expires`) and `key` (default `couchloom`). It answers `{"status":
+`presentation` (default `passive`, for `media_results` `interactive`; also `auto`: `interactive` for a card of
+more than one page, else `passive`), `position`, `duration` (default 30, for `media_results` 0; on a card with
+`expires`, 0 is replaced by it) and `key` (default `couchloom`). The `expires` of `media_results` is the whole
+seconds that its references still work, so by default that card stays as long as something on it can be chosen;
+with less than 5 seconds left the answer is `unknown_reference`. It answers `{"status":
 "shown" | "unavailable" | "error", "code", "overlay_id", "items": <count>, "pages": <count>}`. Codes:
 `glance_absent`, `cards_unsupported`, `layout_unsupported`, `card_too_large`, `locked`,
 `nothing_playing`, `unknown_reference` and the bridge's own.

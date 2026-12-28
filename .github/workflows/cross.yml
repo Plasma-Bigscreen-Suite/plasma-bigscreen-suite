@@ -87,5 +87,5 @@ jobs:
           level: integration
           id: cross-${{ matrix.id }}
           command: >-
-            /opt/cross-venv/bin/python -m pytest tests/cross -p no:cacheprovider
+            /opt/cross-venv/bin/python -m pytest tests/cross -rs -p no:cacheprovider
             --junitxml="$CI_RESULTS_DIR/cross.xml" --cov --cov-report=xml:"$CI_COVERAGE_DIR/cross.xml"

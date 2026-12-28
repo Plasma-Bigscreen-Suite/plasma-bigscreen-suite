@@ -10,8 +10,9 @@ from dbus_next import Message, MessageType
 from bigscreen_contract.bus import PrivateBus
 from bigscreen_contract.fakes.bridge import FakeBridge
 from bigscreen_contract.fakes.service import own
+from bigscreen_contract.launch import name_owner
 from tests.cross.support.calls import INTERFACE, BridgeCalls
-from tests.cross.support.stremio import BUS_NAME, OBJECT_PATH, FakeStremio
+from tests.cross.support.stremio import BUS_NAME, OBJECT_PATH, TITLE, FakeStremio
 
 TAKE = '{"release_audio":true,"resume":true}'
 
@@ -86,6 +87,47 @@ async def test_the_film_is_one_player_through_the_hook_and_through_mpris(connect
         state = (await execute(client, "get_state"))["result"]["media"]["state"]
         assert state == {"Pause": "paused", "Play": "playing"}[member]
     assert film.calls == ["Pause", "Play"] and film.commands == [] and len(film.played) == 1
+
+
+async def test_the_films_mpris_player_can_be_read_and_says_who_asked(connect):
+    """The bridge and Assist read a player with one `GetAll`: a single value that is not valid would
+    hide the whole player from them."""
+    film, client = await FakeStremio(await connect()).start(), await connect()
+    reply = await client.call(
+        Message(
+            destination=film.bus_name,
+            path="/org/mpris/MediaPlayer2",
+            interface="org.freedesktop.DBus.Properties",
+            member="GetAll",
+            signature="s",
+            body=["org.mpris.MediaPlayer2.Player"],
+        )
+    )
+    assert reply.message_type == MessageType.METHOD_RETURN, reply.body
+    metadata = reply.body[0]["Metadata"].value
+    media = (await execute(client, "get_state"))["result"]["media"]
+    assert metadata["xesam:title"].value == media["title"] == TITLE
+    assert metadata["mpris:length"].value == media["duration"] * 1_000_000
+    await execute(client, "pause", release_audio=True)
+    await client.call(
+        Message(
+            destination=film.bus_name,
+            path="/org/mpris/MediaPlayer2",
+            interface="org.mpris.MediaPlayer2.Player",
+            member="Play",
+        )
+    )
+    assert [(sender, what) for _, sender, what in film.asked] == [
+        (client.unique_name, "hook pause"),
+        (client.unique_name, "mpris Play"),
+    ]
+
+
+async def test_the_film_may_be_there_without_its_control_hook(connect):
+    film, client = await FakeStremio(await connect()).start(control=False), await connect()
+    assert await name_owner(client, film.bus_name) and not await name_owner(client, BUS_NAME)
+    await film.start_control()
+    assert (await execute(client, "get_state"))["ok"]
 
 
 async def test_the_monitor_has_each_call_with_its_answer(connect):

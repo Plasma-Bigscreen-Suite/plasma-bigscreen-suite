@@ -252,15 +252,34 @@ class Television:
         """From now on, what the components ask of the bridge."""
         return await BridgeCalls(await self.connect()).start()
 
-    async def film(self, status: str = "Playing") -> FakeStremio:
-        """Stremio TV's stand-in with a film, its window in front."""
-        film = await FakeStremio(await self.connect(), status=status).start()
+    async def film(self, status: str = "Playing", *, control: bool = True) -> FakeStremio:
+        """Stremio TV's stand-in with a film, its window in front.
+
+        With the real bridge, it returns once the bridge has read the film both ways. The bridge lists no
+        MPRIS player of an application whose control hook is ready, so the player comes first and must be
+        listed as Stremio TV's; only then comes the hook (unless `control` is false), which takes its
+        place. Without that, "nothing was sent over MPRIS" would also hold for a player it cannot read.
+        """
+        film = await FakeStremio(await self.connect(), status=status).start(control=False)
         self.players["film"] = film
         assert self.kwin is not None
         self.kwin.windows = [{**WINDOW, "active": True}]
-        if "bridge" in self.processes:
+        real = "bridge" in self.processes
+        if real:
             await self.kwin.report()
+            await self._lists_film([(f"mpris:{film.bus.unique_name}", status.lower(), film.track)])
+        if control:
+            await film.start_control()
+            if real:
+                await self._lists_film([("app:stremio", status.lower(), film.track)])
         return film
+
+    async def _lists_film(self, expected: list[tuple[str, str, str]]) -> None:
+        def listed() -> list[tuple[str, str, str]]:
+            sessions = [entry for entry in self.ha.snapshot["sessions"] if entry.get("app") == "stremio"]
+            return [(entry["id"], entry["state"], entry["media"].get("title")) for entry in sessions]
+
+        await self.ha.until(lambda: listed() == expected, 15, f"the bridge to list {expected}")
 
     def spoken(self) -> list[dict[str, Any]]:
         """Each start of Assist's stub `pw-play` (`at`: `time.time()`): the voice, had it been real."""

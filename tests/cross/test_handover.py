@@ -5,7 +5,8 @@ wrong on the way.
 The bridge, Assist, Glance and Ambient are the real programs unless a test says otherwise. Always
 stand-ins: Stremio TV (support/stremio.py), Couchloom Cast (`Cast` below), and Assist's microphone,
 voice and Home Assistant. A test that needs an older bridge, or one whose `End` fails, uses the kit's
-fake bridge. What the bridge was asked comes from a D-Bus monitor (support/calls.py).
+fake bridge. What the bridge was asked comes from a D-Bus monitor (support/calls.py), and what the film
+was told from the film: every command that reached its control hook or its MPRIS player, in order.
 
 All of this is simulated: no sound is made and no device is opened. Whether a television or a receiver
 plays anything is only shown by the checklist of docs/testing.md, "On the television and the receiver".
@@ -20,6 +21,7 @@ import asyncio
 import copy
 import itertools
 import json
+import re
 import time
 
 import pytest
@@ -27,7 +29,9 @@ from dbus_next import Message, MessageType
 from dbus_next.errors import DBusError
 
 from bigscreen_contract.fakes.service import own
+from bigscreen_contract.launch import name_owner
 
+from .support.television import REPOSITORY
 from .test_glance import notification
 from .test_scenarios import DOOR, listed
 
@@ -39,6 +43,13 @@ UNKNOWN_METHOD = "org.freedesktop.DBus.Error.UnknownMethod"
 INVALID_ARGS = "org.freedesktop.DBus.Error.InvalidArgs"
 HELD = {"hold": True}  # Assist's Home Assistant never answers: the turn lasts until it is cancelled
 QUIET = 1.0  # seconds in which nothing more may happen
+# The last releases without the policy (contracts.md section 5): only with these may a test be skipped.
+LAST_WITHOUT = {
+    "bigscreen-bridge": (0, 14, 0),
+    "plasma-glance": (0, 6, 4),
+    "plasma-ambient": (0, 7, 5),
+    "plasma-assist": (0, 9, 7),
+}
 
 # How each component is asked to take the sound and to give it back, and the reason it gives.
 OWNERS = {
@@ -114,12 +125,20 @@ async def until(probe, seconds: float, what: str):
         await asyncio.sleep(0.02)
 
 
+def lacks_takeover(tv, repository: str, what: str) -> None:
+    """Skip with an older release in the set; a branch or a newer release must know the policy."""
+    ref = tv.built[repository].ref
+    release = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", ref)
+    if release and tuple(map(int, release.groups())) <= LAST_WITHOUT[repository]:
+        pytest.skip(f"{repository} {ref} {what}: an older release")
+    pytest.fail(f"{repository} {ref} {what}")
+
+
 async def require_takeover(tv, components) -> None:
-    """Skip with an older release in the set: it does not know this policy (contracts.md section 5)."""
     for name in components:
         state = await (await tv.target(name)).state()
         if "sound_takeover" not in (state.get("features") or []):
-            pytest.skip(f"this {name} does not list sound_takeover: an older release")
+            lacks_takeover(tv, REPOSITORY[name], "does not list sound_takeover")
     if "bridge" in tv.processes:
         # Refused either way, so it starts nothing: a bridge with both options refuses the owner.
         reply = await tv.kit.call(
@@ -133,15 +152,15 @@ async def require_takeover(tv, components) -> None:
             )
         )
         if reply.error_name in (UNKNOWN_METHOD, INVALID_ARGS):
-            pytest.skip("this bridge does not know release_audio and resume: an older release")
+            lacks_takeover(tv, "bigscreen-bridge", "does not know release_audio and resume")
 
 
-async def watching(tv, *components, status="Playing"):
-    """The television with a film on it: the film, what the bridge is asked, and the components."""
+async def watching(tv, *components, status="Playing", control=True):
+    """The television with a film the bridge knows (`tv.film`): the film, what the bridge is asked, and
+    the components."""
     await tv.start(components=components)
     await require_takeover(tv, components)
-    film = await tv.film(status)
-    await tv.ha.until(lambda: stremio(tv).get("state") == status.lower(), 15, "the film in the snapshot")
+    film = await tv.film(status, control=control)
     calls = await tv.bridge_calls()
     return film, calls, {name: Component(await tv.target(name), name) for name in components}
 
@@ -182,18 +201,76 @@ async def gave_back(calls, owner: str, count: int = 1):
     return ends()[count - 1]
 
 
-def assert_one_take(calls, owner: str) -> None:
-    """One `Begin` with the options, answered, and one `End` for it."""
+def assert_one_take(calls, owner: str, *, before_the_answer: bool = False) -> None:
+    """One `Begin` with the options, answered, and one `End` for it: after the answer, unless `List` may
+    have shown the id before (section 5: the owner then ends it at once)."""
     begun, ended = calls.begun(owner), calls.ended(owner)
     assert [(c.member, c.options, c.error) for c in begun] == [("Begin", TAKE, None)], begun
-    assert len(ended) == 1 and ended[0].time >= begun[0].replied, ended
+    earliest = begun[0].time if before_the_answer else begun[0].replied
+    assert len(ended) == 1 and ended[0].time >= earliest, ended
 
 
-async def assert_quiet(film, *, played: int) -> None:
-    """The film was started again `played` times in all, and nothing starts it later."""
+async def assert_told(film, *commands, mpris=()) -> None:
+    """In all, the film was told exactly this through its control hook and through MPRIS, nothing follows,
+    and it plays only if one of these was a play."""
     await asyncio.sleep(QUIET)
-    assert len(film.played) == played, (film.commands, film.calls)
-    assert film.status == ("Playing" if played else "Paused")
+    assert (film.commands, film.calls) == (list(commands), list(mpris)), film.asked
+    plays = commands.count(PLAY) + mpris.count("Play")
+    assert len(film.played) == plays
+    assert film.status == ("Playing" if plays else "Paused")
+
+
+async def senders(tv, film) -> dict[str, set[str]]:
+    """Who sent the film its commands: `bridge`, a component, or the unique name; and what."""
+    names = {await name_owner(tv.kit, "org.bigscreen.Bridge"): "bridge"}
+    for name in OWNERS:
+        names[await name_owner(tv.kit, f"org.bigscreen.{name.capitalize()}")] = name
+    sent: dict[str, set[str]] = {}
+    for _, sender, what in film.asked:
+        sent.setdefault(names.get(sender, sender), set()).add(what)
+    return sent
+
+
+async def failed_answers(tv) -> list[str]:
+    """What Assist's signal `Playback` says from now on: "failed" when the voice was not heard."""
+    bus, statuses = await tv.connect(), []
+
+    def heard(message) -> None:
+        if message.message_type == MessageType.SIGNAL and message.member == "Playback":
+            statuses.append(message.body[0])
+
+    bus.add_message_handler(heard)
+    reply = await bus.call(
+        Message(
+            destination="org.freedesktop.DBus",
+            path="/org/freedesktop/DBus",
+            interface="org.freedesktop.DBus",
+            member="AddMatch",
+            signature="s",
+            body=["type='signal',interface='org.bigscreen.Assist',member='Playback'"],
+        )
+    )
+    assert reply.message_type == MessageType.METHOD_RETURN, reply.body
+    return statuses
+
+
+# --- how the film is reached -------------------------------------------------------------------
+
+
+async def test_a_film_without_its_control_hook_is_paused_and_played_over_mpris(television):
+    """The bridge can act on the film's MPRIS player, and does while the application offers nothing
+    better. So where the other tests see nothing come through MPRIS, that was the bridge's choice."""
+    tv = television
+    film, calls, components = await watching(tv, "glance", control=False)
+    await components["glance"].start()
+    begin = await taken(calls, "glance")
+    player = {"player": f"mpris:{film.bus.unique_name}", "app": "stremio", "released": None}
+    assert json.loads(begin.answer)["players"] == [player]
+    await assert_told(film, mpris=["Pause"])
+    await components["glance"].stop()
+    await gave_back(calls, "glance")
+    await assert_told(film, mpris=["Pause", "Play"])
+    assert await senders(tv, film) == {"bridge": {"mpris Pause", "mpris Play"}}
 
 
 # --- case 3: "pause this and tell me who stars in it" ------------------------------------------
@@ -201,8 +278,12 @@ async def assert_quiet(film, *, played: int) -> None:
 
 @pytest.mark.parametrize("paused_by", ["nobody", "the_voice_command", "the_viewer_before"])
 async def test_a_film_the_viewer_paused_stays_paused_after_the_answer(television, paused_by):
-    """What is playing is known to Home Assistant before the interruption begins and still after it.
-    The agent is not here: the test sends the `pause` that it would send during the turn."""
+    """What is playing is known to Home Assistant before the interruption begins and still during it.
+
+    `the_voice_command`: the film stays paused when a `pause` reaches the bridge during the turn. The test
+    itself sends that `pause`. Nothing here shows that the agent's pause tool sends one: by then the
+    bridge has paused the film already, and a tool that acts only on a playing film sends nothing. That
+    tool belongs to the Home Assistant integration and is proven in its repository."""
     tv = television
     tv.assist_scenario = {
         "transcript": "pause this and tell me who stars in it",
@@ -212,7 +293,7 @@ async def test_a_film_the_viewer_paused_stays_paused_after_the_answer(television
     tv.assist_environment = {"STUB_PLAY_SECONDS": "1.5"}
     before = paused_by == "the_viewer_before"
     film, calls, components = await watching(tv, "assist", status="Paused" if before else "Playing")
-    ha, assist = tv.ha, components["assist"]
+    ha, assist, failed = tv.ha, components["assist"], await failed_answers(tv)
 
     def now_playing() -> tuple:
         playing = ha.snapshot["now_playing"]
@@ -229,6 +310,7 @@ async def test_a_film_the_viewer_paused_stays_paused_after_the_answer(television
     begin = await taken(calls, "assist")
     assert begin.arguments[1] == "assist_speech"
     assert json.loads(begin.answer)["players"] == [{"player": PLAYER, "app": "stremio", "released": True}]
+    assert (film.commands, film.calls) == ([RELEASE], []), "one pause at Begin"
     if paused_by == "the_voice_command":
         await ha.command("pause", app="stremio")
         assert not calls.ended("assist"), "the pause must come during the turn"
@@ -239,12 +321,12 @@ async def test_a_film_the_viewer_paused_stays_paused_after_the_answer(television
     await assist.target.wait_state("idle", timeout=15)
     assert (await assist.target.state())["last_outcome"] == "done"
     (voice,) = tv.spoken()
-    assert begin.replied <= voice["at"] and voice["at"] + 1.5 <= end.time
+    assert failed == [] and begin.replied <= voice["at"] and voice["at"] + 1.5 <= end.time
     assert not film.held_audio_at(voice["at"]) and not film.held_audio_at(end.time)
     assert_one_take(calls, "assist")
-    await assert_quiet(film, played=1 if paused_by == "nobody" else 0)
-    said = {"nobody": [RELEASE, PLAY], "the_voice_command": [RELEASE, PAUSE], "the_viewer_before": [RELEASE]}
-    assert film.commands == said[paused_by] and film.calls == []
+    after = {"nobody": [PLAY], "the_voice_command": [PAUSE], "the_viewer_before": []}[paused_by]
+    await assert_told(film, RELEASE, *after)
+    assert all(at >= end.time for at in film.played)
     assert await listed(tv) == [] and await assist.sound() is None
 
 
@@ -262,7 +344,6 @@ async def test_a_doorbell_over_a_profile_returns_to_it_and_then_to_the_film(tele
     await require_takeover(tv, ("glance",))
     ha, glance = tv.ha, await tv.target("glance")
     film, calls = await tv.film(status), await tv.bridge_calls()
-    await ha.until(lambda: stremio(tv).get("state") == status.lower(), 15, "the film in the snapshot")
     content = {"type": "sensor", "title": "Profile", "items": [{"label": "Name", "value": "Someone"}]}
     shown = {"presentation": "fullscreen", "duration": 0}
     profile = (await ha.command("glance_show", content=content, priority=50, **shown))["overlay_id"]
@@ -274,17 +355,16 @@ async def test_a_doorbell_over_a_profile_returns_to_it_and_then_to_the_film(tele
     await until(lambda: active(glance, doorbell), 5, "the doorbell")
     await ha.command("glance_dismiss", overlay_id=doorbell)
     await until(lambda: active(glance, profile), 5, "the profile again")
-    await asyncio.sleep(QUIET)
+    await assert_told(film, RELEASE)
     assert await active(glance, profile) and (await glance.state())["sound"] == "free"
-    assert calls.named("End") == [] and film.status == "Paused" and film.played == []
+    assert calls.named("End") == []
     assert [entry["owner"] for entry in await listed(tv)] == ["glance"]
 
     await ha.command("glance_dismiss", overlay_id=profile)
     await glance.wait_state("idle", timeout=5)
     await gave_back(calls, "glance")
     assert_one_take(calls, "glance")
-    await assert_quiet(film, played=1 if status == "Playing" else 0)
-    assert film.commands == ([RELEASE, PLAY] if status == "Playing" else [RELEASE]) and film.calls == []
+    await assert_told(film, RELEASE, *([PLAY] if status == "Playing" else []))
     assert await listed(tv) == [] and (await glance.state())["sound"] is None
 
 
@@ -307,16 +387,14 @@ async def test_three_components_over_each_other(television, order):
         await taken(calls, name)
         assert await components[name].sound() == "free"
     for name in order:
-        assert film.played == [] and film.status == "Paused"
+        await assert_told(film, RELEASE)
         assert len(await listed(tv)) == len(order) - order.index(name)
         await components[name].stop()
         await gave_back(calls, name)
-        if name != order[-1]:
-            await assert_quiet(film, played=0)
-    await assert_quiet(film, played=1)
+    await assert_told(film, RELEASE, PLAY)
     for name in order:
         assert_one_take(calls, name)
-    assert film.commands == [RELEASE, PLAY] and film.calls == [] and await listed(tv) == []
+    assert await listed(tv) == []
 
 
 # --- case 5: overlapping owners ------------------------------------------------------------------
@@ -346,15 +424,12 @@ async def test_two_owners_in_either_order(television, order, first_out):
         await owners[name].start()
         await taken(calls, name)
     for name in (order[first_out], order[1 - first_out]):
-        assert film.status == "Paused" and film.played == []
+        await assert_told(film, RELEASE)
         await owners[name].stop()
         await gave_back(calls, name)
-        if name == order[first_out]:
-            await assert_quiet(film, played=0)
-    await assert_quiet(film, played=0 if "cast" in order else 1)
+    await assert_told(film, RELEASE, *([] if "cast" in order else [PLAY]))
     for name in order:
         assert len(calls.begun(name)) == 1 and len(calls.ended(name)) == 1, name
-    assert film.commands[0] == RELEASE and PLAY not in film.commands[:-1] and film.calls == []
     assert await listed(tv) == []
 
 
@@ -372,25 +447,31 @@ async def test_cancelled_while_the_film_is_still_letting_go(television, owner):
     assert time.time() - asked < 1 and begin[0].replied is None, "stopped without waiting for the bridge"
     await gave_back(calls, owner)
     assert_one_take(calls, owner)
-    await assert_quiet(film, played=1)
-    assert film.commands == [RELEASE, PLAY] and tv.spoken() == [] and await listed(tv) == []
+    await assert_told(film, RELEASE, PLAY)
+    assert await listed(tv) == []
 
 
 # --- case 5: failures --------------------------------------------------------------------------
 
 
 async def test_speech_that_cannot_be_played_gives_the_sound_back(television):
-    """pw-play fails, as when the output cannot be opened (simulated)."""
+    """pw-play fails, as when the output cannot be opened (simulated), and Assist says so itself."""
     tv = television
     tv.assist_environment = {"STUB_PLAY_EXIT": "1"}
     film, calls, components = await watching(tv, "assist")
+    failed = await failed_answers(tv)
     await components["assist"].start()
-    await gave_back(calls, "assist")
+    await taken(calls, "assist")
+    assert (film.commands, film.calls) == ([RELEASE], [])
+    await until(lambda: failed, 15, "Assist to say that the answer was not heard")
+    end = await gave_back(calls, "assist")
     await components["assist"].target.wait_state("idle", timeout=20)
-    assert len(tv.spoken()) == 1
+    (voice,) = tv.spoken()
+    assert failed == ["failed"] and end.time >= voice["at"]
+    assert "the spoken answer could not be played" in tv.logs()
     assert_one_take(calls, "assist")
-    await assert_quiet(film, played=1)
-    assert film.commands == [RELEASE, PLAY] and film.calls == [] and await listed(tv) == []
+    await assert_told(film, RELEASE, PLAY)
+    assert await listed(tv) == [] and await components["assist"].sound() is None
 
 
 async def test_a_film_that_does_not_let_go_delays_the_answer_but_does_not_stop_it(television):
@@ -407,8 +488,7 @@ async def test_a_film_that_does_not_let_go_delays_the_answer_but_does_not_stop_i
     (voice,) = tv.spoken()
     assert voice["at"] >= begin.replied and film.held_audio_at(voice["at"])
     assert_one_take(calls, "assist")
-    await assert_quiet(film, played=1)
-    assert film.commands == [RELEASE, PLAY]
+    await assert_told(film, RELEASE, PLAY)
 
 
 @pytest.mark.parametrize("crash", [False, True], ids=["restarted", "crashed"])
@@ -424,14 +504,14 @@ async def test_a_bridge_that_restarts_starts_nothing_and_is_asked_nothing_old(te
     for component in components.values():
         await until(lambda component=component: no_sound(component), 5, "sound to be null")
         await component.stop()
-    await assert_quiet(film, played=0)
+    await assert_told(film, RELEASE)
     assert calls.named("End") == [] and await listed(tv) == []
     # The new bridge is used as usual, and what it did not pause it does not play.
     await components["assist"].start()
     await taken(calls, "assist", 2)
     await components["assist"].stop()
     await gave_back(calls, "assist")
-    await assert_quiet(film, played=0)
+    await assert_told(film, RELEASE)
     assert [call.id for call in calls.named("End")] == [calls.begun("assist")[1].id]
 
 
@@ -448,15 +528,15 @@ async def test_an_owner_that_crashes_leaves_the_film_to_the_one_that_is_left(tel
         await taken(calls, name)
     await tv.kill("assist")
     await until(lambda: only(tv, "glance"), 10, "the crashed owner's interruption to end")
-    await assert_quiet(film, played=0)
-    # What Assist wrote down before it died must not start the film either.
+    await assert_told(film, RELEASE)
+    # Nor does a new Assist start it. (It writes down only players it paused itself; the bridge did here.)
     await tv.start_component("assist")
-    await assert_quiet(film, played=0)
+    await assert_told(film, RELEASE)
     await components["glance"].stop()
     await gave_back(calls, "glance")
-    await assert_quiet(film, played=1)
+    await assert_told(film, RELEASE, PLAY)
     assert_one_take(calls, "glance")
-    assert calls.ended("assist") == [] and film.commands == [RELEASE, PLAY] and film.calls == []
+    assert calls.ended("assist") == []
 
 
 async def only(tv, *owners) -> bool:
@@ -473,14 +553,14 @@ async def test_a_cast_that_crashes_leaves_the_film_paused(television):
     await until(lambda: only(tv, "glance"), 10, "the crashed cast's interruption to end")
     await owners["glance"].stop()
     await until(lambda: only(tv), 5, "the last interruption to end")
-    await assert_quiet(film, played=0)
-    assert film.commands == [RELEASE]
+    await assert_told(film, RELEASE)
 
 
 @pytest.mark.parametrize("owner", ["assist", "glance", "ambient"])
 async def test_a_release_that_fails_is_not_repeated(television, owner):
-    """`End` fails and the interruption stays listed (the kit's fake bridge): the next session has its
-    own, and the old id is never ended again."""
+    """`End` fails (the kit's fake bridge): it is not tried again by itself, and the next session begins and
+    ends its own interruption. What a later `List` that still shows the old one leads to is not covered
+    here, since nothing asks for `List`."""
     tv = television
     tv.assist_scenario = HELD
     bridge, calls, owners = await with_stand_in(tv, owner)
@@ -523,7 +603,7 @@ async def test_a_bridge_that_hangs_answers_late(television, owner, while_active)
         tv.thaw("bridge")
         await until(lambda: begin.replied, 10, "the late reply")
         await until(lambda: holds(owners[owner]), 5, "the late reply to be adopted")
-        await assert_quiet(film, played=0)
+        await assert_told(film, RELEASE, mpris=["Pause"] if owner == "assist" else [])
         assert calls.named("End") == []
         await owners[owner].stop()
     else:
@@ -531,14 +611,58 @@ async def test_a_bridge_that_hangs_answers_late(television, owner, while_active)
         await until(lambda: calls.named("List"), 5, "List once it ended")
         tv.thaw("bridge")
     await gave_back(calls, owner)
-    await asyncio.sleep(QUIET)
-    assert_one_take(calls, owner)
     # Each Play undoes one Pause of the same program, and the film ends as the viewer had it.
     own_pause = owner == "assist"
-    assert film.calls == (["Pause", "Play"] if own_pause else [])
-    assert film.commands == ([RELEASE] if own_pause and while_active else [RELEASE, PLAY])
-    assert film.status == "Playing" and len(film.played) == (2 if own_pause and not while_active else 1)
+    told = [RELEASE] if own_pause and while_active else [RELEASE, PLAY]
+    await assert_told(film, *told, mpris=["Pause", "Play"] if own_pause else [])
+    assert_one_take(calls, owner, before_the_answer=not while_active)
+    sent = {"bridge": {"hook " + command for command, _ in told}}
+    if own_pause:
+        sent["assist"] = {"mpris Pause", "mpris Play"}
+    assert await senders(tv, film) == sent
     assert await listed(tv) == [] and await owners[owner].sound() is None
+
+
+class StartedAgain(AssertionError):
+    """The film the viewer paused plays again."""
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=StartedAgain,
+    reason="bigscreen-bridge, sessions.py: `_start` holds what was playing at its last read, and `_settle` "
+    "takes a pause of the viewer that it learns of later for its own, so `end` plays the film",
+)
+@pytest.mark.parametrize("paused", ["before_begin", "after_begin"])
+@pytest.mark.parametrize("owner", ["assist", "glance", "ambient"])
+async def test_a_film_the_viewer_pauses_while_the_bridge_hangs_stays_paused(television, owner, paused):
+    """The viewer pauses with the remote while the bridge is stopped: just before the `Begin` that stays
+    unanswered, or after it. Nobody but the viewer paused the film, so no `End` may play it."""
+    tv = television
+    tv.assist_scenario = HELD
+    film, calls, owners = await watching(tv, owner)
+    tv.freeze("bridge")
+    if paused == "before_begin":
+        film.set_status("Paused")
+    await owners[owner].start()
+    (begin,) = await until(lambda: calls.begun(owner), 5, "Begin")
+    if paused == "after_begin":
+        film.set_status("Paused")
+    await asyncio.sleep(QUIET)
+    assert begin.replied is None and film.asked == [], "the viewer's own pause, and nobody else's"
+    tv.thaw("bridge")
+    await taken(calls, owner)
+    await until(lambda: holds(owners[owner]), 5, "the answer to be adopted")
+    await assert_told(film, RELEASE)  # closes the output of a film that is paused already
+    await owners[owner].stop()
+    await gave_back(calls, owner)
+    assert_one_take(calls, owner)
+    await asyncio.sleep(QUIET)
+    assert await listed(tv) == []
+    if film.played:
+        since = [(round(at - begin.time, 3), sender, what) for at, sender, what in film.asked]
+        raise StartedAgain(f"{since}, in seconds from Begin")
+    await assert_told(film, RELEASE)
 
 
 async def holds(component) -> bool:

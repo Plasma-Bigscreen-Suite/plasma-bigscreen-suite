@@ -12,6 +12,7 @@ import asyncio
 import json
 import time
 
+from dbus_next import Message, MessageType, Variant
 from dbus_next.aio import MessageBus
 from dbus_next.service import ServiceInterface, method, signal
 
@@ -24,6 +25,7 @@ OBJECT_PATH = "/io/github/shreyasajj/StremioTV/Control"
 RELEASE_TIME = 2.5  # seconds the application gives its player to close the output
 WINDOW = {"id": "stremio", "desktop": APPLICATION, "resource": APPLICATION, "class": APPLICATION}
 TITLE = "A Film"
+POSITION, DURATION = 725, 3600  # seconds
 
 
 class _Control(ServiceInterface):
@@ -43,23 +45,42 @@ class _Control(ServiceInterface):
 class FakeStremio(FakePlayer):
     """`commands` has what came through the control hook and `calls` what came through MPRIS; `played`
     is when the film went on, whoever asked for it, and `audio` is every (time, open) of the sound
-    output. Times are `time.time()`."""
+    output. `asked` is every command with its time and who sent it (the unique name on the bus): "hook
+    pause", "mpris Play". Times are `time.time()`."""
 
     def __init__(self, bus: MessageBus, *, status: str = "Playing") -> None:
         super().__init__(bus, APPLICATION, status=status, track=TITLE)
         self.audio_open = True
         self.closes_after: float | None = 0.0  # seconds; None: it never lets go
         self.commands: list[tuple[str, dict[str, object]]] = []
+        self.asked: list[tuple[float, str, str]] = []
         self.played: list[float] = []
         self.audio: list[tuple[float, bool]] = [(time.time(), True)]
         self._control = _Control(self)
         self._busy = False
 
-    async def start(self) -> "FakeStremio":
+    async def start(self, *, control: bool = True) -> "FakeStremio":
+        """`control` false: only the MPRIS player, as while the application starts."""
+        self.bus.add_message_handler(self._heard)
         await super().start()
+        if control:
+            await self.start_control()
+        return self
+
+    async def start_control(self) -> None:
         self.bus.export(OBJECT_PATH, self._control)
         await own(self.bus, BUS_NAME)
-        return self
+
+    def _heard(self, message: Message) -> None:
+        """Notes who asks for what; the exported objects answer."""
+        if message.message_type != MessageType.METHOD_CALL:
+            return
+        if message.interface == "org.mpris.MediaPlayer2.Player":
+            self.asked.append((time.time(), message.sender, f"mpris {message.member}"))
+        elif message.interface == BUS_NAME and message.member == "Execute":
+            command = json.loads(message.body[0])["command"]
+            if command != "get_state":
+                self.asked.append((time.time(), message.sender, f"hook {command}"))
 
     # --- what the film does -------------------------------------------------------------------
 
@@ -89,6 +110,14 @@ class FakeStremio(FakePlayer):
         if after == self.closes_after and self.status != "Playing":
             self._set_audio(False)
 
+    def metadata(self) -> dict[str, Variant]:
+        """The same film as the control hook reports. The track is an object path: no spaces."""
+        return {
+            "mpris:trackid": Variant("o", "/io/github/shreyasajj/StremioTV/track/1"),
+            "mpris:length": Variant("x", DURATION * 1_000_000),
+            "xesam:title": Variant("s", self.track),
+        }
+
     # --- the control hook ---------------------------------------------------------------------
 
     def state(self) -> dict[str, object]:
@@ -97,8 +126,8 @@ class FakeStremio(FakePlayer):
             "type": "movie",
             "content_id": "tt0000001",
             "title": self.track,
-            "position": 725,
-            "duration": 3600,
+            "position": POSITION,
+            "duration": DURATION,
             "audio_open": self.audio_open,
         }
         return {

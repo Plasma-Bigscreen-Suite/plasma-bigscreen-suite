@@ -497,12 +497,16 @@ the stream.
 - Assist's end closes without one of the three last objects: Assist stopped, and the turn with it.
   Neither side repeats a request after a restart.
 
-**Where the answer goes.** With `tv` the turn is shown, ducks and pauses players, speaks and offers
-cards like any other, and `Origin` names the phone. A typed request is shown as the question: Assist
-emits `Transcript` with the text and `final` true. With `silent` Assist itself shows and says
-nothing: `State`, `Presented` and every other property stay as they were, no signal of the overlay is
-emitted, nothing is ducked or paused, and no card is offered. Only `remote_input.busy` changes. What
-the request does still happens.
+**Where the answer goes.** With `tv` the turn is shown, speaks and offers cards like any other, and
+`Origin` names the phone. A typed request is shown as the question: Assist emits `Transcript` with the
+text and `final` true. Unlike a turn at the television it does not pause what plays, so "pause" and
+"next" find the player playing. Other sound is turned down instead: while the phone listens and until
+the answer has been spoken, for a typed request only while the answer is spoken. With Assist's `ducking`
+off, players are paused for the spoken answer alone (if `pause_playback` is on).
+
+With `silent` Assist itself shows and says nothing: `State`, `Presented` and every other property stay as
+they were, no signal of the overlay is emitted, nothing is ducked or paused, and no card is offered.
+Only `remote_input.busy` changes. What the request does still happens.
 
 **Who gets the turn.** One turn runs at a time.
 
@@ -1199,9 +1203,9 @@ at every `Open`. Couchloom Cast calls nothing else on Assist but `get_state`; it
 television's owner grants, off by default), limits what a phone sends, passes a turn's events only to
 the phone that started it, and never passes a `conversation_id` to any phone. A voice turn is not in
 `get_state`, the queue or the history, makes no `State` of its own, and calls neither `Begin` nor
-`Guard`: Assist ducks and pauses as for its own turns. Its Flatpak needs
-`--talk-name=org.bigscreen.Assist` and no filesystem permission for this. Taking the permission or the
-device away ends a running turn at once.
+`Guard`: Assist itself turns other sound down and pauses nothing while the phone speaks (section 4,
+"Where the answer goes"). Its Flatpak needs `--talk-name=org.bigscreen.Assist` and no filesystem
+permission for this. Taking the permission or the device away ends a running turn at once.
 
 Before a session that makes sound it takes the sound output as section 5 describes ("Who owns the
 sound output"), with owner `cast`, and ends that interruption when the session ends. It gives

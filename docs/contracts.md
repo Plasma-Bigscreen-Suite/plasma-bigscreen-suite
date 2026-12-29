@@ -458,10 +458,10 @@ screen. It exists for the overlay ("from Pixel 8").
 | `id` | As in section 1. |
 | `input` | `audio` or `text`. |
 | `mode` | With `audio` only, required there: `listen` (Home Assistant decides when the speech ends) or `hold` (the caller does, with `end`). |
-| `text` | With `text` only, required there: 1..500 characters, no control characters. |
+| `text` | With `text` only, required there: 1..500 characters, not only spaces, no control characters. |
 | `destination` | `tv` or `silent`. |
 | `conversation_id` | A string of at most 128 characters, or `null` for a new conversation. |
-| `label` | 1..40 characters, no control characters. The device's name, for the overlay. |
+| `label` | 1..40 characters, not only spaces, no control characters. The device's name, for the overlay. |
 
 The result is `{"state": "listening"}` for `audio` and `{"state": "processing"}` for `text`. Errors, in
 the order they are checked: `invalid_request`, or `unsupported` for a `destination` that is not in
@@ -477,7 +477,8 @@ the payload:
 | `0x01` | Cast to Assist | PCM, signed 16-bit little-endian, 16 kHz, mono; an even length of at most 3200 bytes |
 | `0x02` | both | one JSON object, UTF-8, at most 32768 bytes |
 
-Any other type, a longer payload or JSON that is not an object cancels the turn and closes the stream.
+Any other type, a longer payload, or JSON other than the two objects below cancels the turn and closes
+the stream.
 
 - Cast to Assist: `{"type": "end"}` (no more audio) and `{"type": "cancel"}`.
 - Assist to Cast: `{"type": "state", "state"}` (`listening`, `processing`, `executing`, `responding`);

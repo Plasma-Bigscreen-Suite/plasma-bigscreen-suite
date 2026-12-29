@@ -68,7 +68,14 @@ def test_the_contracts_example_is_a_valid_state_and_request():
 
 def test_open_problem():
     assert contract.open_problem(AUDIO) is None and contract.open_problem(TEXT) is None
-    for bad in ({}, {**AUDIO, "input": ["audio"]}, {**AUDIO, "text": "x"}, {**TEXT, "text": "a" * 501}):
+    for bad in (
+        {**TEXT, "text": "  "},
+        {**AUDIO, "label": " "},
+        {},
+        {**AUDIO, "input": ["audio"]},
+        {**AUDIO, "text": "x"},
+        {**TEXT, "text": "a" * 501},
+    ):
         assert contract.open_problem(bad), bad
 
 
@@ -144,6 +151,12 @@ def test_a_spoken_turn_on_the_television(assist, clock):
     assert all(contract.event_problem(value) is None for value in cast.sent)
     assist.remote_frame(contract.JSON, {"type": "cancel"})  # too late: nothing happens
     assert cast.closed == 1
+
+
+def test_an_object_assist_does_not_know(assist):
+    Cast(assist, AUDIO)
+    with pytest.raises(contract.BadFrame):
+        assist.remote_frame(contract.JSON, {"type": "zz"})
 
 
 def test_a_silent_typed_turn(assist, clock):

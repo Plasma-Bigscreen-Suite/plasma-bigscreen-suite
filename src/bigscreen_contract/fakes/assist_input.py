@@ -128,7 +128,9 @@ class RemoteInput(ComponentModel):
             return  # it ended while the frame was on its way
         if kind == contract.AUDIO:
             turn.received += len(payload) if turn.listening else 0
-        elif payload == {"type": "end"} and turn.listening:
+        elif payload == {"type": "end"}:
+            if not turn.listening:
+                return
             turn.listening = False
             turn.send({"type": "state", "state": "processing"})
             self._show("processing")
@@ -136,6 +138,8 @@ class RemoteInput(ComponentModel):
             self.changed()
         elif payload == {"type": "cancel"}:
             self.finish_remote({"type": "cancelled", "reason": "caller"}, "cancelled")
+        else:
+            raise contract.BadFrame("an object Assist does not know")
 
     def remote_closed(self, broken: bool = False) -> None:
         """Cast's end closed (or broke the frame rules): cancelled, unless the request was sent."""

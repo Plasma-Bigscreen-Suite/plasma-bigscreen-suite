@@ -294,6 +294,7 @@ async def input_stream(target: Target) -> None:
             ("an unknown frame type", contract.frame(0x7F, b"zz")),
             ("too long a sound frame", contract.frame(contract.AUDIO, bytes(contract.MAX_AUDIO + 2))),
             ("text that is not JSON", contract.frame(contract.JSON, b"zz")),
+            ("an object it does not know", contract.json_frame({"type": "zz"})),
         ):
             stream = await started(target, bus, HOLD)
             stream.writer.write(data)

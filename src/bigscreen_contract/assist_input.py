@@ -44,7 +44,12 @@ def open_problem(request: Mapping[str, object]) -> str | None:
     kind = fields.pop("input", None)
     if not isinstance(kind, str) or kind not in INPUTS:
         return "input must be audio or text"
-    return object_problem(INPUTS[kind], fields)
+    problem = object_problem(INPUTS[kind], fields)
+    for key in ("text", "label"):
+        # Section 1 lets a notification have several lines; a request and a name have one.
+        if problem is None and key in fields and (not str(fields[key]).strip() or "\n" in str(fields[key])):
+            return f"{key} must be one line that is not blank"
+    return problem
 
 
 def _flag(value: object) -> bool:

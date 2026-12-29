@@ -70,6 +70,7 @@ def test_open_problem():
     assert contract.open_problem(AUDIO) is None and contract.open_problem(TEXT) is None
     for bad in (
         {**TEXT, "text": "  "},
+        {**TEXT, "text": "a\nb"},
         {**AUDIO, "label": " "},
         {},
         {**AUDIO, "input": ["audio"]},

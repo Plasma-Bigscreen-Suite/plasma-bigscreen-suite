@@ -458,7 +458,7 @@ screen. It exists for the overlay ("from Pixel 8").
 | `id` | As in section 1. |
 | `input` | `audio` or `text`. |
 | `mode` | With `audio` only, required there: `listen` (Home Assistant decides when the speech ends) or `hold` (the caller does, with `end`). |
-| `text` | With `text` only, required there: 1..500 characters, not only spaces, no control characters. |
+| `text` | With `text` only, required there: 1..500 characters on one line, not only spaces, no control characters. |
 | `destination` | `tv` or `silent`. |
 | `conversation_id` | A string of at most 128 characters, or `null` for a new conversation. |
 | `label` | 1..40 characters, not only spaces, no control characters. The device's name, for the overlay. |

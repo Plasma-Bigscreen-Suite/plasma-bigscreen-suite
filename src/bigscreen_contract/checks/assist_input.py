@@ -218,7 +218,7 @@ def _refused_requests() -> list[tuple[str, dict[str, Any]]]:
         ("no text", {k: v for k, v in TEXT.items() if k != "text"}),
     ]
     for key, base, bad in (
-        ("text", TEXT, ("", "a" * 501, "a\x07b", 1, None)),
+        ("text", TEXT, ("", "  ", "a" * 501, "a\x07b", "a\nb", 1, None)),
         ("label", HOLD, ("", "a" * 41, "a\x07b", 1, None)),
         ("conversation_id", HOLD, ("a" * 129, 1, [])),
     ):

@@ -444,7 +444,7 @@ screen. It exists for the overlay ("from Pixel 8").
 - `audio` and `text`: Home Assistant is configured and connected and the session is not locked.
   They do not depend on the television's microphone, nor on `set_muted`.
 - `busy`: a turn runs, whoever started it, a silent one included.
-- The times are seconds. `capabilities` does not change: it lists `Execute` commands.
+- The times are seconds and may have a fraction. `capabilities` does not change: it lists `Execute` commands.
 
 **The request.**
 

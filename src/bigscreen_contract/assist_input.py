@@ -60,6 +60,10 @@ def _whole(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
+def _seconds(value: object) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool) and value >= 0
+
+
 def _text(value: object) -> bool:
     return isinstance(value, str)
 
@@ -89,10 +93,10 @@ REMOTE_INPUT: Mapping[str, Callable[[object], bool]] = MappingProxyType(
         "busy": _flag,
         "destinations": _destinations,
         "live_transcription": _flag,
-        "listen_timeout": _whole,
-        "max_hold": _whole,
-        "reply_window": _whole,
-        "conversation_window": _whole,
+        "listen_timeout": _seconds,
+        "max_hold": _seconds,
+        "reply_window": _seconds,
+        "conversation_window": _seconds,
         "max_text": _whole,
     }
 )

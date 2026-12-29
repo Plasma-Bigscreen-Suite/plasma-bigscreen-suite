@@ -82,6 +82,8 @@ def test_open_problem():
 
 def test_remote_input_problem(assist):
     assert contract.remote_input_problem(assist.remote_input()) is None
+    assert contract.remote_input_problem({**assist.remote_input(), "listen_timeout": 7.5}) is None
+    assert "'reply_window'" in contract.remote_input_problem({**assist.remote_input(), "reply_window": "30"})
     assert contract.remote_input_problem([]) == "is not an object"
     assert "lacks 'busy'" in contract.remote_input_problem({"protocol": 1, "audio": True, "text": True})
     assert "'max_hold'" in contract.remote_input_problem({**assist.remote_input(), "max_hold": -1})

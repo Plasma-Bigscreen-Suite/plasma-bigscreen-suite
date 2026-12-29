@@ -9,7 +9,8 @@ from bigscreen_contract.client import Target, parse_reply
 from bigscreen_contract.fakes.ambient import AmbientModel
 from bigscreen_contract.fakes.assist import AssistModel
 from bigscreen_contract.fakes.glance import GlanceModel
-from bigscreen_contract.registry import ContractViolation
+from bigscreen_contract.fakes.screensaver import FakeScreenSaver
+from bigscreen_contract.registry import ContractViolation, load, run_check
 
 from .kit import fake_target, make
 
@@ -190,6 +191,28 @@ async def test_reset_per_component(factory):
         await target.reset()
         assert model.state == "idle" and not model.locked and target.bridge.running
         assert target.signals.state_changed == [] and target.bridge.calls == []
+
+
+@pytest.mark.parametrize("check_id", ["s9.lock", "s9.input-lock", "a9.lock", "g9.lock"])
+async def test_a_request_after_the_lock_arrives_after_it(check_id):
+    factory = {"s": AssistModel, "a": AmbientModel, "g": GlanceModel}[check_id[0]]
+    async with fake_target(make(factory), lock=False) as (target, _):
+        # as in a real run: the lock has a connection of its own
+        bus = await target.peers()
+        target.screensaver = await FakeScreenSaver(bus).start()
+        target.reasons.pop("lock", None)
+        send, last = bus.send, asyncio.get_running_loop().time()
+
+        def slowly(message):  # the lock's connection is behind the one the requests use
+            nonlocal last
+            last = max(last + 0.001, asyncio.get_running_loop().time() + 0.1)  # and in order
+            asyncio.get_running_loop().call_at(last, send, message)
+
+        bus.send = slowly
+        result = await run_check(load()[check_id], target)
+        assert result.status == "passed", result.detail
+        bus.send = send
+        bus.disconnect()
 
 
 async def test_reset_reports_a_refusal_and_a_lost_owner():

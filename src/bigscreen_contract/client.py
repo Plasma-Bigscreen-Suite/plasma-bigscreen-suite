@@ -262,7 +262,11 @@ class Target:
             ) from None
 
     async def lock(self, locked: bool) -> None:
+        """Lock or unlock the session. A request sent after this returns arrives after the lock: the
+        signal and the requests travel on two connections, which nothing else puts in an order."""
         self.screensaver.set_active(locked)  # type: ignore[union-attr]
+        # A round trip on the signal's own connection: the bus has passed the signal on.
+        await name_owner(self.screensaver.bus, self.bus_name)  # type: ignore[union-attr]
 
     # --- between checks ------------------------------------------------------------------------
 

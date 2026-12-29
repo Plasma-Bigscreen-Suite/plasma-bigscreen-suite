@@ -183,11 +183,20 @@ class Served:
 
 
 async def _read_lock(bus: MessageBus, model: ComponentModel) -> None:
+    """Ask for the lock. A signal that comes meanwhile is newer than the answer."""
+    newer: list[Message] = []
+
+    def heard(message: Message) -> None:
+        if message.interface == SCREENSAVER and message.member == "ActiveChanged":
+            newer.append(message)
+
+    bus.add_message_handler(heard)
     reply = await call(
         bus,
         Message(destination=SCREENSAVER, path="/ScreenSaver", interface=SCREENSAVER, member="GetActive"),
     )
-    if reply is not None:
+    bus.remove_message_handler(heard)
+    if reply is not None and not newer:
         model.set_locked(bool(reply.body[0]))
 
 
@@ -243,7 +252,8 @@ async def serve(
         if remote_input is not None:
             remote_input.close()
         raise
-    served = Served(bus, model, bus_name, interface, remote_input=remote_input)
+    served = Served(bus, model, bus_name, interface)
+    served.remote_input = remote_input
     loop = asyncio.get_running_loop()
 
     def on_message(message: Message) -> None:

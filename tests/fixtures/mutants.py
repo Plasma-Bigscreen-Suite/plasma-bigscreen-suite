@@ -361,39 +361,6 @@ class StartRefusedForRemote(AmbientModel):
 # --- Assist faults ------------------------------------------------------------------------------
 
 
-class MuteNotReflected(AssistModel):
-    def extra_state(self):
-        state = super().extra_state()
-        state["microphone"] = {"available": True, "muted": False}
-        return state
-
-
-class ListensWhileLocked(AssistModel):
-    async def handle(self, command, arguments):
-        locked, self.locked = self.locked, False
-        try:
-            return await super().handle(command, arguments)
-        finally:
-            self.locked = locked
-
-
-class WrongOutcome(AssistModel):
-    def _end(self, outcome):
-        super()._end("done")
-
-
-class NoMicrophone(AssistModel):
-    def __init__(self, **kw):
-        super().__init__(microphone=False, **kw)
-
-
-class SlowCancel(AssistModel):
-    async def handle(self, command, arguments):
-        if command == "cancel":
-            await asyncio.sleep(0)
-        return await super().handle(command, arguments)
-
-
 # --- faults in the input from Couchloom Cast ------------------------------------------------------
 
 
@@ -447,6 +414,39 @@ class BrokenStreamGoesOn(AssistModel):
 class SilentTurnShows(AssistModel):
     def _show(self, state):
         self.session = state
+
+
+class MuteNotReflected(AssistModel):
+    def extra_state(self):
+        state = super().extra_state()
+        state["microphone"] = {"available": True, "muted": False}
+        return state
+
+
+class ListensWhileLocked(AssistModel):
+    async def handle(self, command, arguments):
+        locked, self.locked = self.locked, False
+        try:
+            return await super().handle(command, arguments)
+        finally:
+            self.locked = locked
+
+
+class WrongOutcome(AssistModel):
+    def _end(self, outcome):
+        super()._end("done")
+
+
+class NoMicrophone(AssistModel):
+    def __init__(self, **kw):
+        super().__init__(microphone=False, **kw)
+
+
+class SlowCancel(AssistModel):
+    async def handle(self, command, arguments):
+        if command == "cancel":
+            await asyncio.sleep(0)
+        return await super().handle(command, arguments)
 
 
 MUTANTS = {

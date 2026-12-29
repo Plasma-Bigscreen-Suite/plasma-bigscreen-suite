@@ -82,7 +82,8 @@ def test_every_command_of_sections_2_to_4_is_listed():
 
 def commands_in_section(title):
     section = CONTRACTS.split(f"## {title}")[1].split("\n## ")[0]
-    return set(re.findall(r"^\| `([a-z_]+)` \|", section, re.M)) - set(spec.CONTENT_TYPES) - {"type"}
+    tables = re.findall(r"^\| Command \|.*\n((?:\|.*\n)+)", section, re.M)
+    return {name for table in tables for name in re.findall(r"^\| `([a-z_]+)` \|", table, re.M)}
 
 
 def test_contracts_file_still_lists_these_commands():

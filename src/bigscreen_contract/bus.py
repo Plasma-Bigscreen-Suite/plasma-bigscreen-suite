@@ -112,7 +112,7 @@ class PrivateBus:
         shutil.rmtree(self.directory, ignore_errors=True)
 
     async def connect(self) -> MessageBus:
-        return await MessageBus(bus_address=self.address).connect()
+        return await MessageBus(bus_address=self.address, negotiate_unix_fd=True).connect()
 
     def environment(self, extra: Mapping[str, str] = {}) -> dict[str, str]:
         return child_environment(self.address, self.directory / "children", extra)

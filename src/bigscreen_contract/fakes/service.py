@@ -18,6 +18,7 @@ from dbus_next.errors import DBusError
 from dbus_next.service import ServiceInterface, dbus_property, method, signal
 
 from .. import spec
+from .assist_input import InputInterface, RemoteInput
 from .model import ComponentModel
 
 TESTING_NAME = "org.bigscreen.Testing"
@@ -75,6 +76,14 @@ class ContractInterface(ServiceInterface):
     @dbus_property(access=PropertyAccess.READ)
     def State(self) -> "s":
         return self.model.state
+
+
+class AssistInterface(ContractInterface):
+    """Section 4: `Origin`, the phone whose turn is on screen."""
+
+    @dbus_property(access=PropertyAccess.READ)
+    def Origin(self) -> "s":
+        return self.model.origin
 
 
 class TestingInterface(ServiceInterface):
@@ -156,8 +165,11 @@ class Served:
     interface: ContractInterface
     tasks: list[asyncio.Task] = field(default_factory=list)
     handler: Any = None
+    remote_input: InputInterface | None = None
 
     async def close(self) -> None:
+        if self.remote_input is not None:
+            self.remote_input.close()
         for task in self.tasks:
             task.cancel()
         for task in self.tasks:
@@ -196,26 +208,42 @@ async def serve(
     interface_class: type[ContractInterface] = ContractInterface,
 ) -> Served:
     """Export `model` on `bus`, own its name, follow the session lock and run its timers."""
+    remote_input = InputInterface(model, bus) if isinstance(model, RemoteInput) else None
+    if remote_input is not None and interface_class is ContractInterface:
+        interface_class = AssistInterface
     interface = interface_class(model)
-    last_state = [model.state]
+
+    def properties() -> dict[str, str]:
+        values = {"State": model.state}
+        if isinstance(interface, AssistInterface):
+            values["Origin"] = model.origin
+        return values
+
+    last = properties()
 
     def changed() -> None:
         interface.StateChanged()
-        if model.state != last_state[0]:
-            last_state[0] = model.state
-            interface.emit_properties_changed({"State": model.state})
+        now = properties()
+        news = {name: value for name, value in now.items() if value != last[name]}
+        if news:
+            last.update(news)
+            interface.emit_properties_changed(news)
 
     model.on_change = changed
     bus.export(model.spec.path, interface)
     bus.export(TESTING_PATH, TestingInterface(model))
+    if remote_input is not None:
+        bus.export(model.spec.path, remote_input)
     bus_name = name or model.spec.bus_name
     try:
         await own(bus, bus_name)
     except NameTaken:
         bus.unexport(model.spec.path)
         bus.unexport(TESTING_PATH)
+        if remote_input is not None:
+            remote_input.close()
         raise
-    served = Served(bus, model, bus_name, interface)
+    served = Served(bus, model, bus_name, interface, remote_input=remote_input)
     loop = asyncio.get_running_loop()
 
     def on_message(message: Message) -> None:
@@ -250,8 +278,8 @@ async def serve(
 async def connect(address: str | None) -> MessageBus:
     """A connection to `address`, or to the session bus named by the environment when None."""
     if address is None:
-        return await MessageBus(bus_type=BusType.SESSION).connect()
-    return await MessageBus(bus_address=address).connect()
+        return await MessageBus(bus_type=BusType.SESSION, negotiate_unix_fd=True).connect()
+    return await MessageBus(bus_address=address, negotiate_unix_fd=True).connect()
 
 
 def build(

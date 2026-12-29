@@ -140,6 +140,11 @@ set `begin_options` to act as an older bridge. The fake Assist activates when it
 microphone and Home Assistant and stays `listening` until `cancel`. The fake Ambient starts on
 an explicit `start` whatever else runs; only the lock refuses it.
 
+The fake Assist also takes a turn from a phone (section 4, "Input from Couchloom Cast"): own
+`org.bigscreen.Cast` on the bus and call `Open` with one end of a socket pair, on a connection that
+passes file descriptors. It recognises nothing: after `end`, or for a typed request, it answers
+"Fake answer" a moment later.
+
 From Python, `bigscreen_contract.fakes.service.serve(bus, model)` serves a model on a `dbus-next`
 connection, and `bigscreen_contract.bus.PrivateBus` gives a private bus in a test.
 
@@ -185,6 +190,15 @@ Generated with `bigscreen-contract list --markdown`. Sections are those of contr
 | `s4.wake-word` | 4 | assist | - | set_wake_word answers the wake_word object; enabled with mode off and unknown modes are refused. |
 | `s4.activate-cancel` | 4 | assist | - | activate is ok or unavailable; cancel is always ok and returns to idle. |
 | `s9.lock` | 9 | assist | lock | Locked: activate is refused. |
+| `s4.input.state` | 4 | assist | - | remote_input has its keys, and Origin is empty while nothing is on screen. |
+| `s4.input.interface` | 4 | assist | - | org.bigscreen.Assist.Input has Open(s, h) -> s, and Origin is a read-only string. |
+| `s4.input.caller` | 4 | assist | peers | Open from a connection that does not own org.bigscreen.Cast is untrusted and starts nothing. |
+| `s4.input.rules` | 4 | assist | peers | Every request outside the table is invalid_request; values at the bounds are accepted. |
+| `s4.input.turn` | 4 | assist | peers | A phone's turn on the television: State and Origin show it, a second one is busy, cancel ends it. |
+| `s4.input.television` | 4 | assist | peers | cancel at the television ends a phone's turn, and the phone is told so. |
+| `s4.input.stream` | 4 | assist | peers | A stream that closes before end, or breaks the frame rules, cancels the turn. |
+| `s4.input.silent` | 4 | assist | peers | A silent turn changes only remote_input.busy, and a typed request is answered on the stream. |
+| `s9.input-lock` | 9 | assist | lock, peers | Locking cancels a phone's turn, and Open while locked is refused. |
 | `g2.show-notification` | 2 | glance | - | show of a notification: an overlay_id, State passive, active describes it. |
 | `g2.content-rules` | 2 | glance | - | Content rules of section 2: types, message length, item and camera counts. |
 | `g2.url-rules` | 2 | glance | - | URLs: http or https, no user-info, a trusted origin, else refused. |

@@ -6,13 +6,14 @@ from collections.abc import Sequence
 from typing import Any
 
 from .. import spec
-from .model import ComponentModel, Refusal
+from .assist_input import RemoteInput
+from .model import Refusal
 
 # The order a session walks through with `step()`.
 WALK = {"wake": "listening", "listening": "processing", "processing": "responding", "responding": "idle"}
 
 
-class AssistModel(ComponentModel):
+class AssistModel(RemoteInput):
     def __init__(
         self,
         *,
@@ -42,6 +43,7 @@ class AssistModel(ComponentModel):
             "conversation": False,
             "partial_transcription": False,
             "last_outcome": self.last_outcome,
+            "remote_input": self.remote_input(),
         }
 
     async def handle(self, command: str, arguments: dict[str, Any]) -> dict[str, Any]:

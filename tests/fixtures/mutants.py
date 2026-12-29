@@ -394,6 +394,61 @@ class SlowCancel(AssistModel):
         return await super().handle(command, arguments)
 
 
+# --- faults in the input from Couchloom Cast ------------------------------------------------------
+
+
+class LacksMaxText(AssistModel):
+    def remote_input(self):
+        state = super().remote_input()
+        del state["max_text"]
+        return state
+
+
+class HidesTheOrigin(AssistModel):
+    origin = ""
+
+
+class AnyCallerOpens(AssistModel):
+    def check_open(self, request, trusted):
+        super().check_open(request, True)
+
+
+class CutsLongText(AssistModel):
+    def check_open(self, request, trusted):
+        text = request.get("text")
+        super().check_open({**request, "text": text[:500]} if isinstance(text, str) else request, trusted)
+
+
+class TwoTurnsAtOnce(AssistModel):
+    def check_open(self, request, trusted):
+        session, self.session = self.session, "idle"
+        remote, self.remote = self.remote, None
+        try:
+            super().check_open(request, trusted)
+        finally:
+            self.session, self.remote = session, remote
+
+
+class KeepsTheStreamOpen(AssistModel):
+    def open_remote(self, request, send, close):
+        return super().open_remote(request, send, lambda: None)
+
+
+class BlamesThePhone(AssistModel):
+    def finish_remote(self, last, outcome):
+        super().finish_remote({**last, "reason": "caller"} if "reason" in last else last, outcome)
+
+
+class BrokenStreamGoesOn(AssistModel):
+    def remote_closed(self, broken=False):
+        pass
+
+
+class SilentTurnShows(AssistModel):
+    def _show(self, state):
+        self.session = state
+
+
 MUTANTS = {
     "CoercesTypes": (CoercesTypes, None, "c1.arguments.configure", 'interval="50"'),
     "ForgetsIds": (ForgetsIds, None, "c1.idempotent", "must return exactly the first reply"),
@@ -449,6 +504,17 @@ MUTANTS = {
     "MuteNotReflected": (MuteNotReflected, None, "s4.mute", "must follow set_muted"),
     "ListensWhileLocked": (ListensWhileLocked, None, "s9.lock", "refused with locked"),
     "WrongOutcome": (WrongOutcome, None, "s4.activate-cancel", "must be cancelled"),
+    "LacksMaxText": (LacksMaxText, None, "s4.input.state", "lacks 'max_text'"),
+    "NoOrigin": (AssistModel, WritableVersionInterface, "s4.input.interface", "no property Origin"),
+    "HidesTheOrigin": (HidesTheOrigin, None, "s4.input.turn", "must be the label"),
+    "AnyCallerOpens": (AnyCallerOpens, None, "s4.input.caller", "expected untrusted"),
+    "CutsLongText": (CutsLongText, None, "s4.input.rules", "expected invalid_request"),
+    "TwoTurnsAtOnce": (TwoTurnsAtOnce, None, "s4.input.turn", "expected busy"),
+    "KeepsTheStreamOpen": (KeepsTheStreamOpen, None, "s4.input.turn", "did not end and close"),
+    "BlamesThePhone": (BlamesThePhone, None, "s4.input.television", "must end with cancelled, tv"),
+    "BrokenStreamGoesOn": (BrokenStreamGoesOn, None, "s4.input.stream", "busy must be false"),
+    "SilentTurnShows": (SilentTurnShows, None, "s4.input.silent", "changed get_state"),
+    "BlamesThePhoneLocked": (BlamesThePhone, None, "s9.input-lock", "must end with cancelled, locked"),
 }
 
 # Allowed by the contract: (model, check id, a text the passing detail contains).

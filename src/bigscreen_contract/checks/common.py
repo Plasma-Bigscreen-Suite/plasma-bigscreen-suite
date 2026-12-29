@@ -289,8 +289,15 @@ async def state_property(target: Target) -> None:
         SIGNAL_WINDOW,
         f"no PropertiesChanged naming State within {SIGNAL_WINDOW:g} s after {command}",
     )
-    state = await target.state()
-    expect(await target.prop("State") == state["state"], "State differs from get_state.state")
+
+    async def compared() -> dict[str, Any] | None:
+        """A get_state that was compared: one between two equal reads of State, since the state may go
+        on by itself meanwhile."""
+        before, state, after = await target.prop("State"), await target.state(), await target.prop("State")
+        expect(before != after or state["state"] == before, "State differs from get_state.state")
+        return state if before == after else None
+
+    state = await target.wait_for(compared, SIGNAL_WINDOW, "State never stayed the same around a get_state")
     expect(state["state"] != target.spec.quiet_state, f"{command} did not change State")
 
 

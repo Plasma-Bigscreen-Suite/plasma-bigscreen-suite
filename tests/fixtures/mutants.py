@@ -442,6 +442,16 @@ class NoMicrophone(AssistModel):
         super().__init__(microphone=False, **kw)
 
 
+class GoesOnByItself(AssistModel):
+    """Moves from "listening" to "processing" just after a get_state."""
+
+    async def _dispatch(self, request):
+        result = await super()._dispatch(request)
+        if request.get("command") == "get_state" and self.session == "listening":
+            self.step()
+        return result
+
+
 class SlowCancel(AssistModel):
     async def handle(self, command, arguments):
         if command == "cancel":
@@ -527,5 +537,6 @@ PASSING = {
     "NoMicrophoneState": (NoMicrophone, "c1.state-property", None),
     "OtherEndsAround": (OtherEndsAround, "g5.interruption", "State seen during Begin"),
     "LateInterruption": (LateInterruption, "g5.interruption", "State seen during Begin"),
+    "GoesOnByItself": (GoesOnByItself, "c1.state-property", ""),
     "SlowCancel": (SlowCancel, "s4.activate-cancel", "activate: ok"),
 }

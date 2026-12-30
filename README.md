@@ -60,6 +60,7 @@ then stays current: [docs/updates.md](docs/updates.md).
 ```sh
 bigscreen-suite status     # what is installed, running and updating
 bigscreen-suite doctor     # known problems, each with its fix
+bigscreen-suite probe      # what this system has, as the suite sees it
 ```
 
 Settings screens that adopt KDE's Bigscreen UI library need it on the television; the suite does

@@ -1,0 +1,898 @@
+{
+ "schema": 1,
+ "declarations": [
+  {
+   "schema": 1,
+   "component": "bigscreen-suite",
+   "requires": [
+    {
+     "id": "python",
+     "code": "python.too-old",
+     "fact": "python.version",
+     "min": "3.12",
+     "why": "it needs Python 3.12 or newer",
+     "remedy": {
+      "kind": "package",
+      "capabilities": [
+       "python"
+      ]
+     }
+    }
+   ],
+   "features": [
+    {
+     "id": "updates",
+     "title": "automatic updates",
+     "without": "Run bigscreen-suite update yourself.",
+     "requires": [
+      {
+       "id": "timer",
+       "code": "service.no-timers",
+       "fact": "init.timers",
+       "is": "systemd-timer",
+       "why": "they are started by a systemd user timer, and no systemd user manager answers",
+       "remedy": {
+        "kind": "text",
+        "text": "Releases so far need systemd for this."
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "schema": 1,
+   "component": "bigscreen-bridge",
+   "requires": [
+    {
+     "id": "python",
+     "code": "python.too-old",
+     "fact": "python.version",
+     "min": "3.12",
+     "why": "it needs Python 3.12 or newer",
+     "remedy": {
+      "kind": "package",
+      "capabilities": [
+       "python"
+      ]
+     }
+    },
+    {
+     "id": "venv",
+     "code": "python.no-venv",
+     "fact": "python.venv",
+     "is": true,
+     "when": "install",
+     "why": "its Python environment is made with python3 -m venv",
+     "remedy": {
+      "kind": "package",
+      "capabilities": [
+       "python-venv"
+      ]
+     }
+    },
+    {
+     "id": "session-bus",
+     "code": "dbus.no-session-bus",
+     "fact": "dbus.reachable",
+     "is": true,
+     "why": "it is reached over the session's D-Bus, which does not answer",
+     "remedy": {
+      "kind": "text",
+      "text": "Log in to the Plasma Bigscreen session once, then try again."
+     }
+    },
+    {
+     "id": "service",
+     "code": "service.no-user-manager",
+     "fact": "init.user_manager",
+     "is": "systemd",
+     "why": "it runs as a systemd user service, and no systemd user manager answers",
+     "remedy": {
+      "kind": "text",
+      "text": "Releases so far need systemd. Without it, start the component's program from your session yourself."
+     }
+    }
+   ],
+   "features": [
+    {
+     "id": "windows",
+     "title": "knowing and changing the application in front",
+     "without": "Everything else works.",
+     "requires": [
+      {
+       "id": "kwin",
+       "code": "kde.kwin-missing",
+       "fact": "kde.kwin.wayland",
+       "is": true,
+       "why": "that is asked of KWin on Wayland",
+       "remedy": {
+        "kind": "package",
+        "capabilities": [
+         "plasma-bigscreen"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "volume",
+     "title": "volume",
+     "without": "Home Assistant cannot see or change it.",
+     "requires": [
+      {
+       "id": "mixer",
+       "code": "media.no-mixer",
+       "any": [
+        {
+         "fact": "media.tools.wpctl",
+         "is": true
+        },
+        {
+         "fact": "media.tools.pactl",
+         "is": true
+        }
+       ],
+       "why": "that needs wpctl or pactl",
+       "remedy": {
+        "kind": "package",
+        "capabilities": [
+         "wireplumber"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "display-power",
+     "title": "turning the display off and on",
+     "without": "Everything else works.",
+     "requires": [
+      {
+       "id": "kscreen-doctor",
+       "code": "kde.no-kscreen-doctor",
+       "fact": "kde.tools.kscreen_doctor",
+       "is": true,
+       "why": "that needs kscreen-doctor",
+       "remedy": {
+        "kind": "package",
+        "capabilities": [
+         "kscreen-doctor"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "status-screen",
+     "title": "the Bridge Status screen",
+     "without": "The bridge itself works.",
+     "requires": [
+      {
+       "id": "qml",
+       "code": "qt.no-qml-runner",
+       "fact": "qt.tools.qml",
+       "is": true,
+       "why": "the screen is opened with Qt's qml program",
+       "remedy": {
+        "kind": "package",
+        "capabilities": [
+         "qml-runner"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "schema": 1,
+   "component": "bigscreen-remote",
+   "requires": [
+    {
+     "id": "python",
+     "code": "python.too-old",
+     "fact": "python.version",
+     "min": "3.12",
+     "why": "it needs Python 3.12 or newer",
+     "remedy": {
+      "kind": "package",
+      "capabilities": [
+       "python"
+      ]
+     }
+    },
+    {
+     "id": "venv",
+     "code": "python.no-venv",
+     "fact": "python.venv",
+     "is": true,
+     "when": "install",
+     "why": "its Python environment is made with python3 -m venv",
+     "remedy": {
+      "kind": "package",
+      "capabilities": [
+       "python-venv"
+      ]
+     }
+    },
+    {
+     "id": "evdev",
+     "code": "python.no-evdev",
+     "when": "install",
+     "any": [
+      {
+       "fact": "python.modules.evdev",
+       "is": true
+      },
+      {
+       "all": [
+        {
+         "fact": "build.cc",
+         "is": true
+        },
+        {
+         "fact": "python.headers",
+         "is": true
+        },
+        {
+         "fact": "build.system_headers",
+         "is": true
+        }
+       ]
+      }
+     ],
+     "why": "it reads the remote with Python's evdev module, which is compiled during the installation",
+     "remedy": {
+      "kind": "package",
+      "capabilities": [
+       "c-compiler",
+       "python-headers",
+       "system-headers"
+      ]
+     }
+    },
+    {
+     "id": "uinput",
+     "code": "input.uinput-denied",
+     "fact": "input.uinput.writable",
+     "is": true,
+     "why": "it passes keys on through /dev/uinput, which you may not write to",
+     "remedy": {
+      "kind": "root-step",
+      "step": "uinput-access"
+     }
+    },
+    {
+     "id": "service",
+     "code": "service.no-user-manager",
+     "fact": "init.user_manager",
+     "is": "systemd",
+     "why": "it runs as a systemd user service, and no systemd user manager answers",
+     "remedy": {
+      "kind": "text",
+      "text": "Releases so far need systemd. Without it, start the component's program from your session yourself."
+     }
+    }
+   ],
+   "features": [
+    {
+     "id": "cec",
+     "title": "volume and waking the television through HDMI-CEC",
+     "without": "The remote's keys work.",
+     "requires": [
+      {
+       "id": "cec-client",
+       "code": "cec.no-client",
+       "fact": "cec.tools.cec_client",
+       "is": true,
+       "why": "that needs cec-client",
+       "remedy": {
+        "kind": "package",
+        "capabilities": [
+         "cec-client"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "settings-screen",
+     "title": "the Remote Settings screen",
+     "without": "The remote's keys work.",
+     "requires": [
+      {
+       "id": "qml",
+       "code": "qt.no-qml-runner",
+       "fact": "qt.tools.qml",
+       "is": true,
+       "why": "the screen is opened with Qt's qml program",
+       "remedy": {
+        "kind": "package",
+        "capabilities": [
+         "qml-runner"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "schema": 1,
+   "component": "plasma-glance",
+   "requires": [
+    {
+     "id": "bigscreen",
+     "code": "kde.bigscreen-missing",
+     "fact": "kde.bigscreen.installed",
+     "is": true,
+     "why": "it is made for Plasma Bigscreen, which is not installed completely",
+     "remedy": {
+      "kind": "package",
+      "capabilities": [
+       "plasma-bigscreen"
+      ]
+     }
+    },
+    {
+     "id": "qt",
+     "code": "qt.too-old",
+     "fact": "qt.runtime_version",
+     "min": "6.8.0",
+     "unknown": "require",
+     "why": "it needs Qt 6.8 or newer",
+     "remedy": {
+      "kind": "system-update"
+     }
+    },
+    {
+     "id": "layer-shell",
+     "code": "kde.layershellqt-missing",
+     "fact": "kde.layershellqt.present",
+     "is": true,
+     "why": "it draws over other windows with LayerShellQt 6",
+     "remedy": {
+      "kind": "package",
+      "capabilities": [
+       "layer-shell-qt"
+      ]
+     }
+    },
+    {
+     "id": "program",
+     "code": "binary.no-program",
+     "when": "install",
+     "any": [
+      {
+       "all": [
+        {
+         "fact": "cpu.machine",
+         "is": "x86_64"
+        },
+        {
+         "fact": "cpu.bits",
+         "is": 64
+        },
+        {
+         "fact": "libc.kind",
+         "is": "glibc"
+        }
+       ]
+      },
+      {
+       "all": [
+        {
+         "fact": "build.cmake",
+         "is": true
+        },
+        {
+         "fact": "build.cxx",
+         "is": true
+        }
+       ]
+      }
+     ],
+     "why": "its released program is for x86_64 with glibc, and building it here needs tools that are missing",
+     "remedy": {
+      "kind": "build",
+      "capabilities": [
+       "cmake",
+       "cxx-compiler",
+       "qt6-base-dev",
+       "qt6-declarative-dev",
+       "qt6-multimedia-dev",
+       "layer-shell-qt-dev"
+      ]
+     }
+    },
+    {
+     "id": "session-bus",
+     "code": "dbus.no-session-bus",
+     "fact": "dbus.reachable",
+     "is": true,
+     "why": "it is reached over the session's D-Bus, which does not answer",
+     "remedy": {
+      "kind": "text",
+      "text": "Log in to the Plasma Bigscreen session once, then try again."
+     }
+    },
+    {
+     "id": "service",
+     "code": "service.no-user-manager",
+     "fact": "init.user_manager",
+     "is": "systemd",
+     "why": "it runs as a systemd user service, and no systemd user manager answers",
+     "remedy": {
+      "kind": "text",
+      "text": "Releases so far need systemd. Without it, start the component's program from your session yourself."
+     }
+    }
+   ],
+   "features": [
+    {
+     "id": "video",
+     "title": "cameras and video",
+     "without": "Pictures and text still show.",
+     "requires": [
+      {
+       "id": "multimedia",
+       "code": "qt.no-multimedia",
+       "fact": "qt.modules.QtMultimedia.present",
+       "is": true,
+       "why": "that needs Qt Multimedia",
+       "remedy": {
+        "kind": "package",
+        "capabilities": [
+         "qt6-multimedia"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "id": "hardware-decoding",
+     "title": "hardware video decoding",
+     "without": "Video is decoded in software.",
+     "requires": [
+      {
+       "id": "vaapi",
+       "code": "media.no-vaapi",
+       "fact": "media.vaapi",
+       "is": true,
+       "why": "no graphics device you may use was found under /dev/dri",
+       "remedy": {
+        "kind": "text",
+        "text": "Check that the graphics driver is loaded and that you may read /dev/dri/renderD*."
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "schema": 1,
+   "component": "plasma-ambient",
+   "requires": [
+    {
+     "id": "bigscreen",
+     "code": "kde.bigscreen-missing",
+     "fact": "kde.bigscreen.installed",
+     "is": true,
+     "why": "it is made for Plasma Bigscreen, which is not installed completely",
+     "remedy": {
+      "kind": "package",
+      "capabilities": [
+       "plasma-bigscreen"
+      ]
+     }
+    },
+    {
+     "id": "qt",
+     "code": "qt.too-old",
+     "fact": "qt.runtime_version",
+     "min": "6.8.0",
+     "unknown": "require",
+     "why": "it needs Qt 6.8 or newer",
+     "remedy": {
+      "kind": "system-update"
+     }
+    },
+    {
+     "id": "wayland-client",
+     "code": "qt.no-wayland-client",
+     "fact": "qt.wayland_client",
+     "is": true,
+     "why": "it needs Qt's Wayland client library",
+     "remedy": {
+      "kind": "package",
+      "capabilities": [
+       "qt6-wayland"
+      ]
+     }
+    },
+    {
+     "id": "program",
+     "code": "binary.no-program",
+     "when": "install",
+     "any": [
+      {
+       "all": [
+        {
+         "fact": "cpu.machine",
+         "is": "x86_64"
+        },
+        {
+         "fact": "cpu.bits",
+         "is": 64
+        },
+        {
+         "fact": "libc.kind",
+         "is": "glibc"
+        }
+       ]
+      },
+      {
+       "all": [
+        {
+         "fact": "build.cmake",
+         "is": true
+        },
+        {
+         "fact": "build.cxx",
+         "is": true
+        }
+       ]
+      }
+     ],
+     "why": "its released program is for x86_64 with glibc, and building it here needs tools that are missing",
+     "remedy": {
+      "kind": "build",
+      "capabilities": [
+       "cmake",
+       "cxx-compiler",
+       "qt6-base-dev",
+       "qt6-declarative-dev",
+       "qt6-wayland-dev"
+      ]
+     }
+    },
+    {
+     "id": "session-bus",
+     "code": "dbus.no-session-bus",
+     "fact": "dbus.reachable",
+     "is": true,
+     "why": "it is reached over the session's D-Bus, which does not answer",
+     "remedy": {
+      "kind": "text",
+      "text": "Log in to the Plasma Bigscreen session once, then try again."
+     }
+    },
+    {
+     "id": "service",
+     "code": "service.no-user-manager",
+     "fact": "init.user_manager",
+     "is": "systemd",
+     "why": "it runs as a systemd user service, and no systemd user manager answers",
+     "remedy": {
+      "kind": "text",
+      "text": "Releases so far need systemd. Without it, start the component's program from your session yourself."
+     }
+    }
+   ],
+   "features": [
+    {
+     "id": "idle-start",
+     "title": "starting by itself when the television is idle",
+     "without": "It still starts when asked.",
+     "requires": [
+      {
+       "id": "idle-notify",
+       "code": "compositor.no-idle-notify",
+       "fact": "compositor.idle_notify",
+       "is": true,
+       "why": "that needs KWin 6 or newer",
+       "remedy": {
+        "kind": "system-update"
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "schema": 1,
+   "component": "plasma-assist",
+   "requires": [
+    {
+     "id": "python",
+     "code": "python.too-old",
+     "fact": "python.version",
+     "min": "3.12",
+     "why": "it needs Python 3.12 or newer",
+     "remedy": {
+      "kind": "package",
+      "capabilities": [
+       "python"
+      ]
+     }
+    },
+    {
+     "id": "venv",
+     "code": "python.no-venv",
+     "fact": "python.venv",
+     "is": true,
+     "when": "install",
+     "why": "its Python environment is made with python3 -m venv",
+     "remedy": {
+      "kind": "package",
+      "capabilities": [
+       "python-venv"
+      ]
+     }
+    },
+    {
+     "id": "pipewire-tools",
+     "code": "media.no-pipewire-tools",
+     "all": [
+      {
+       "fact": "media.tools.pw_record",
+       "is": true
+      },
+      {
+       "fact": "media.tools.pw_play",
+       "is": true
+      },
+      {
+       "fact": "media.tools.wpctl",
+       "is": true
+      }
+     ],
+     "why": "it records and plays with pw-record, pw-play and wpctl",
+     "remedy": {
+      "kind": "package",
+      "capabilities": [
+       "pipewire-tools",
+       "wireplumber"
+      ]
+     }
+    },
+    {
+     "id": "session-bus",
+     "code": "dbus.no-session-bus",
+     "fact": "dbus.reachable",
+     "is": true,
+     "why": "it is reached over the session's D-Bus, which does not answer",
+     "remedy": {
+      "kind": "text",
+      "text": "Log in to the Plasma Bigscreen session once, then try again."
+     }
+    },
+    {
+     "id": "service",
+     "code": "service.no-user-manager",
+     "fact": "init.user_manager",
+     "is": "systemd",
+     "why": "it runs as a systemd user service, and no systemd user manager answers",
+     "remedy": {
+      "kind": "text",
+      "text": "Releases so far need systemd. Without it, start the component's program from your session yourself."
+     }
+    }
+   ],
+   "features": [
+    {
+     "id": "wake-word",
+     "title": "the wake word",
+     "without": "The remote's Assist button and typed requests work.",
+     "requires": [
+      {
+       "id": "wheel",
+       "code": "python.no-wheel",
+       "all": [
+        {
+         "fact": "libc.kind",
+         "is": "glibc"
+        },
+        {
+         "fact": "cpu.machine",
+         "in": [
+          "x86_64",
+          "aarch64"
+         ]
+        }
+       ],
+       "why": "the wake word library (pymicro-wakeword) is published for glibc only and this system has another C library",
+       "remedy": {
+        "kind": "text",
+        "text": "There is no build for this C library yet."
+       }
+      }
+     ]
+    },
+    {
+     "id": "captions",
+     "title": "live captions",
+     "without": "Home Assistant's final text still shows.",
+     "requires": [
+      {
+       "id": "wheel",
+       "code": "python.no-wheel",
+       "all": [
+        {
+         "fact": "libc.kind",
+         "is": "glibc"
+        },
+        {
+         "fact": "cpu.machine",
+         "in": [
+          "x86_64",
+          "aarch64"
+         ]
+        }
+       ],
+       "why": "the live caption library (sherpa-onnx) is published for glibc only and this system has another C library",
+       "remedy": {
+        "kind": "text",
+        "text": "There is no build for this C library yet."
+       }
+      }
+     ]
+    },
+    {
+     "id": "visuals",
+     "title": "the picture on screen while it listens",
+     "without": "It works by voice without visuals.",
+     "requires": [
+      {
+       "id": "layer-shell",
+       "code": "kde.layershellqt-missing",
+       "fact": "kde.layershellqt.present",
+       "is": true,
+       "why": "it draws over other windows with LayerShellQt 6",
+       "remedy": {
+        "kind": "package",
+        "capabilities": [
+         "layer-shell-qt"
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "schema": 1,
+   "component": "stremio-tv",
+   "requires": [
+    {
+     "id": "flatpak",
+     "code": "flatpak.missing",
+     "fact": "flatpak.installed",
+     "is": true,
+     "why": "it is a Flatpak application and flatpak is not installed",
+     "remedy": {
+      "kind": "package",
+      "capabilities": [
+       "flatpak"
+      ]
+     }
+    },
+    {
+     "id": "bundle",
+     "code": "app.no-bundle",
+     "fact": "cpu.machine",
+     "in": [
+      "x86_64",
+      "aarch64"
+     ],
+     "why": "its releases are for x86_64 and aarch64 only",
+     "remedy": {
+      "kind": "text",
+      "text": "There is no build for this processor."
+     }
+    }
+   ],
+   "features": []
+  },
+  {
+   "schema": 1,
+   "component": "couchside",
+   "requires": [
+    {
+     "id": "flatpak",
+     "code": "flatpak.missing",
+     "fact": "flatpak.installed",
+     "is": true,
+     "why": "it is a Flatpak application and flatpak is not installed",
+     "remedy": {
+      "kind": "package",
+      "capabilities": [
+       "flatpak"
+      ]
+     }
+    },
+    {
+     "id": "bundle",
+     "code": "app.no-bundle",
+     "fact": "cpu.machine",
+     "in": [
+      "x86_64",
+      "aarch64"
+     ],
+     "why": "its releases are for x86_64 and aarch64 only",
+     "remedy": {
+      "kind": "text",
+      "text": "There is no build for this processor."
+     }
+    }
+   ],
+   "features": []
+  },
+  {
+   "schema": 1,
+   "component": "flimmer",
+   "requires": [
+    {
+     "id": "flatpak",
+     "code": "flatpak.missing",
+     "fact": "flatpak.installed",
+     "is": true,
+     "why": "it is a Flatpak application and flatpak is not installed",
+     "remedy": {
+      "kind": "package",
+      "capabilities": [
+       "flatpak"
+      ]
+     }
+    },
+    {
+     "id": "bundle",
+     "code": "app.no-bundle",
+     "fact": "cpu.machine",
+     "in": [
+      "x86_64",
+      "aarch64"
+     ],
+     "why": "its releases are for x86_64 and aarch64 only",
+     "remedy": {
+      "kind": "text",
+      "text": "There is no build for this processor."
+     }
+    }
+   ],
+   "features": []
+  },
+  {
+   "schema": 1,
+   "component": "VacuumTube",
+   "requires": [
+    {
+     "id": "flatpak",
+     "code": "flatpak.missing",
+     "fact": "flatpak.installed",
+     "is": true,
+     "why": "it is a Flatpak application and flatpak is not installed",
+     "remedy": {
+      "kind": "package",
+      "capabilities": [
+       "flatpak"
+      ]
+     }
+    },
+    {
+     "id": "service",
+     "code": "service.no-user-manager",
+     "fact": "init.user_manager",
+     "is": "systemd",
+     "why": "its Bigscreen Bridge build is made by a systemd user service, and no systemd user manager answers",
+     "remedy": {
+      "kind": "text",
+      "text": "Flathub's VacuumTube itself runs without it."
+     }
+    }
+   ],
+   "features": []
+  }
+ ]
+}

@@ -1,0 +1,125 @@
+"""The probe and the released installer on a real system, without a desktop session: run in a
+container by .github/workflows/platforms.yml, never by a bare `pytest`.
+
+PLATFORM_EXPECT is a JSON object {fact path: value} the workflow gives for the image, and
+PLATFORM_FAMILY its family of package names; PROBE_REPORT is the file the probe's report is kept in.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from bigscreen_suite import instructions, probe, requirements
+from bigscreen_suite.context import Context
+from tests.fixtures.releases import ORGANIZATION, ReleaseServer, installs, publish_components, television
+
+ROOT = Path(__file__).resolve().parents[2]
+DATA = ROOT / "src/bigscreen_suite/data"
+SUITE = "plasma-bigscreen-suite"
+EXPECT = json.loads(os.environ["PLATFORM_EXPECT"])
+# family: the command that prints each of the names that exist (names follow).
+CATALOGUES = {
+    "rpm-fedora": ["dnf", "--quiet", "repoquery", "--queryformat", "%{name}\n"],
+    "apk": ["apk", "search", "--exact", "--quiet"],
+}
+
+
+@pytest.fixture(scope="module")
+def report() -> dict:
+    """The report of the probe as a program under this system's own python3."""
+    python = shutil.which("python3", path="/usr/bin:/bin")
+    source = ROOT / "src/bigscreen_suite/probe.py"
+    done = subprocess.run([python, "-I", str(source), "--json"], capture_output=True, text=True, check=True)
+    kept = Path(os.environ["PROBE_REPORT"])
+    kept.parent.mkdir(parents=True, exist_ok=True)
+    kept.write_text(done.stdout)
+    return json.loads(done.stdout)
+
+
+def test_the_report_has_no_errors_and_says_what_the_image_is(report):
+    assert report["context"]["errors"] == []
+    assert {path: probe.value(report["facts"], path) for path in EXPECT} == EXPECT
+
+
+def test_this_systems_own_programs_fit_this_system():
+    """No false alarm: nothing speaks against any program the system itself installed."""
+    host = probe.Host(os.environ)
+    programs = [p for p in sorted(Path("/usr/bin").iterdir()) if p.is_file() and os.access(p, os.R_OK)]
+    elf = [p for p in programs if p.open("rb").read(4) == b"\x7fELF" and p.stat().st_mode & stat.S_IXUSR]
+    assert len(elf) > 5
+    wrong = {str(p): found for p in elf if (found := probe.incompatibilities(host, str(p)))}
+    assert wrong == {}
+
+
+def test_a_verdict_and_instructions_for_every_component(report):
+    known = instructions.load((DATA / "capabilities.toml").read_text())
+    guide = instructions.Guide(report["facts"], known)
+    for name, declaration in requirements.load((DATA / "requirements.json").read_text()).items():
+        verdict = requirements.evaluate(declaration, report["facts"])
+        print(f"{name}: {verdict.state}")
+        for unmet in [*verdict.unmet, *(u for lost in verdict.limited for u in lost.unmet)]:
+            print(f"  {unmet.code}: {unmet.why}")
+            lines = instructions.remedy(guide, unmet.remedy, name)
+            assert lines and all(lines)
+            print("".join(f"    {line}\n" for line in lines), end="")
+
+
+def test_every_package_name_exists(report):
+    known = instructions.load((DATA / "capabilities.toml").read_text())
+    family = instructions.Guide(report["facts"], known).family
+    assert family == os.environ["PLATFORM_FAMILY"]
+    if family not in CATALOGUES:
+        pytest.skip(f"this image cannot look up the names of {family}")
+    names = {name: entry["packages"][family] for name, entry in known["capabilities"].items()}
+    argv = [*CATALOGUES[family], *sorted(set(names.values()))]
+    done = subprocess.run(argv, capture_output=True, text=True, check=True, timeout=600)
+    there = set(done.stdout.split())
+    assert {capability: name for capability, name in names.items() if name not in there} == {}
+
+
+def test_the_private_builds_folder_is_the_one_cmake_would_use(report):
+    ctx = Context.from_environment({"HOME": "/home/tv", "PATH": os.environ["PATH"]})
+    assert ctx.facts()["libraries"]["install_libdir"]["value"] == EXPECT["libraries.install_libdir"]
+    assert ctx.libdirs is None
+
+
+def test_the_piped_installer_with_this_systems_own_tools(tmp_path):
+    """get.sh under this system's sh and sha256sum, then the released program, probing for real."""
+    server = ReleaseServer(tmp_path / "server")
+    try:
+        tested = tmp_path / "versions.toml"
+        tested.write_text(publish_components(server))
+        build = [sys.executable, str(ROOT / "packaging/build_release.py"), "--version", "1.0.0"]
+        dist = tmp_path / "dist"
+        subprocess.run([*build, "--out", str(dist), "--versions", str(tested)], check=True)
+        files = ("bigscreen-suite-1.0.0.pyz", "get.sh", "bigscreen_probe.py")
+        server.publish(SUITE, "v1.0.0", {name: (dist / name).read_bytes() for name in files})
+        env = television(tmp_path / "tv", server)
+        del env["BIGSCREEN_PROBE_FACTS"]
+        line = f"curl -fsSL {server.url}/{ORGANIZATION}/{SUITE}/releases/latest/download/get.sh | sh"
+        done = subprocess.run(["sh", "-c", line], env=env, capture_output=True, text=True, timeout=300)
+        print(done.stdout, done.stderr)
+        assert done.returncode == 0
+        assert len(installs(env)) == 5
+        command = f"{env['HOME']}/.local/bin/bigscreen-suite"
+        doctor = subprocess.run([command, "doctor", "--json"], env=env, capture_output=True, text=True)
+        found = json.loads(doctor.stdout)
+        print(json.dumps({name: about["state"] for name, about in found["components"].items()}, indent=1))
+        assert {f["code"] for f in found["findings"] if f["code"].startswith("binary.")} <= {
+            "binary.no-overlay"
+        }
+
+        server.releases[SUITE]["v1.0.0"]["bigscreen-suite-1.0.0.pyz"] += b"x"
+        refused = subprocess.run(["sh", "-c", line], env=env, capture_output=True, text=True, timeout=300)
+        assert refused.returncode == 1
+        assert "does not match SHA256SUMS; nothing was installed" in refused.stderr
+    finally:
+        server.close()

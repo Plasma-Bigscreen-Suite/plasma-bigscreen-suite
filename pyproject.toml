@@ -49,6 +49,8 @@ skip_covered = true
 [tool.ruff]
 line-length = 110
 extend-exclude = ["docs"]
+# The capability probe runs under whatever python3 a system has, before the suite's own check.
+per-file-target-version = { "src/bigscreen_suite/probe.py" = "py39" }
 
 [tool.ruff.lint]
 # Errors, pyflakes, whitespace, import order, likely bugs, outdated syntax,

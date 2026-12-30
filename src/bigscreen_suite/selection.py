@@ -19,6 +19,7 @@ from .components import COMPONENTS, Component, UsageError
 class Selection:
     components: list[Component] = field(default_factory=list)
     apps: list[App] = field(default_factory=list)
+    named: frozenset[str] = frozenset()  # repositories asked for by name, not by default or --all
 
 
 def _words(text: str | None) -> list[str]:
@@ -45,4 +46,4 @@ def choose(only: str | None = None, apps: str | None = None, everything: bool = 
             raise UsageError(f"{word} is not an application; --apps takes {', '.join(a.key for a in APPS)}")
     core = [c for c in COMPONENTS if c in picked] if _words(only) else list(COMPONENTS)
     chosen = [a for a in APPS if everything or a in picked]
-    return Selection(core, chosen)
+    return Selection(core, chosen, frozenset(item.repo for item in picked))

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import shutil
 
-from . import bigscreen_ui, selfupdate, state
+from . import advice, bigscreen_ui, selfupdate, state
 from .apps import APPS
 from .context import Context
 from .paths import SERVICE, TIMER
@@ -20,7 +20,9 @@ def update(ctx: Context, only: str | None) -> int:
         for component in chosen.components:
             if component.installed(ctx.paths) is None:
                 continue
-            if ctx.system.unit(component.updater).missing:
+            if advice.refused(ctx, component.repo, component.repo, True):
+                code = 1 if component.repo in chosen.named else code
+            elif ctx.system.unit(component.updater).missing:
                 ctx.out(f"{component.repo}: {component.updater} is missing; its installer puts it back")
                 code = 1
             elif ctx.system.systemctl("start", "--no-block", component.updater) == 0:
@@ -29,7 +31,11 @@ def update(ctx: Context, only: str | None) -> int:
                 ctx.out(f"{component.repo}: {component.updater} could not be started")
                 code = 1
         for app in chosen.apps:
-            if app.installed(ctx) is not None:
+            if app.installed(ctx) is None:
+                continue
+            if advice.refused(ctx, app.repo, app.key, True):
+                code = 1 if app.repo in chosen.named else code
+            else:
                 code = max(code, app.update(ctx))
     if only is None:
         if (ctx.paths.units / SERVICE).exists():

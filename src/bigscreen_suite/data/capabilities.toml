@@ -1,0 +1,497 @@
+# What the suite and its components may need from the system, and the package that has it in each
+# family of package names (docs/contracts.md, section 17). Read by instructions.py, which only
+# prints: nothing here is ever installed by the suite, and nothing here decides whether a
+# component can run.
+#
+# `title` and `source` are what a system without a known package manager is told. A name listed in
+# `unsure`, and every name of a family without a `verified` line, is printed with a remark.
+schema = 1
+
+# How the names of each family were checked, and when.
+[verified]
+deb = "2026-12-30 dpkg on KDE neon 24.04"
+deb-debian = "2026-12-30 api.ftp-master.debian.org, unstable"
+rpm-fedora = "2026-12-30 dnf repoquery on Fedora 45 (platforms.yml)"
+apk = "2026-12-30 apk search on Alpine 3.25 (platforms.yml)"
+rpm-suse = "2026-12-30 download.opensuse.org, Tumbleweed"
+pacman = "2026-12-30 archlinux.org/packages"
+xbps = "2026-12-30 xq-api.voidlinux.org, x86_64"
+portage = "2026-12-30 packages.gentoo.org"
+nix = "2026-12-30 github.com/NixOS/nixpkgs, master"
+
+[capabilities.python]
+title = "Python 3.12 or newer"
+source = "https://www.python.org/downloads/"
+[capabilities.python.packages]
+deb = "python3"
+deb-debian = "python3"
+rpm-fedora = "python3"
+rpm-suse = "python313"
+apk = "python3"
+pacman = "python"
+xbps = "python3"
+portage = "dev-lang/python"
+nix = "python3"
+
+[capabilities.python-venv]
+title = "Python's venv module"
+source = "https://www.python.org/downloads/"
+[capabilities.python-venv.packages]
+deb = "python3-venv"
+deb-debian = "python3-venv"
+rpm-fedora = "python3"
+rpm-suse = "python313"
+apk = "python3"
+pacman = "python"
+xbps = "python3"
+portage = "dev-lang/python"
+nix = "python3"
+
+[capabilities.python-headers]
+title = "Python's C headers (Python.h)"
+source = "https://www.python.org/downloads/"
+[capabilities.python-headers.packages]
+deb = "python3-dev"
+deb-debian = "python3-dev"
+rpm-fedora = "python3-devel"
+rpm-suse = "python313-devel"
+apk = "python3-dev"
+pacman = "python"
+xbps = "python3-devel"
+portage = "dev-lang/python"
+nix = "python3"
+
+[capabilities.c-compiler]
+title = "a C compiler (cc)"
+source = "https://gcc.gnu.org/"
+[capabilities.c-compiler.packages]
+deb = "gcc"
+deb-debian = "gcc"
+rpm-fedora = "gcc"
+rpm-suse = "gcc"
+apk = "build-base"
+pacman = "gcc"
+xbps = "gcc"
+portage = "sys-devel/gcc"
+nix = "gcc"
+
+[capabilities.system-headers]
+title = "Linux's C headers (linux/input.h)"
+source = "https://www.kernel.org/"
+[capabilities.system-headers.packages]
+deb = "linux-libc-dev"
+deb-debian = "linux-libc-dev"
+rpm-fedora = "kernel-headers"
+rpm-suse = "linux-glibc-devel"
+apk = "linux-headers"
+pacman = "linux-api-headers"
+xbps = "kernel-libc-headers"
+portage = "sys-kernel/linux-headers"
+nix = "linuxHeaders"
+
+[capabilities.cxx-compiler]
+title = "a C++ compiler (c++)"
+source = "https://gcc.gnu.org/"
+[capabilities.cxx-compiler.packages]
+deb = "g++"
+deb-debian = "g++"
+rpm-fedora = "gcc-c++"
+rpm-suse = "gcc-c++"
+apk = "g++"
+pacman = "gcc"
+xbps = "gcc"
+portage = "sys-devel/gcc"
+nix = "gcc"
+
+[capabilities.cmake]
+title = "CMake"
+source = "https://cmake.org/download/"
+[capabilities.cmake.packages]
+deb = "cmake"
+deb-debian = "cmake"
+rpm-fedora = "cmake"
+rpm-suse = "cmake"
+apk = "cmake"
+pacman = "cmake"
+xbps = "cmake"
+portage = "dev-build/cmake"
+nix = "cmake"
+
+[capabilities.git]
+title = "git"
+source = "https://git-scm.com/downloads"
+[capabilities.git.packages]
+deb = "git"
+deb-debian = "git"
+rpm-fedora = "git"
+rpm-suse = "git"
+apk = "git"
+pacman = "git"
+xbps = "git"
+portage = "dev-vcs/git"
+nix = "git"
+
+[capabilities.gettext]
+title = "gettext (msgfmt)"
+source = "https://www.gnu.org/software/gettext/"
+[capabilities.gettext.packages]
+deb = "gettext"
+deb-debian = "gettext"
+rpm-fedora = "gettext"
+rpm-suse = "gettext-tools"
+apk = "gettext"
+pacman = "gettext"
+xbps = "gettext"
+portage = "sys-devel/gettext"
+nix = "gettext"
+
+[capabilities.extra-cmake-modules]
+title = "KDE's Extra CMake Modules (CMake package ECM)"
+source = "https://invent.kde.org/frameworks/extra-cmake-modules"
+[capabilities.extra-cmake-modules.packages]
+deb = "kf6-extra-cmake-modules"
+deb-debian = "extra-cmake-modules"
+rpm-fedora = "extra-cmake-modules"
+rpm-suse = "kf6-extra-cmake-modules"
+apk = "extra-cmake-modules"
+pacman = "extra-cmake-modules"
+xbps = "extra-cmake-modules"
+portage = "kde-frameworks/extra-cmake-modules"
+nix = "kdePackages.extra-cmake-modules"
+
+[capabilities.qt6-base-dev]
+title = "Qt 6 Base for development (CMake package Qt6)"
+source = "https://download.qt.io/official_releases/qt/"
+[capabilities.qt6-base-dev.packages]
+deb = "qt6-base-dev"
+deb-debian = "qt6-base-dev"
+rpm-fedora = "qt6-qtbase-devel"
+rpm-suse = "qt6-base-devel"
+apk = "qt6-qtbase-dev"
+pacman = "qt6-base"
+xbps = "qt6-base-devel"
+portage = "dev-qt/qtbase"
+nix = "kdePackages.qtbase"
+
+[capabilities.qt6-declarative-dev]
+title = "Qt 6 Declarative for development (CMake package Qt6Quick)"
+source = "https://download.qt.io/official_releases/qt/"
+[capabilities.qt6-declarative-dev.packages]
+deb = "qt6-declarative-dev"
+deb-debian = "qt6-declarative-dev"
+rpm-fedora = "qt6-qtdeclarative-devel"
+rpm-suse = "qt6-declarative-devel"
+apk = "qt6-qtdeclarative-dev"
+pacman = "qt6-declarative"
+xbps = "qt6-declarative-devel"
+portage = "dev-qt/qtdeclarative"
+nix = "kdePackages.qtdeclarative"
+
+[capabilities.qt6-multimedia]
+title = "Qt 6 Multimedia (QML module QtMultimedia)"
+source = "https://download.qt.io/official_releases/qt/"
+[capabilities.qt6-multimedia.packages]
+deb = "qt6-multimedia"
+deb-debian = "qml6-module-qtmultimedia"
+rpm-fedora = "qt6-qtmultimedia"
+rpm-suse = "qt6-multimedia-imports"
+apk = "qt6-qtmultimedia"
+pacman = "qt6-multimedia"
+xbps = "qt6-multimedia"
+portage = "dev-qt/qtmultimedia"
+nix = "kdePackages.qtmultimedia"
+
+[capabilities.qt6-multimedia-dev]
+title = "Qt 6 Multimedia for development (CMake package Qt6Multimedia)"
+source = "https://download.qt.io/official_releases/qt/"
+[capabilities.qt6-multimedia-dev.packages]
+deb = "qt6-multimedia-dev"
+deb-debian = "qt6-multimedia-dev"
+rpm-fedora = "qt6-qtmultimedia-devel"
+rpm-suse = "qt6-multimedia-devel"
+apk = "qt6-qtmultimedia-dev"
+pacman = "qt6-multimedia"
+xbps = "qt6-multimedia-devel"
+portage = "dev-qt/qtmultimedia"
+nix = "kdePackages.qtmultimedia"
+
+[capabilities.qt6-wayland]
+title = "Qt 6's Wayland client (libQt6WaylandClient.so.6)"
+source = "https://download.qt.io/official_releases/qt/"
+[capabilities.qt6-wayland.packages]
+deb = "qt6-base"
+deb-debian = "libqt6waylandclient6"
+rpm-fedora = "qt6-qtbase"
+rpm-suse = "libQt6WaylandClient6"
+apk = "qt6-qtbase"
+pacman = "qt6-base"
+xbps = "qt6-wayland-client"
+portage = "dev-qt/qtbase"
+nix = "kdePackages.qtbase"
+
+[capabilities.qt6-wayland-dev]
+title = "Qt 6 Wayland for development (CMake package Qt6WaylandClient)"
+source = "https://download.qt.io/official_releases/qt/"
+[capabilities.qt6-wayland-dev.packages]
+deb = "qt6-wayland-dev"
+deb-debian = "qt6-wayland-dev"
+rpm-fedora = "qt6-qtwayland-devel"
+rpm-suse = "qt6-waylandclient-devel"
+apk = "qt6-qtwayland-dev"
+pacman = "qt6-wayland"
+xbps = "qt6-wayland-devel"
+portage = "dev-qt/qtwayland"
+nix = "kdePackages.qtwayland"
+
+[capabilities.layer-shell-qt]
+title = "LayerShellQt for Qt 6 (libLayerShellQtInterface.so.6)"
+source = "https://invent.kde.org/plasma/layer-shell-qt"
+[capabilities.layer-shell-qt.packages]
+deb = "liblayershellqtinterface6"
+deb-debian = "liblayershellqtinterface6"
+rpm-fedora = "layer-shell-qt"
+rpm-suse = "libLayerShellQtInterface6"
+apk = "layer-shell-qt"
+pacman = "layer-shell-qt"
+xbps = "layer-shell-qt"
+portage = "kde-plasma/layer-shell-qt"
+nix = "kdePackages.layer-shell-qt"
+
+[capabilities.layer-shell-qt-dev]
+title = "LayerShellQt for development (CMake package LayerShellQt)"
+source = "https://invent.kde.org/plasma/layer-shell-qt"
+[capabilities.layer-shell-qt-dev.packages]
+deb = "liblayershellqtinterface-dev"
+deb-debian = "liblayershellqtinterface-dev"
+rpm-fedora = "layer-shell-qt-devel"
+rpm-suse = "layer-shell-qt6-devel"
+apk = "layer-shell-qt-dev"
+pacman = "layer-shell-qt"
+xbps = "layer-shell-qt-devel"
+portage = "kde-plasma/layer-shell-qt"
+nix = "kdePackages.layer-shell-qt"
+
+[capabilities.qml-runner]
+title = "Qt 6's qml program"
+source = "https://download.qt.io/official_releases/qt/"
+[capabilities.qml-runner.packages]
+deb = "qt6-declarative"
+deb-debian = "qml-qt6"
+rpm-fedora = "qt6-qtdeclarative"
+rpm-suse = "qt6-declarative-tools"
+apk = "qt6-qtdeclarative"
+pacman = "qt6-declarative"
+xbps = "qt6-declarative-tools"
+portage = "dev-qt/qtdeclarative"
+nix = "kdePackages.qtdeclarative"
+
+[capabilities.cec-client]
+title = "cec-client, from libcec"
+source = "https://github.com/Pulse-Eight/libcec"
+[capabilities.cec-client.packages]
+deb = "cec-utils"
+deb-debian = "cec-utils"
+rpm-fedora = "libcec"
+rpm-suse = "cec-client"
+apk = "libcec"
+pacman = "libcec"
+xbps = "libcec"
+portage = "dev-libs/libcec"
+nix = "libcec"
+
+[capabilities.kscreen-doctor]
+title = "kscreen-doctor, from libkscreen"
+source = "https://invent.kde.org/plasma/libkscreen"
+unsure = ["rpm-suse", "xbps"]
+[capabilities.kscreen-doctor.packages]
+deb = "libkf6screen-bin"
+deb-debian = "libkscreen-bin"
+rpm-fedora = "libkscreen"
+rpm-suse = "libkscreen6-plugin"
+apk = "libkscreen"
+pacman = "libkscreen"
+xbps = "kscreen"
+portage = "kde-plasma/libkscreen"
+nix = "kdePackages.libkscreen"
+
+[capabilities.wireplumber]
+title = "WirePlumber (wpctl)"
+source = "https://gitlab.freedesktop.org/pipewire/wireplumber"
+[capabilities.wireplumber.packages]
+deb = "wireplumber"
+deb-debian = "wireplumber"
+rpm-fedora = "wireplumber"
+rpm-suse = "wireplumber"
+apk = "wireplumber"
+pacman = "wireplumber"
+xbps = "wireplumber"
+portage = "media-video/wireplumber"
+nix = "wireplumber"
+
+[capabilities.pipewire-tools]
+title = "PipeWire's tools (pw-record, pw-play)"
+source = "https://gitlab.freedesktop.org/pipewire/pipewire"
+[capabilities.pipewire-tools.packages]
+deb = "pipewire-bin"
+deb-debian = "pipewire-bin"
+rpm-fedora = "pipewire-utils"
+rpm-suse = "pipewire-tools"
+apk = "pipewire-tools"
+pacman = "pipewire-audio"
+xbps = "pipewire"
+portage = "media-video/pipewire"
+nix = "pipewire"
+
+[capabilities.flatpak]
+title = "Flatpak"
+source = "https://flatpak.org/setup/"
+[capabilities.flatpak.packages]
+deb = "flatpak"
+deb-debian = "flatpak"
+rpm-fedora = "flatpak"
+rpm-suse = "flatpak"
+apk = "flatpak"
+pacman = "flatpak"
+xbps = "flatpak"
+portage = "sys-apps/flatpak"
+nix = "flatpak"
+
+[capabilities.plasma-bigscreen]
+title = "Plasma Bigscreen"
+source = "https://invent.kde.org/plasma/plasma-bigscreen"
+[capabilities.plasma-bigscreen.packages]
+deb = "plasma-bigscreen"
+deb-debian = "plasma-bigscreen"
+rpm-fedora = "plasma-bigscreen"
+rpm-suse = "plasma6-bigscreen"
+apk = "plasma-bigscreen"
+pacman = "plasma-bigscreen"
+xbps = "plasma-bigscreen"
+portage = "kde-plasma/plasma-bigscreen"
+nix = "kdePackages.plasma-bigscreen"
+
+[capabilities.kf6-kirigami]
+title = "Kirigami (QML module org.kde.kirigami)"
+source = "https://invent.kde.org/frameworks/kirigami"
+[capabilities.kf6-kirigami.packages]
+deb = "kf6-kirigami"
+deb-debian = "qml6-module-org-kde-kirigami"
+rpm-fedora = "kf6-kirigami"
+rpm-suse = "kf6-kirigami-imports"
+apk = "kirigami"
+pacman = "kirigami"
+xbps = "kf6-kirigami"
+portage = "kde-frameworks/kirigami"
+nix = "kdePackages.kirigami"
+
+[capabilities.kf6-kirigami-dev]
+title = "Kirigami for development"
+source = "https://invent.kde.org/frameworks/kirigami"
+[capabilities.kf6-kirigami-dev.packages]
+deb = "kf6-kirigami-dev"
+deb-debian = "libkirigami-dev"
+rpm-fedora = "kf6-kirigami-devel"
+rpm-suse = "kf6-kirigami-devel"
+apk = "kirigami-dev"
+pacman = "kirigami"
+xbps = "kf6-kirigami-devel"
+portage = "kde-frameworks/kirigami"
+nix = "kdePackages.kirigami"
+
+[capabilities.kf6-ki18n]
+title = "KI18n (libKF6I18n.so.6)"
+source = "https://invent.kde.org/frameworks/ki18n"
+[capabilities.kf6-ki18n.packages]
+deb = "kf6-ki18n"
+deb-debian = "libkf6i18n6"
+rpm-fedora = "kf6-ki18n"
+rpm-suse = "libKF6I18n6"
+apk = "ki18n"
+pacman = "ki18n"
+xbps = "kf6-ki18n"
+portage = "kde-frameworks/ki18n"
+nix = "kdePackages.ki18n"
+
+[capabilities.kf6-ki18n-dev]
+title = "KI18n for development"
+source = "https://invent.kde.org/frameworks/ki18n"
+[capabilities.kf6-ki18n-dev.packages]
+deb = "kf6-ki18n-dev"
+deb-debian = "libkf6i18n-dev"
+rpm-fedora = "kf6-ki18n-devel"
+rpm-suse = "kf6-ki18n-devel"
+apk = "ki18n-dev"
+pacman = "ki18n"
+xbps = "kf6-ki18n-devel"
+portage = "kde-frameworks/ki18n"
+nix = "kdePackages.ki18n"
+
+[capabilities.kf6-kcolorscheme]
+title = "KColorScheme (libKF6ColorScheme.so.6)"
+source = "https://invent.kde.org/frameworks/kcolorscheme"
+[capabilities.kf6-kcolorscheme.packages]
+deb = "kf6-kcolorscheme"
+deb-debian = "libkf6colorscheme6"
+rpm-fedora = "kf6-kcolorscheme"
+rpm-suse = "libKF6ColorScheme6"
+apk = "kcolorscheme"
+pacman = "kcolorscheme"
+xbps = "kf6-kcolorscheme"
+portage = "kde-frameworks/kcolorscheme"
+nix = "kdePackages.kcolorscheme"
+
+[capabilities.kf6-kcolorscheme-dev]
+title = "KColorScheme for development"
+source = "https://invent.kde.org/frameworks/kcolorscheme"
+[capabilities.kf6-kcolorscheme-dev.packages]
+deb = "kf6-kcolorscheme-dev"
+deb-debian = "libkf6colorscheme-dev"
+rpm-fedora = "kf6-kcolorscheme-devel"
+rpm-suse = "kf6-kcolorscheme-devel"
+apk = "kcolorscheme-dev"
+pacman = "kcolorscheme"
+xbps = "kf6-kcolorscheme-devel"
+portage = "kde-frameworks/kcolorscheme"
+nix = "kdePackages.kcolorscheme"
+
+[capabilities.kf6-kcoreaddons]
+title = "KCoreAddons (libKF6CoreAddons.so.6)"
+source = "https://invent.kde.org/frameworks/kcoreaddons"
+[capabilities.kf6-kcoreaddons.packages]
+deb = "kf6-kcoreaddons"
+deb-debian = "libkf6coreaddons6"
+rpm-fedora = "kf6-kcoreaddons"
+rpm-suse = "libKF6CoreAddons6"
+apk = "kcoreaddons"
+pacman = "kcoreaddons"
+xbps = "kf6-kcoreaddons"
+portage = "kde-frameworks/kcoreaddons"
+nix = "kdePackages.kcoreaddons"
+
+[capabilities.kf6-kcoreaddons-dev]
+title = "KCoreAddons for development"
+source = "https://invent.kde.org/frameworks/kcoreaddons"
+[capabilities.kf6-kcoreaddons-dev.packages]
+deb = "kf6-kcoreaddons-dev"
+deb-debian = "libkf6coreaddons-dev"
+rpm-fedora = "kf6-kcoreaddons-devel"
+rpm-suse = "kf6-kcoreaddons-devel"
+apk = "kcoreaddons-dev"
+pacman = "kcoreaddons"
+xbps = "kf6-kcoreaddons-devel"
+portage = "kde-frameworks/kcoreaddons"
+nix = "kdePackages.kcoreaddons"
+
+[capabilities.kf6-kconfig]
+title = "KConfig (libKF6ConfigCore.so.6)"
+source = "https://invent.kde.org/frameworks/kconfig"
+[capabilities.kf6-kconfig.packages]
+deb = "kf6-kconfig"
+deb-debian = "libkf6configcore6"
+rpm-fedora = "kf6-kconfig"
+rpm-suse = "libKF6ConfigCore6"
+apk = "kconfig"
+pacman = "kconfig"
+xbps = "kf6-kconfig"
+portage = "kde-frameworks/kconfig"
+nix = "kdePackages.kconfig"

@@ -11,8 +11,10 @@ installer (`src/bigscreen_suite`, `get.sh`) and the cross-repository tests (`tes
   `Co-Authored-By` lines or "Generated with" lines.
 - Third-party actions are pinned to a full commit SHA and run on node24.
 - Reporting stays read-only: report jobs read and comment, they never change the repository.
-- Python 3.12 only (the television runs 3.12.3; `dbus-next` 0.2.3 warns on newer versions). No
-  syntax or standard library newer than 3.12.
+- Python 3.12 is the oldest version (the television runs 3.12.3): no syntax or standard library
+  newer than that. platforms.yml runs the unit and component tests on 3.14, and the installer's on
+  3.15; `dbus-next` 0.2.3 warns on 3.13 and newer and cannot be imported on 3.15, so the kit ends at
+  3.14.
 - The kit's runtime dependencies are `dbus-next==0.2.3` and `pytest`. The installer
   (`bigscreen_suite`) uses the standard library only.
 - Every check cites the section of `docs/contracts.md` it enforces. A contract change comes first,
@@ -25,6 +27,8 @@ installer (`src/bigscreen_suite`, `get.sh`) and the cross-repository tests (`tes
   (its own `dbus-daemon`, a config without service directories, so D-Bus activation can never
   start an installed service).
 - `install.sh` and the installer run no privileged command.
+- Nothing decides by a distribution's name. A new need is a fact in `probe.py` and a line in
+  `data/requirements.json`; `packaging.*` facts may only word instructions.
 - Every release is installed unattended on televisions: a `state.json` and a `versions.toml` that
   an older release wrote must stay readable.
 - 100% combined line coverage of `src/`, over `tests/unit`, `tests/component` and
@@ -53,14 +57,19 @@ src/bigscreen_suite/   the installer: get.sh runs it as bigscreen-suite-<version
   components.py  where each component lives and keeps its own update record and setting
   apps.py        the applications (Stremio TV, Couchside, VacuumTube, Flimmer), each its own way
   flatpak.py     what the suite asks `flatpak --user`; selection.py: --only, --apps, --all
+  probe.py       what this system has, as facts; one file, Python 3.9 syntax, also released alone
+  requirements.py, advice.py  what each component needs (data/requirements.json) and the verdict
+  instructions.py  how to get what is missing, in this system's words (data/capabilities.toml)
+  findings.py    doctor's findings and their codes
   install.py  status.py  doctor.py  manage.py (update, uninstall)  selfupdate.py (the suite's timer)
   bigscreen_ui.py  KDE Bigscreen UI: which screens import it, where it is, the commands (only reads)
 packaging/     build_release.py (the release files), versions.py (CI: compare and move the tested set)
 tests/unit       pure logic: spec, models, registry; no bus, no process
 tests/component  private bus, launcher, adapters, every check against the fakes and the mutants
 tests/integration  the installed command line against fakes running as processes; the piped get.sh
+tests/platforms  the probe and the piped installer on real systems (platforms.yml, in containers)
 tests/fixtures   helper processes, the mutants, fake releases over HTTPS, stub systemctl, busctl
-                 and flatpak; vacuumtube/: VacuumTube's real installer and updater of v100.0.0
+                 and flatpak; platforms.py: whole systems as small file trees; vacuumtube/: VacuumTube's real installer and updater of v100.0.0
 ```
 
 ## Commands

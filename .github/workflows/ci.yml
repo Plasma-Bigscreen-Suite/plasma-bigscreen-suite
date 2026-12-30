@@ -39,13 +39,16 @@ jobs:
       component: tests/component
       integration: tests/integration
       # Nothing a pull request, a release or a version proposal waits for may need KDE neon's
-      # servers; only the scheduled neon-live.yml does.
+      # servers, nor run the two files that do: the scheduled live workflow and its setup.
       forbid-hosts: |
         archive.neon.kde.org
         origin.archive.neon.kde.org
         files.kde.org
+        tests/cross/support/setup-neon.sh
+        .github/workflows/neon-live.yml
       forbid-hosts-allow: |
         tests/cross/support/setup-neon.sh
+        .github/workflows/neon-live.yml
 
   # The real bridge and components at the releases of versions.toml (the tested set), run together
   # on private buses.
@@ -112,10 +115,12 @@ jobs:
     permissions:
       contents: read
       actions: read
-    uses: shreyasajj/ci/.github/workflows/report.yml@latest
+    # moves to @latest once shreyasajj/ci releases it, before this merges
+    uses: shreyasajj/ci/.github/workflows/report.yml@feat/portable-ci-guards
     with:
       needs: ${{ toJSON(needs) }}
       gates: combined=100
+      strict-results: true
 
   version:
     needs: report

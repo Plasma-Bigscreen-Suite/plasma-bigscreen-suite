@@ -9,7 +9,7 @@ WORKFLOWS = {path.name: path.read_text() for path in (ROOT / ".github/workflows"
 
 def test_the_cross_job_expects_every_cross_test_file():
     """The report fails when an expected file left no results; a new file must be expected too."""
-    block = re.search(r"expected: \|\n((?: +tests\.cross\.\w+\n)+)", WORKFLOWS["cross.yml"])
+    block = re.search(r"expected-integration: \|\n((?: +tests\.cross\.\w+\n)+)", WORKFLOWS["cross.yml"])
     files = {f"tests.cross.{path.stem}" for path in (ROOT / "tests/cross").glob("test_*.py")}
     assert block and set(block[1].split()) == files
 

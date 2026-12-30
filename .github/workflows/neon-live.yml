@@ -1,7 +1,8 @@
 # The cross-repository tests on the tested set with the live KDE neon packages, the ones the
-# televisions run. Once a day and on demand only: no pull request, release or version proposal
-# waits for it, because the archive has outages (cross.yml runs the same tests without it). When it
-# fails, the summary says whether the archive did not answer or the tests failed on neon.
+# televisions run. Once a day and on demand only. It must never run on pull requests or pushes, be
+# a required check, or be called by another workflow: the archive has outages (cross.yml runs the
+# same tests without it). When it fails, the summary says whether the archive did not answer or the
+# tests failed on neon.
 name: KDE neon (live)
 
 on:

@@ -27,11 +27,11 @@ def tree(tmp_path) -> Tree:
 
 
 def host(tree: Tree, **environ: str) -> probe.Host:
-    return probe.Host(platforms.environment(tree, **environ))
+    return platforms.Asked(platforms.environment(tree, **environ))
 
 
 def facts(tree: Tree, only: str, **environ: str) -> dict:
-    return probe.report(platforms.environment(tree, **environ), only)["facts"]
+    return platforms.report(platforms.environment(tree, **environ), only)["facts"]
 
 
 def test_the_file_stands_alone_and_parses_as_python_3_9():
@@ -194,6 +194,28 @@ def test_a_slow_or_broken_tool_is_a_missing_answer(tree, monkeypatch):
     assert look.errors[0] == "slow: TimeoutExpired"
 
 
+def test_nothing_under_a_root_is_ever_run(tree):
+    """Another system's files are data: every program in the tree would leave a mark."""
+    environ = platforms.neon(tree.root)
+    ran = tree.at("/ran")
+    for path in list(tree.root.rglob("*")):
+        if path.is_file() and not path.is_symlink() and path.read_bytes()[:2] == b"#!":
+            path.write_text(f'#!/bin/sh\necho "$0" >>"{ran}"\n')
+    report = probe.report({**environ, "QTPATHS": "/usr/bin/qtpaths6"})
+    assert not ran.exists()
+    assert report["context"]["errors"] == []
+    # What the files alone say is still there.
+    found = report["facts"]
+    assert probe.value(found, "qt.runtime_version") == "6.12.0"
+    assert probe.value(found, "kde.bigscreen.installed") is True
+    assert probe.value(found, "packaging.primary") == "apt"
+    assert probe.value(found, "flatpak.version") is None
+    assert probe.Host(environ).run(["dpkg", "-S", "/x"]) is None
+    # The marks do work.
+    platforms.report(environ, "flatpak")
+    assert "/usr/bin/flatpak" in ran.read_text()
+
+
 def test_tools_open_no_window_and_speak_english(tree):
     tree.file(
         "/usr/bin/env-of", '#!/bin/sh\necho "$LC_ALL $QT_QPA_PLATFORM ${LANGUAGE-unset} $EXTRA"\n', 0o755
@@ -210,13 +232,48 @@ def test_the_loader_cache_is_read_directly(tree):
     for order in "<>":
         for old in (False, True):
             tree.file("/etc/ld.so.cache", platforms.loader_cache(paths, order, old))
-            assert host(tree).cached_folders() == ["/lib/a", "/opt/b"]
+            look = host(tree)
+            assert look.cached() == {"libx.so.1": [paths[0]], "liby.so.2": [paths[1]], "libz.so": [paths[2]]}
+            assert look.library_folders() == []
     tree.file("/etc/ld.so.cache", "ld.so-1.7.0 only the old format")
-    assert host(tree).cached_folders() == []
+    assert host(tree).cached() == {}
     tree.file("/etc/ld.so.cache", platforms.loader_cache(paths)[:60])
     look = host(tree)
-    assert look.cached_folders() == []
+    assert look.cached() == {}
     assert look.errors == ["/etc/ld.so.cache: garbled"]
+
+
+def test_the_loaders_cache_decides_which_copy_is_loaded(tree):
+    """CMake's default prefix beside the packaged copy: ldconfig lists /usr/local/lib first, and
+    the packaged folder is only the first one of the whole cache."""
+    libs = "/usr/lib/x86_64-linux-gnu"
+    platforms.neon(tree.root)
+    tree.library("/usr/local/lib", "libQt6Core.so.6", "6.13.0", defines=["Qt_6", "Qt_6.13"])
+    cached = [
+        f"{libs}/liba.so.1",
+        f"{libs}/glibc-hwcaps/x86-64-v3/libQt6Core.so.6",
+        "/usr/local/lib/libQt6Core.so.6",
+        f"{libs}/libQt6Core.so.6",
+        "/usr/local/lib/libkwin.so.6",
+    ]
+    tree.library(f"{libs}/glibc-hwcaps/x86-64-v3", "libQt6Core.so.6", "6.12.0")
+    tree.file("/etc/ld.so.cache", platforms.loader_cache(cached))
+    look = host(tree)
+    assert look.library_folders()[0] == libs
+    assert look.library("libQt6Core.so.6") == "/usr/local/lib/libQt6Core.so.6"
+    assert look.library_version("libQt6Core.so.6")["value"] == "6.13.0"
+    # Named in the cache and gone since: another copy is found all the same.
+    assert look.library("libkwin.so.6") == f"{libs}/libkwin.so.6"
+    # The environment comes before the cache, and named folders replace it.
+    assert host(tree, LD_LIBRARY_PATH=libs).library("libQt6Core.so.6") == f"{libs}/libQt6Core.so.6"
+    alone = host(tree, BIGSCREEN_SUITE_LIBDIRS=libs)
+    assert alone.library("libQt6Core.so.6") == f"{libs}/libQt6Core.so.6"
+    assert facts(tree, "libraries")["libraries"]["search_path"]["confidence"] == "derived"
+
+
+def test_a_programs_own_folder_may_have_any_name():
+    odd = "/opt/a\\1b\\g<x>"
+    assert probe.from_origin(["$ORIGIN/../lib", "${ORIGIN}", "/x"], odd) == [odd + "/../lib", odd, "/x"]
 
 
 def test_musl_folders_come_from_its_path_file(tree):
@@ -484,6 +541,24 @@ def test_who_bigscreen_came_from(tree):
         assert primary() == (name, "exact")
 
 
+def test_the_systems_own_package_manager_stays_known(tree):
+    """A Bigscreen nobody packaged, on a system that has two package managers."""
+
+    def named():
+        found = facts(tree, "packaging")["packaging"]
+        return found["primary"]["value"], found["base"]["value"]
+
+    tree.file("/usr/bin/python3.15", elf(), 0o755)
+    tree.link("/usr/bin/python3", "python3.15")
+    platforms.bigscreen(tree, "/usr/local")
+    tree.tools("/usr/bin", "apt", "dnf", "dpkg")
+    tree.tool("/usr/bin/rpm", {"-qf /usr/bin/python3.15": "python3-3.15.3-1.fc45.x86_64"})
+    assert named() == ("source", "dnf")
+    # Neither knows python3: the first one found.
+    tree.tools("/usr/bin", "rpm")
+    assert named() == ("source", "apt")
+
+
 def test_debians_own_package_names(tree):
     tree.tools("/usr/bin", "apt")
     tree.file("/var/lib/dpkg/status", "Package: libkf6coreaddons6\n")
@@ -508,6 +583,7 @@ def test_service_managers(tree):
 
 def test_flatpak_and_its_remotes(tree):
     tree.tool("/usr/bin/flatpak", {"remotes --columns=name,url": "x\thttps://example.org/dl.flathub.org/"})
+    tree.folder("/home/tv/.local/share/flatpak/repo")
     found = facts(tree, "flatpak")["flatpak"]
     assert (found["flathub"]["value"], found["user_ok"]["value"], found["version"]["value"]) == (
         False,
@@ -517,6 +593,14 @@ def test_flatpak_and_its_remotes(tree):
     tree.remove("/usr/bin/flatpak")
     found = facts(tree, "flatpak")["flatpak"]
     assert (found["installed"]["value"], found["user_ok"]["confidence"]) == (False, "unknown")
+
+
+def test_flatpak_is_not_made_to_write_a_persons_first_folders(tree):
+    flathub = "flathub\thttps://dl.flathub.org/repo/"
+    tree.tool("/usr/bin/flatpak", {"remotes --system --columns=name,url": flathub})
+    found = facts(tree, "flatpak")["flatpak"]
+    assert found["flathub"]["value"] is True
+    assert (found["user_ok"]["value"], found["user_ok"]["note"]) == (None, "never used by you")
 
 
 def test_selinux_states(tree):
@@ -629,7 +713,7 @@ def test_a_surprise_in_one_section_leaves_the_others(tree, monkeypatch):
         raise RuntimeError("surprise")
 
     monkeypatch.setitem(probe.SECTIONS, "qt", fails)
-    report = probe.report(platforms.environment(tree), "qt,security")
+    report = platforms.report(platforms.environment(tree), "qt,security")
     assert report["facts"]["qt"] == {}
     assert report["context"]["errors"] == ["qt: RuntimeError: surprise"]
     assert probe.value(report["facts"], "security.selinux") == "disabled"
@@ -666,16 +750,33 @@ def test_sections_nobody_knows_are_refused():
         ("not json", "BIGSCREEN_PROBE_FACTS"),
         ('{"schema": 2, "facts": {}}', "schema 2 is not 1"),
         ("[]", "FACTS"),
+        ('{"schema": 1, "facts": []}', "not a report"),
+        ('{"schema": 1, "facts": {"cpu": 5}}', "not a report"),
+        ('{"schema": 1, "facts": {"cpu": null}}', "not a report"),
+        ('{"schema": 1, "facts": {"cpu": {"machine": "x"}}}', "not a report"),
+        ('{"schema": 1, "facts": {"cpu": {"machine": {"value": 1, "confidence": []}}}}', "not a report"),
+        (
+            '{"schema": 1, "facts": {"cpu": {"m": {"value": 1, "confidence": "exact", "alternatives": 5}}}}',
+            "not a report",
+        ),
+        ('{"schema": 1, "facts": {}, "context": 5}', "FACTS"),
+        ('{"schema": 1, "facts": {}, "context": {"errors": 5}}', "not a report"),
     ],
 )
 def test_a_recorded_report_instead_of_looking(tmp_path, text, message):
     path = tmp_path / "facts.json"
-    path.write_text('{"schema": 1, "facts": {"cpu": {"machine": 1}}}')
+    cpu = {"machine": probe.fact("x86_64")}
+    path.write_text(json.dumps({"schema": 1, "facts": {"cpu": cpu, "libc": {}}}))
     environ = {"BIGSCREEN_PROBE_FACTS": str(path)}
-    assert probe.report(environ, "cpu,qt")["facts"] == {"cpu": {"machine": 1}}
+    assert probe.report(environ, "cpu,qt")["facts"] == {"cpu": cpu}
+    lines = []
+    assert probe.main(["--only=cpu"], environ, lines.append) == 0
+    assert lines == ["cpu.machine: x86_64"]
     path.write_text(text)
     with pytest.raises(probe.ProbeError, match=message):
         probe.report(environ)
+    with redirect_stderr(io.StringIO()):
+        assert probe.main([], environ) == 2
 
 
 def test_the_file_runs_by_itself_and_writes_nothing(tree):

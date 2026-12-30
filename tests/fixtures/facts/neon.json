@@ -103,13 +103,15 @@
    "search_path": {
     "value": [
      "/usr/lib/x86_64-linux-gnu",
+     "/usr/lib/x86_64-linux-gnu/libfakeroot",
+     "/usr/local/lib",
      "/usr/lib64",
      "/usr/lib"
     ],
     "source": "the loader's configuration",
-    "confidence": "exact",
+    "confidence": "derived",
     "alternatives": [],
-    "note": ""
+    "note": "the loader's cache chooses library by library"
    },
    "install_libdir": {
     "value": "lib/x86_64-linux-gnu",
@@ -196,8 +198,8 @@
      "note": ""
     },
     "qsb": {
-     "value": false,
-     "source": "PATH has no qsb",
+     "value": true,
+     "source": "/usr/lib/qt6/bin/qsb",
      "confidence": "exact",
      "alternatives": [],
      "note": ""
@@ -227,11 +229,11 @@
       "note": ""
      },
      "built_for": {
-      "value": null,
-      "source": "",
-      "confidence": "unknown",
+      "value": "6.12",
+      "source": "the plugin's note",
+      "confidence": "exact",
       "alternatives": [],
-      "note": "no plugin says"
+      "note": ""
      },
      "commit": {
       "value": null,
@@ -280,9 +282,37 @@
     },
     "org_kde_kdeconnect": {
      "present": {
-      "value": false,
-      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml",
+      "value": true,
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/kdeconnect",
       "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "folder": {
+      "value": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/kdeconnect",
+      "source": "the QML folders",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "version": {
+      "value": "26.12.0",
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/kdeconnect/kde-qmlmodule.version",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "built_for": {
+      "value": "6.12",
+      "source": "the plugin's note",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "commit": {
+      "value": null,
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/kdeconnect/BUILD-INFO",
+      "confidence": "unknown",
       "alternatives": [],
       "note": ""
      }
@@ -303,18 +333,18 @@
       "note": ""
      },
      "version": {
-      "value": null,
+      "value": "6.33.0",
       "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/kirigami/kde-qmlmodule.version",
-      "confidence": "unknown",
+      "confidence": "exact",
       "alternatives": [],
       "note": ""
      },
      "built_for": {
-      "value": null,
-      "source": "",
-      "confidence": "unknown",
+      "value": "6.12",
+      "source": "the plugin's note",
+      "confidence": "exact",
       "alternatives": [],
-      "note": "no plugin says"
+      "note": ""
      },
      "commit": {
       "value": null,
@@ -340,9 +370,9 @@
       "note": ""
      },
      "version": {
-      "value": null,
+      "value": "6.8.4",
       "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/layershell/kde-qmlmodule.version",
-      "confidence": "unknown",
+      "confidence": "exact",
       "alternatives": [],
       "note": ""
      },
@@ -384,11 +414,11 @@
       "note": ""
      },
      "built_for": {
-      "value": null,
-      "source": "",
-      "confidence": "unknown",
+      "value": "6.12",
+      "source": "the plugin's note",
+      "confidence": "exact",
       "alternatives": [],
-      "note": "no plugin says"
+      "note": ""
      },
      "commit": {
       "value": null,
@@ -421,11 +451,11 @@
       "note": ""
      },
      "built_for": {
-      "value": null,
-      "source": "",
-      "confidence": "unknown",
+      "value": "6.12",
+      "source": "the plugin's note",
+      "confidence": "exact",
       "alternatives": [],
-      "note": "no plugin says"
+      "note": ""
      },
      "commit": {
       "value": null,
@@ -440,8 +470,8 @@
   "kde": {
    "kf6": {
     "version": {
-     "value": "6.32.0",
-     "source": "/usr/lib/x86_64-linux-gnu/libKF6CoreAddons.so.6.32.0",
+     "value": "6.33.0",
+     "source": "/usr/lib/x86_64-linux-gnu/libKF6CoreAddons.so.6.33.0",
      "confidence": "exact",
      "alternatives": [],
      "note": ""
@@ -612,7 +642,7 @@
   "dbus": {
    "session_bus": {
     "value": "/run/user/1000/bus",
-    "source": "XDG_RUNTIME_DIR",
+    "source": "DBUS_SESSION_BUS_ADDRESS",
     "confidence": "exact",
     "alternatives": [],
     "note": ""
@@ -665,7 +695,7 @@
      "note": ""
     },
     "version": {
-     "value": "1.4.2",
+     "value": "1.6.0",
      "source": "pipewire --version",
      "confidence": "exact",
      "alternatives": [],
@@ -762,7 +792,11 @@
    },
    "backends": {
     "value": [
-     "kde"
+     "gnome-keyring",
+     "gtk",
+     "kde",
+     "kwallet",
+     "plasmanotify"
     ],
     "source": "the data folders",
     "confidence": "exact",
@@ -800,7 +834,7 @@
     "note": ""
    },
    "version": {
-    "value": "1.16.1",
+    "value": "1.14.6",
     "source": "flatpak --version",
     "confidence": "exact",
     "alternatives": [],
@@ -1059,7 +1093,7 @@
      "note": ""
     },
     "evdev": {
-     "value": false,
+     "value": true,
      "source": "the library folders",
      "confidence": "exact",
      "alternatives": [],
@@ -1125,8 +1159,8 @@
     "note": ""
    },
    "cron": {
-    "value": false,
-    "source": "PATH has no crontab",
+    "value": true,
+    "source": "/usr/bin/crontab",
     "confidence": "exact",
     "alternatives": [],
     "note": ""
@@ -1153,6 +1187,13 @@
     "value": "apt",
     "source": "dpkg -S",
     "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "base": {
+    "value": "apt",
+    "source": "the first one found",
+    "confidence": "derived",
     "alternatives": [],
     "note": ""
    },
@@ -1235,7 +1276,7 @@
      "note": "for wording only"
     },
     "pretty_name": {
-     "value": "KDE neon",
+     "value": "KDE neon User Edition",
      "source": "/etc/os-release",
      "confidence": "exact",
      "alternatives": [],
@@ -1256,7 +1297,7 @@
     "source": "the user's own domain",
     "confidence": "derived",
     "alternatives": [],
-    "note": ""
+    "note": "unconfined"
    },
    "apparmor": {
     "value": true,
@@ -1303,7 +1344,11 @@
     "note": ""
    },
    "cmake_packages": {
-    "value": [],
+    "value": [
+     "LayerShellQt",
+     "Qt6",
+     "ECM"
+    ],
     "source": "the library folders",
     "confidence": "exact",
     "alternatives": [],

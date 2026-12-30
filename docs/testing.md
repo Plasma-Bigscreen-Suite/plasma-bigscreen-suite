@@ -234,7 +234,8 @@ text message.
 
 `tests/fixtures/platforms.py` builds small file trees that stand for whole systems (KDE neon, Fedora,
 Alpine, a system without systemd, NixOS, a KDE built into `/opt/kde`, and one nobody has heard of);
-the probe reads them under `BIGSCREEN_PROBE_ROOT`. `tests/fixtures/facts/neon.json` is its report on
+the probe reads them under `BIGSCREEN_PROBE_ROOT`. The probe itself never runs a program found there;
+the tests' `Asked` lets the trees' own tools answer. `tests/fixtures/facts/neon.json` is its report on
 the neon tree, the television every other installer test runs on; after a change to the probe, record
 it again and read the difference:
 

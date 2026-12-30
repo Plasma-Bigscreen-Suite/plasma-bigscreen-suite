@@ -83,6 +83,7 @@ def test_each_systems_command(packaging, lines):
     "packaging",
     [
         {"primary": "source"},
+        {"primary": "source", "base": "eopkg"},
         {"primary": None},
         {"primary": "eopkg"},
         {"primary": "guix"},
@@ -199,9 +200,32 @@ def test_nothing_weakens_a_signature_check():
     ("text", "message"),
     [
         ("schema = 2\n[capabilities]\n", "schema must be 1"),
-        ('schema = 1\n[capabilities.x]\ntitle = "x"\n', "x: source is missing"),
+        ("schema = 1\n[capabilities]\n", "verified or capabilities is missing"),
+        ('schema = 1\n[verified]\n[capabilities.x]\ntitle = "x"\n', "x: source is missing"),
     ],
 )
 def test_a_map_this_release_cannot_read(text, message):
     with pytest.raises(instructions.CapabilitiesError, match=message):
         instructions.load(text)
+
+
+def test_a_bigscreen_built_from_source_keeps_the_systems_own_words():
+    neon = guide(primary="apt", deb_names="deb")
+    built = guide(primary="source", base="apt", deb_names="deb")
+    assert built.neon
+    assert built.packages(BUILD) == neon.packages(BUILD)
+    assert built.update() == neon.update()
+    assert built.package("cec-client") == "install the cec-utils package"
+
+
+def test_a_name_that_is_missing_is_said_in_other_words():
+    cmake = {"title": "CMake", "source": "https://cmake.org/", "packages": {"deb": "cmake"}}
+    known = {"verified": {"apk": "x"}, "capabilities": {"cmake": cmake}}
+    there = guide(known, primary="apk")
+    assert there.packages(["cmake", "new"])[1:] == ["  CMake: https://cmake.org/", "  new: see its project"]
+    assert there.package("cmake") == "install CMake: https://cmake.org/"
+    with pytest.raises(instructions.CapabilitiesError, match="new: no such capability"):
+        instructions.check(known, ["new"])
+    with pytest.raises(instructions.CapabilitiesError, match="cmake: no package name for apk, deb-debian"):
+        instructions.check(known, ["cmake"])
+    assert instructions.FAMILIES == FAMILIES

@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from . import probe
 
 SCHEMA = 1
+NOTHING: Mapping = {"verified": {}, "capabilities": {}}  # when capabilities.toml cannot be read
 
 
 class CapabilitiesError(ValueError):
@@ -67,11 +68,29 @@ UINPUT_RULE = 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="st
 UDEV_RULES = "/etc/udev/rules.d/70-bigscreen-remote.rules"
 
 
+FAMILIES = {form.family for form in FORMS.values() if form.family} | {"deb", "deb-debian"}
+
+
+def check(known: Mapping, wanted: Iterable[str]) -> None:
+    """CapabilitiesError unless every capability in `wanted` is there with a name in every family.
+    For the health check: `Guide` makes do without."""
+    capabilities = known["capabilities"]
+    for name in wanted:
+        if name not in capabilities:
+            raise CapabilitiesError(f"{name}: no such capability")
+    for name, entry in capabilities.items():
+        lacking = sorted(FAMILIES - set(entry["packages"]))
+        if lacking:
+            raise CapabilitiesError(f"{name}: no package name for {', '.join(lacking)}")
+
+
 def load(text: str) -> dict:
     """capabilities.toml, checked: {"verified": {family: how}, "capabilities": {name: entry}}."""
     raw = tomllib.loads(text)
     if raw.get("schema") != SCHEMA:
         raise CapabilitiesError(f"schema must be {SCHEMA}")
+    if not isinstance(raw.get("verified"), dict) or not isinstance(raw.get("capabilities"), dict):
+        raise CapabilitiesError("verified or capabilities is missing")
     for name, entry in raw["capabilities"].items():
         for key in ("title", "source", "packages"):
             if not entry.get(key):
@@ -87,7 +106,10 @@ class Guide:
         self.capabilities = known["capabilities"]
         self.verified = known["verified"]
         kind = probe.value(facts, "packaging.system_kind")
+        # A Bigscreen built from source stands on a system that still has its package manager.
         primary = probe.value(facts, "packaging.primary")
+        if primary not in FORMS:
+            primary = probe.value(facts, "packaging.base")
         self.image = kind if kind in IMAGES else ""
         self.form = FORMS.get(KINDS.get(kind, primary))
         if kind == "guix-system":
@@ -127,9 +149,17 @@ class Guide:
 
     # Packages.
 
+    def _entry(self, capability: str) -> Mapping:
+        nothing = {"title": capability, "source": "see its project", "packages": {}}
+        return self.capabilities.get(capability, nothing)
+
+    def _named(self, capabilities: Iterable[str]) -> bool:
+        """Whether this system's packages of all of these are known."""
+        return bool(self.family) and all(self.family in self._entry(c)["packages"] for c in capabilities)
+
     def _names(self, capabilities: Iterable[str]) -> tuple[list[str], bool]:
         """The packages of this family, and whether each name was checked."""
-        entries = [self.capabilities[name] for name in capabilities]
+        entries = [self._entry(name) for name in capabilities]
         names = [entry["packages"][self.family] for entry in entries]
         checked = self.family in self.verified and not any(
             self.family in e.get("unsure", ()) for e in entries
@@ -140,14 +170,14 @@ class Guide:
         """What is needed, for a system whose packages nobody has named here."""
         lines = ["install these with your system's package manager, or build them from source:"]
         for name in capabilities:
-            entry = self.capabilities[name]
+            entry = self._entry(name)
             lines.append(f"  {entry['title']}: {entry['source']}")
         return lines
 
     def packages(self, capabilities: Iterable[str]) -> list[str]:
         """The lines that say how to install what these capabilities name."""
         capabilities = list(capabilities)
-        if not self.family:
+        if not self._named(capabilities):
             return self.missing(capabilities)
         names, checked = self._names(capabilities)
         if self.family == "nix":
@@ -161,10 +191,10 @@ class Guide:
 
     def package(self, capability: str) -> str:
         """The one package that has `capability`, in a sentence: "install the cec-utils package"."""
-        if self.family:
+        if self._named([capability]):
             (name,), checked = self._names([capability])
             return f"install the {name} package" + ("" if checked else f" {UNCHECKED}")
-        entry = self.capabilities[capability]
+        entry = self._entry(capability)
         return f"install {entry['title']}: {entry['source']}"
 
     def update(self) -> str:

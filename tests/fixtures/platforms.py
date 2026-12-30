@@ -1,9 +1,11 @@
 """Small file trees that stand for whole systems, read by the probe under BIGSCREEN_PROBE_ROOT.
 
 Each function builds one system in an empty folder and returns the environment a probe is started
-with there. Libraries and programs are real, minimal ELF files made here (`elf`): a header, a
-dynamic section and version tables, no code. Tools are shell scripts that answer as the real ones.
-Names and versions of `neon` were read on a television with KDE neon 24.04; those of the others
+with there. The probe never runs a program under that root, so `Asked` stands for the live system:
+the same files, and the tree's tools answer. Libraries and programs are real, minimal ELF files made
+here (`elf`): a header, a dynamic section and version tables, no code. Tools are shell scripts that
+answer as the real ones.
+`neon` agrees with a probe report made on a television with KDE neon 24.04; those of the others
 follow each system's published packages.
 """
 
@@ -126,6 +128,17 @@ def loader_cache(paths: Sequence[str], order: str = "<", old: bool = False) -> b
         + bytes(19)
     )
     return (b"ld.so-1.7.0\0" + bytes(4) if old else b"") + head + rows + texts
+
+
+class Asked(probe.Host):
+    """The tree as if it were the running system: its tools are asked."""
+
+    def command(self, program: str) -> str:
+        return self.at(program)
+
+
+def report(environ: Mapping[str, str], only: str | None = None) -> dict:
+    return probe.report(environ, only, make=Asked)
 
 
 class Tree:
@@ -302,8 +315,13 @@ def desktop(
     tree.library(libs, "libcec.so.6", "6.0.2")
     for name in ("plasmashell", "kwin_wayland"):
         tree.file(f"{bin}/{name}", elf(interpreter=loader, needed=["libQt6Core.so.6"]), 0o755)
-    for uri in ("org.kde.kirigami", "org.kde.layershell", "QtMultimedia", "QtQuick", "org.kde.bigscreen"):
-        module(tree, qml, uri, plasma if uri == "org.kde.bigscreen" else "")
+    # Qt's own modules carry no version, and LayerShellQt's plugin no note of its Qt.
+    note = qt_note(6, int(qt.split(".")[1]))
+    for uri in ("QtMultimedia", "QtQuick"):
+        module(tree, qml, uri, note=note)
+    module(tree, qml, "org.kde.kirigami", kf, note)
+    module(tree, qml, "org.kde.layershell", plasma)
+    module(tree, qml, "org.kde.bigscreen", plasma, note)
     module(tree, qml, "org.kde.bigscreen.ui", "0.1.0", qt_note())
 
 
@@ -335,7 +353,7 @@ def python(tree: Tree, version: str, loader: str, path: str = "", stdlib: str = 
     tree.file(f"{stdlib}/EXTERNALLY-MANAGED")
 
 
-def tools(tree: Tree, *leave: str) -> None:
+def tools(tree: Tree, *leave: str, pipewire: str = "1.6.0", flatpak: str = "1.16.1") -> None:
     """The programs the components call, without the ones named in `leave`."""
     names = [
         *(
@@ -353,13 +371,14 @@ def tools(tree: Tree, *leave: str) -> None:
     ]
     tree.tools("/usr/bin", *(name for name in names if name not in leave))
     if "pipewire" not in leave:
-        tree.tool("/usr/bin/pipewire", {"--version": "pipewire\nCompiled with libpipewire 1.4.2"})
+        tree.tool("/usr/bin/pipewire", {"--version": f"pipewire\nCompiled with libpipewire {pipewire}"})
     if "flatpak" not in leave:
+        tree.folder("/home/tv/.local/share/flatpak/repo")
         flathub = "flathub\thttps://dl.flathub.org/repo/"
         tree.tool(
             "/usr/bin/flatpak",
             {
-                "--version": "Flatpak 1.16.1",
+                "--version": f"Flatpak {flatpak}",
                 "--default-arch": "x86_64",
                 "remotes --columns=name,url": flathub,
                 "remotes --user --columns=name,url": flathub,
@@ -403,16 +422,25 @@ def neon(root: Path) -> dict[str, str]:
     tree.library(libs, "libc.so.6", defines=["GLIBC_2.2.5", "GLIBC_2.39", "GLIBC_PRIVATE"])
     tree.file(f"{libs}/ld-linux-x86-64.so.2", elf(soname="ld-linux-x86-64.so.2"), 0o755)
     tree.link("/usr/lib64/ld-linux-x86-64.so.2", "../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2")
-    tree.file(
-        "/etc/ld.so.cache", loader_cache([f"/lib/x86_64-linux-gnu/{n}" for n in ("libc.so.6", "libm.so.6")])
-    )
+    # The cache is sorted by library: its folders do not come in the order they are searched in.
+    tree.library("/usr/local/lib", "libown.so.1", "1.0.0")
+    tree.library(f"{libs}/libfakeroot", "libfakeroot-0.so")
+    names = ("x86_64-linux-gnu/libc.so.6", "x86_64-linux-gnu/libfakeroot/libfakeroot-0.so")
+    tree.file("/etc/ld.so.cache", loader_cache([*(f"/lib/{n}" for n in names), "/usr/local/lib/libown.so.1"]))
     python(tree, "3.12", GLIBC, needed=["libc.so.6"])
-    desktop(tree, libs, f"{libs}/qt6/qml")
+    tree.folder("/usr/lib/python3/dist-packages/evdev")
+    desktop(tree, libs, f"{libs}/qt6/qml", kf="6.33.0")
+    module(tree, f"{libs}/qt6/qml", "org.kde.kdeconnect", "26.12.0", qt_note())
+    tree.folder(f"{libs}/cmake/Qt6", f"{libs}/cmake/LayerShellQt", "/usr/share/ECM")
     qtpaths(tree, "/usr/bin/qtpaths6", f"{libs}/qt6/qml", libs)
     bigscreen(tree)
-    tools(tree)
+    tools(tree, flatpak="1.14.6")
+    tree.tools("/usr/bin", "crontab")
+    tree.tools("/usr/lib/qt6/bin", "qsb")
     devices(tree)
     portals(tree)
+    for name in ("gnome-keyring", "gtk", "kwallet", "plasmanotify"):
+        tree.file(f"/usr/share/xdg-desktop-portal/portals/{name}.portal", "[portal]\nInterfaces=\n")
     systemd(tree, running(tree))
     tree.process(800, "wireplumber")
     tree.file("/var/lib/systemd/linger/tv")
@@ -421,14 +449,17 @@ def neon(root: Path) -> dict[str, str]:
         "/usr/lib/udev/rules.d/40-kdeconnect-uinput.rules", '# uinput\nKERNEL=="uinput", TAG+="uaccess"\n'
     )
     tree.file("/sys/module/apparmor/parameters/enabled", "Y\n")
+    tree.file("/proc/self/attr/current", "unconfined\n")
     flags = "fpu cx16 lahf_lm popcnt sse4_1 sse4_2 ssse3 avx avx2 bmi1 bmi2 f16c fma abm movbe xsave"
     tree.file("/proc/cpuinfo", f"processor\t: 0\nflags\t\t: {flags}\n")
     session = "/usr/share/wayland-sessions/plasma-bigscreen-wayland.desktop"
     tree.tools("/usr/bin", "apt", "apt-get")
     tree.tool("/usr/bin/dpkg", {f"-S {session}": f"plasma-bigscreen: {session}"})
     tree.file("/var/lib/dpkg/status", "Package: kf6-kcoreaddons\nStatus: install ok installed\n")
-    os_release(tree, ID="neon", ID_LIKE="ubuntu debian", VERSION_ID="24.04", PRETTY_NAME="KDE neon")
-    return environment(tree)
+    os_release(
+        tree, ID="neon", ID_LIKE="ubuntu debian", VERSION_ID="24.04", PRETTY_NAME="KDE neon User Edition"
+    )
+    return environment(tree, DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/1000/bus")
 
 
 def fedora(root: Path) -> dict[str, str]:
@@ -603,4 +634,4 @@ def look(name: str) -> dict:
         root = Path(folder).resolve()
         environ = ALL[name](root)
         with session_bus(Tree(root)):
-            return probe.report(environ)
+            return report(environ)

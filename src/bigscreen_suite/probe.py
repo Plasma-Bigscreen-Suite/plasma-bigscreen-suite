@@ -21,7 +21,8 @@ Every fact says where it came from and how sure it is:
 
 Stand-ins, for tests and for looking at another system's files:
 
-    BIGSCREEN_PROBE_ROOT=/path     every absolute path is read under this folder, tools included
+    BIGSCREEN_PROBE_ROOT=/path     every absolute path is read under this folder. It is data: none
+                                   of its programs is ever run
     BIGSCREEN_PROBE_FACTS=file     this report instead of looking
     BIGSCREEN_SUITE_LIBDIRS=a:b    these library folders instead of the system's
     BIGSCREEN_REMOTE_GROUPS, BIGSCREEN_REMOTE_UINPUT   the user's groups, and /dev/uinput
@@ -293,6 +294,11 @@ def highest(names, prefix):
     return max(found, key=lambda n: [int(part) for part in n.split(".")], default=None)
 
 
+def from_origin(folders, origin):
+    """A program's own library folders, `$ORIGIN` being the folder the program is in."""
+    return [re.sub(r"\$\{?ORIGIN\}?", lambda _: origin, folder) for folder in folders]
+
+
 # The system being looked at ------------------------------------------------------------------
 
 
@@ -407,18 +413,24 @@ class Host:
                 return path
         return None
 
+    def command(self, program):
+        """What starts `program` here; None under BIGSCREEN_PROBE_ROOT, whose files are another
+        system's: they are read, and never run."""
+        return None if self.root else program
+
     def run(self, argv, **extra):
         """(exit status, output, error output) of one of the system's own tools; None when it is
         not there, cannot run or takes too long."""
         program = argv[0] if argv[0].startswith("/") else self.which(argv[0])
-        if program is None:
+        command = self.command(program) if program else None
+        if command is None:
             return None
         env = {k: v for k, v in self.environ.items() if k not in ("LANGUAGE", "LD_PRELOAD")}
         # No tool may open a window or talk to the television's display.
         env.update({k: v for k, v in extra.items() if v}, LC_ALL="C", QT_QPA_PLATFORM="offscreen")
         try:
             done = subprocess.run(
-                [self.at(program), *argv[1:]],
+                [command, *argv[1:]],
                 env=env,
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
@@ -537,17 +549,12 @@ class Host:
         return [n for n in names if re.fullmatch(re.escape(ours) + r"\w*-linux-(gnu|musl)\w*", n)]
 
     def library_folders(self):
-        """Where shared libraries are looked for, in the loader's order, each folder once."""
+        """Every folder shared libraries are looked for in, each once. Which copy of one library
+        is loaded is for `library`: the loader's cache decides that library by library."""
 
         def find():
-            found = self.folders_in("LD_LIBRARY_PATH")
-            for name in ("plasmashell", ".plasmashell-wrapped", "kwin_wayland", ".kwin_wayland-wrapped"):
-                program = self.which(name)
-                elf = self.elf(self.resolve(program)) if program else None
-                if elf:
-                    origin = self.resolve(program).rpartition("/")[0]
-                    found += [re.sub(r"\$\{?ORIGIN\}?", origin, f) for f in elf.search]
-            found += self.cached_folders()
+            found = list(self.first_folders())
+            found += [path.rpartition("/")[0] for paths in self.cached().values() for path in paths]
             loader = self.loader()
             if libc_kind(loader) == "musl":
                 named = self.text(f"/etc/ld-musl-{self.machine()}.path")
@@ -559,13 +566,32 @@ class Host:
 
         return self.libdirs if self.libdirs is not None else self.once("folders", find)
 
-    def cached_folders(self):
-        """The folders of the libraries in glibc's /etc/ld.so.cache, read directly: `ldconfig` may
-        be missing or need a path only root has."""
+    def first_folders(self):
+        """The folders the loader looks in before its cache: the environment's, then the ones the
+        session's own programs name."""
+
+        def find():
+            found = self.folders_in("LD_LIBRARY_PATH")
+            for name in ("plasmashell", ".plasmashell-wrapped", "kwin_wayland", ".kwin_wayland-wrapped"):
+                program = self.which(name)
+                elf = self.elf(self.resolve(program)) if program else None
+                if elf:
+                    origin = self.resolve(program).rpartition("/")[0]
+                    found += from_origin(elf.search, origin)
+            return unique(self.resolve(f) for f in found if f.startswith("/") and self.is_dir(f))
+
+        return [] if self.libdirs is not None else self.once("first folders", find)
+
+    def cached(self):
+        """{library: [path]} of glibc's /etc/ld.so.cache, the copy the loader takes first."""
+        return self.once("cache", self._cache)
+
+    def _cache(self):
+        """Read directly: `ldconfig` may be missing or need a path only root has."""
         data = self.data("/etc/ld.so.cache")
         start = data.find(b"glibc-ld.so.cache1.1")
         if start < 0:
-            return []
+            return {}
         try:
             order = ">" if data[start + 28] & 3 == 3 else "<"
             count = struct.unpack_from(order + "I", data, start + 20)[0]
@@ -573,11 +599,11 @@ class Host:
             for index in range(min(count, 1 << 16)):
                 at = start + struct.unpack_from(order + "I", data, start + 48 + index * 24 + 8)[0]
                 path = bytes(data[at : data.find(b"\0", at, at + MOST)]).decode("utf-8", "replace")
-                found.setdefault(path.rpartition("/")[0])
-            return list(found)
+                found.setdefault(path.rpartition("/")[2], []).append(path)
+            return found
         except (struct.error, IndexError):
             self.errors.append("/etc/ld.so.cache: garbled")
-            return []
+            return {}
 
     def loader(self):
         """The dynamic loader this system's own programs ask for; "" when that cannot be read."""
@@ -588,8 +614,12 @@ class Host:
         """The shared library `name` as programs here find it (`search` first), None when absent.
         A copy for another architecture (a multilib folder) is passed over, as the loader does."""
         own = self.own_elf()
-        for folder in [*search, *self.library_folders()]:
-            path = folder + "/" + name
+        places = [folder + "/" + name for folder in [*search, *self.first_folders()]]
+        if self.libdirs is None:
+            # Builds for a newer processor are the same version, and only some computers use them.
+            cached = [p for p in self.cached().get(name, []) if "/glibc-hwcaps/" not in p]
+            places += [self.resolve(p.rpartition("/")[0]) + "/" + name for p in cached]
+        for path in unique(places + [folder + "/" + name for folder in self.library_folders()]):
             if self.exists(path):
                 elf = self.elf(path) if own else None
                 if elf is None or (elf.machine, elf.bits) == (own.machine, own.bits):
@@ -729,7 +759,7 @@ def incompatibilities(host, path):
         if not host.exists(elf.interpreter):
             return [("binary.loader-missing", elf.interpreter + " is missing")]
     origin = host.resolve(path).rpartition("/")[0]
-    search = [re.sub(r"\$\{?ORIGIN\}?", origin, folder) for folder in elf.search]
+    search = from_origin(elf.search, origin)
     found = []
     for name in elf.needed:
         library = host.library(name, search)
@@ -831,7 +861,7 @@ def _libraries(host):
     folders = host.library_folders()
     named = "BIGSCREEN_SUITE_LIBDIRS" if host.libdirs is not None else "the loader's configuration"
     return {
-        "search_path": fact(folders, named),
+        "search_path": fact(folders, named, DERIVED, note="the loader's cache chooses library by library"),
         "install_libdir": fact(host.install_libdir(), "the layout of /usr", DERIVED),
     }
 
@@ -1076,15 +1106,19 @@ def _flatpak(host):
     if not installed["value"]:
         absent = fact(None, note="flatpak is not installed")
         return dict.fromkeys(("version", "user_ok", "flathub", "arch"), absent) | {"installed": installed}
-    remotes = host.said("flatpak", "remotes", "--columns=name,url")
-    user = host.run(["flatpak", "remotes", "--user", "--columns=name,url"])
+    # Asked for them, Flatpak makes a person's own folders when there are none yet.
+    mine = host.exists(host.data_home() + "/flatpak/repo")
+    remotes = host.said("flatpak", "remotes", *([] if mine else ["--system"]), "--columns=name,url")
+    user = host.run(["flatpak", "remotes", "--user", "--columns=name,url"]) if mine else None
     flathub = None if remotes is None else bool(re.search(r"(?m)^\S+\s+https://dl\.flathub\.org/", remotes))
     return {
         "installed": installed,
         "version": version_fact(
             (host.said("flatpak", "--version") or "").split(" ")[-1], "flatpak --version"
         ),
-        "user_ok": fact(user[0] == 0 if user else None, "flatpak remotes --user"),
+        "user_ok": fact(
+            user[0] == 0 if user else None, "flatpak remotes --user", note="" if mine else "never used by you"
+        ),
         "flathub": fact(flathub, "flatpak remotes"),
         "arch": fact(host.said("flatpak", "--default-arch") or None, "flatpak --default-arch"),
     }
@@ -1294,30 +1328,43 @@ MANAGERS = (
 IMAGE_TOOLS = ("bootc", "transactional-update")
 
 
-def _primary(host, managers):
+def _owner(host, managers, path):
+    """(the package manager that says it installed `path`, its question; whether any answered)."""
+    answered = False
+    for name, _, question in MANAGERS:
+        if name in managers and question:
+            done = host.run([*question, path])
+            if done and done[0] == 0 and done[1].strip():
+                return name, " ".join(question), True
+            answered = answered or done is not None
+    return None, "", answered
+
+
+def _base(host, managers):
+    """The package manager this system is made with, whoever made Bigscreen: with several (Fedora
+    packages apt), the one that installed python3."""
+    if len(managers) > 1:
+        name, question, _ = _owner(host, managers, host.resolve(host.python()))
+        if name:
+            return fact(name, question)
+    return fact(managers[0] if managers else None, "the first one found", DERIVED)
+
+
+def _primary(host, managers, base):
     """The package manager Bigscreen came from: the one that says it owns the session's file."""
     session = host.bigscreen()["session"]
     if not session:
-        return fact(
-            managers[0] if managers else None,
-            "the first one found",
-            DERIVED,
-            note="no Bigscreen to ask about",
-        )
+        return dict(base, note="no Bigscreen to ask about")
     if host.resolve(session).startswith("/nix/store/"):
         return fact("nix", host.resolve(session))
     if host.resolve(session).startswith("/gnu/store/"):
         return fact("guix", host.resolve(session))
-    answered = False
-    for name, _, question in MANAGERS:
-        if name in managers and question:
-            done = host.run([*question, session])
-            if done and done[0] == 0 and done[1].strip():
-                return fact(name, " ".join(question))
-            answered = answered or done is not None
+    name, question, answered = _owner(host, managers, session)
+    if name:
+        return fact(name, question)
     if answered or not managers:
         return fact("source", session, DERIVED, note="no package manager here says it installed Bigscreen")
-    return fact(managers[0], "the first one found", DERIVED, note="none could be asked about " + session)
+    return dict(base, note="none could be asked about " + session)
 
 
 def _flag(host, path, bit):
@@ -1354,10 +1401,12 @@ def _packaging(host):
     naming = None
     if "apt" in managers:
         naming = "deb-debian" if installed and not any(n.startswith("kf6-") for n in installed) else "deb"
+    base = _base(host, managers)
     return {
         "managers": fact(managers, "PATH"),
         "image_tools": fact([n for n in IMAGE_TOOLS if host.which(n)], "PATH"),
-        "primary": _primary(host, managers),
+        "primary": _primary(host, managers, base),
+        "base": base,
         "deb_names": fact(naming, "/var/lib/dpkg/status", DERIVED),
         "elevate": fact(next((n for n in ("sudo", "doas") if host.which(n)), "none"), "PATH"),
         "user_tool": fact(
@@ -1446,26 +1495,40 @@ def chosen(only):
     return names or list(SECTIONS)
 
 
+def _whole(item):
+    """Whether `item` is a section of a report: facts, or named groups of them."""
+    if not isinstance(item, dict):
+        return False
+    if "confidence" in item and "value" in item:
+        others = item.get("alternatives", [])
+        words = [item["confidence"], item.get("source", ""), item.get("note", "")]
+        return isinstance(others, list) and all(isinstance(w, str) for w in [*words, *others])
+    return all(_whole(inner) for inner in item.values())
+
+
 def _stand_in(path, names):
     try:
         with open(path, encoding="utf-8") as file:
             report = json.load(file)
         if report["schema"] != SCHEMA:
             raise ProbeError("{}: schema {} is not {}".format(path, report["schema"], SCHEMA))
+        errors = report.setdefault("context", {}).setdefault("errors", [])
+        if not isinstance(errors, list) or not _whole(report["facts"]):
+            raise ValueError("not a report of this probe")
         report["facts"] = {name: report["facts"][name] for name in names if name in report["facts"]}
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
         if isinstance(error, ProbeError):
             raise
         raise ProbeError(f"BIGSCREEN_PROBE_FACTS: {path}: {error}") from None
     return report
 
 
-def report(environ, only=None, libdirs=None):
+def report(environ, only=None, libdirs=None, make=Host):
     """The probe's report (schema 1) of the sections named in `only` ("cpu,qt"), all by default."""
     names = chosen(only)
     if environ.get("BIGSCREEN_PROBE_FACTS"):
         return _stand_in(environ["BIGSCREEN_PROBE_FACTS"], names)
-    host = Host(environ, libdirs)
+    host = make(environ, libdirs)
     facts = {}
     for name in names:
         try:
@@ -1513,7 +1576,7 @@ def describe(found):
         about += ["not " + other for other in item.get("alternatives", [])] + [item.get("note") or ""]
         about = "; ".join(filter(None, about))
         lines.append(line + (f"  ({about})" if about else ""))
-    lines += ["error: " + error for error in found.get("context", {}).get("errors", [])]
+    lines += [f"error: {error}" for error in found.get("context", {}).get("errors", [])]
     return lines
 
 

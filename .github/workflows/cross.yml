@@ -39,7 +39,9 @@ jobs:
         id: plan
         env:
           BIGSCREEN_CROSS_REFS: ${{ inputs.refs }}
-        run: echo "matrix=$(python3 packaging/compatibility.py)" >> "$GITHUB_OUTPUT"
+        run: |
+          plan=$(python3 packaging/compatibility.py --resolve)
+          echo "$plan" >> "$GITHUB_OUTPUT"
 
   cross:
     name: Cross (${{ matrix.id }})
@@ -65,6 +67,8 @@ jobs:
       # (tests/cross/support/builds.py), never expanded in a shell.
       env: |
         BIGSCREEN_CROSS_REFS=${{ matrix.refs }}
+        BIGSCREEN_CROSS_COMMITS=${{ matrix.commits }}
+        BIGSCREEN_CROSS_WORK=/opt/cross-work
         XDG_RUNTIME_DIR=/tmp/xdg-runtime
       # Python 3.12, the television's version, not Fedora's newer default. The Python components'
       # own environments (tests/cross/support/builds.py) are made with it too.
@@ -85,5 +89,7 @@ jobs:
         tests.cross.test_scenarios
       integration: >-
         /opt/cross-venv/bin/python -m pytest tests/cross -p no:cacheprovider
-        --junitxml="$CI_RESULTS_DIR/cross.xml" --cov --cov-report=xml:"$CI_COVERAGE_DIR/cross.xml"
+        --junitxml="$CI_RESULTS_DIR/cross.xml" --cov --cov-report=xml:"$CI_COVERAGE_DIR/cross.xml" --durations=20
+      # What was built for this set, at which commit, and the seconds it took.
+      artifacts: /opt/cross-work/cross-builds.json
       timeout-minutes: 60

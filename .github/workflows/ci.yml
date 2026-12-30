@@ -26,8 +26,7 @@ jobs:
   ci:
     permissions:
       contents: read
-    # moves to @latest once shreyasajj/ci releases it, before this merges
-    uses: shreyasajj/ci/.github/workflows/python.yml@feat/portable-ci-guards
+    uses: shreyasajj/ci/.github/workflows/python.yml@latest
     with:
       # The television runs Python 3.12; dbus-next 0.2.3 warns on newer versions.
       python-version: "3.12"
@@ -115,8 +114,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    # moves to @latest once shreyasajj/ci releases it, before this merges
-    uses: shreyasajj/ci/.github/workflows/report.yml@feat/portable-ci-guards
+    uses: shreyasajj/ci/.github/workflows/report.yml@latest
     with:
       needs: ${{ toJSON(needs) }}
       gates: combined=100

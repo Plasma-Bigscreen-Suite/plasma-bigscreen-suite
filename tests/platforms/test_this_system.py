@@ -81,7 +81,8 @@ def test_the_real_releases_programs_are_judged_as_the_loader_does(tmp_path):
             # The loader lists and exits before any of the program runs.
             asked = ["/lib64/ld-linux-x86-64.so.2", "--list", str(path)]
             done = subprocess.run(asked, capture_output=True, text=True)
-            lacks = [line for line in (done.stdout + done.stderr).splitlines() if "not found" in line]
+            told = (done.stdout + done.stderr).splitlines()
+            lacks = [line for line in told if "not found" in line or "error while loading" in line]
             said = probe.incompatibilities(host, str(path))
             print(f"  {path.name}: probe {said}, loader {lacks}")
             assert bool(said) == bool(lacks)

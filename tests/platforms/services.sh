@@ -19,7 +19,7 @@ esac
 packages() {
     case $manager in
         systemd)
-            dnf install -y --setopt=install_weak_deps=False systemd dbus-daemon sudo python3 curl openssl \
+            dnf install -y --setopt=install_weak_deps=False systemd dbus-broker sudo python3 curl openssl \
                 procps-ng util-linux git
             ;;
         runit)
@@ -44,9 +44,12 @@ prepare() {
         chown 1000:1000 /home/tv
     fi
     mkdir -p /opt/suite
-    git -c safe.directory=/src -C /src archive HEAD | tar -x -C /opt/suite
+    git -c safe.directory=/src -C /src archive --output=/tmp/suite.tar HEAD
+    python3 -m tarfile -e /tmp/suite.tar /opt/suite  # not every image has tar
     python3 -m venv /opt/venv
-    /opt/venv/bin/pip install --quiet -e /opt/suite --no-deps "pytest>=8" pytest-asyncio
+    # Without the contract kit's dbus-next, which Python 3.15 cannot import.
+    /opt/venv/bin/pip install --quiet --no-deps -e /opt/suite
+    /opt/venv/bin/pip install --quiet "pytest>=8" "pytest-asyncio>=0.24"
     chown -R 1000:1000 /opt/suite
 }
 

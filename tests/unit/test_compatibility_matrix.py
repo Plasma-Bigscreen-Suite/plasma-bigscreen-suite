@@ -154,3 +154,14 @@ def test_the_output_is_one_line_per_job_output():
     lines = dict(line.split("=", 1) for line in module["outputs"](resolved).splitlines())
     assert set(lines) == {"matrix", "first", "second", "rest", "plan-commits"}
     assert json.loads(lines["matrix"]) == resolved["matrix"]
+
+
+def test_only_tested_and_proposed_are_shared_and_only_releases_are_cached():
+    cases = module["resolved"](ALL_NEW, Resolver())["matrix"]["include"]
+    assert [case["id"] for case in cases if case["share"]] == ["tested", "proposed"]
+    assert [case["id"] for case in cases if case["cache"]] == ["tested", "proposed"]
+    branch = module["resolved"]({"BIGSCREEN_CROSS_REFS": "plasma-glance=feat/x"}, Resolver())
+    assert [(c["id"], c["share"], c["cache"]) for c in branch["matrix"]["include"]] == [
+        ("tested", True, True),
+        ("proposed", True, False),
+    ]

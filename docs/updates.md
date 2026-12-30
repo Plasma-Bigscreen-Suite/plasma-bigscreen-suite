@@ -111,8 +111,8 @@ Independent component updates can temporarily produce mixed releases. The cross 
 these bounded combinations whenever refs propose newer core components: the current tested set,
 the full proposed set, each changed component advanced alone, and each changed component left at
 its tested release while the others advance. Duplicate sets are removed: one changed component
-runs two sets; all five changed components run at most twelve. Jobs use at most two concurrent
-runners and do not cancel other combinations when one fails.
+runs two sets; all five changed components run at most twelve. The sets after the first two use at
+most four concurrent runners, and a failing set does not stop the others.
 
 The daily tested-set workflow invokes this matrix before proposing pins. Its proposal depends on
 all combinations passing; ordinary CI repeats the current tested set. A manual CI dispatch can
@@ -131,12 +131,13 @@ nothing but the `KDE neon (live)` workflow uses neon's servers (`forbid-hosts` i
 workflow runs the same tests on the tested set with the live neon packages, the television's own,
 once a day; nothing waits for it, and it says whether the archive or the tests failed.
 
-Glance and Ambient take most of a job's build time. The build helper can keep their programs in a
-folder (`BIGSCREEN_CROSS_STORE`) and use them again only for the same component commit, container
-image, architecture, C library, toolchain and Qt packages, compiler variables, work folder and
-build recipe, after checking the SHA-256 of what it stored; anything else is built. The workflow
-does not set the folder yet: jobs of one run cannot pass it on. The Python components are
-installed in every job. Test results are never kept.
+Glance and Ambient are compiled once per revision. The tested set runs first, then the proposed
+set; together they hold every revision of the plan, and they hand the built programs to the sets
+after them. Runs on main also keep them in a cache for later runs, when every ref is a release.
+A program is used again only for the same component commit, container image, architecture, C
+library, toolchain and Qt packages, compiler variables, work folder and build recipe, and only
+when its SHA-256 is right; anything else is built, so a run without a cache gives the same result.
+The Python components are installed in every job. Test results are never kept.
 
 This covers the real Bridge, Remote, Glance, Ambient and Assist peers on isolated buses. It does
 not claim every possible subset, Home Assistant version or independently updated Flatpak runtime

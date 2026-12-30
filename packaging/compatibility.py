@@ -8,13 +8,15 @@ With `--resolve`, print the job outputs of cross.yml's plan instead ("name=value
 distinct ref is looked up once (`git ls-remote`), so all sets of a run test the same commits.
 `matrix` then has the `commits` of each set and a `set-key` made of them. `first` (tested),
 `second` (proposed) and `rest` are the same sets in the order in which builds can be shared:
-the first two hold every commit of the plan, which `plan-commits` lists.
+the first two hold every commit of the plan, which `plan-commits` lists. `share` marks the sets
+that hand on what they built, and `cache` those whose builds later runs may use: releases only.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sys
 import time
 from collections.abc import Callable
@@ -84,6 +86,9 @@ def resolved(environ: dict[str, str] | None = None, resolve: Callable[[str, str]
             if word not in known:
                 known[word] = resolve(*word.split("=", 1))
         case["commits"] = " ".join(f"{word.split('=', 1)[0]}={known[word]}" for word in words)
+        case["share"] = case["id"] in ("tested", "proposed")
+        released = all(re.fullmatch(r"[^=]+=v\d+\.\d+\.\d+", word) for word in words)
+        case["cache"] = case["share"] and released
         case["set-key"] = hashlib.sha256(case["commits"].encode()).hexdigest()[:16]
     phases: dict[str, list] = {"first": [], "second": [], "rest": []}
     for case in cases:

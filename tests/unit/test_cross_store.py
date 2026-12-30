@@ -345,3 +345,14 @@ def test_each_component_is_timed_and_listed(tmp_path, machine):
         r" in \d+\.\d s \(checkout \d+\.\d s\)",
         builds.line(record),
     )
+
+
+def test_the_key_command_prints_everything_a_bundle_depends_on(monkeypatch, tmp_path, machine, capsys):
+    """The Actions cache is keyed by it: an entry whose bundles would be refused is never restored."""
+    monkeypatch.setenv("BIGSCREEN_CROSS_STORE", str(tmp_path / "store"))
+    monkeypatch.setattr(builds, "environment", lambda work: ENVIRONMENT)
+    assert builds.main(["key"]) == 0
+    printed = json.loads(capsys.readouterr().out)
+    assert printed == {"schema": builds.SCHEMA, "environment": ENVIRONMENT, "recipe": builds.recipe()}
+    monkeypatch.setattr(builds, "environment", lambda work: None)
+    assert builds.main(["key"]) == 1

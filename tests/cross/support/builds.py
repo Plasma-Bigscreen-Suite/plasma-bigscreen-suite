@@ -13,6 +13,7 @@ each ref, so every set of a run tests the same sources.
 container can share, so one revision is compiled once. Anything that does not match exactly is
 built. Without it nothing is stored. The Python components are installed every time.
 
+    python -m tests.cross.support.builds key             print all a bundle's use depends on, but its commit
     python -m tests.cross.support.builds import FOLDER   take the intact bundles found in FOLDER
     python -m tests.cross.support.builds prune           drop all but BIGSCREEN_CROSS_PLAN_COMMITS
 """
@@ -368,6 +369,13 @@ class Builds:
 
 def main(argv: list[str]) -> int:
     store = Builds().store
+    if argv == ["key"]:
+        if store is None:
+            print("cross: no store, or an environment it cannot identify", file=sys.stderr)
+            return 1
+        key = {"schema": SCHEMA, "environment": store.environment, "recipe": store.recipe}
+        print(json.dumps(key, sort_keys=True))
+        return 0
     if argv[:1] == ["import"] and len(argv) == 2:
         print(f"cross: imported {store.take(Path(argv[1])) if store else 0} bundles")
         return 0

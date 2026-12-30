@@ -1,0 +1,106 @@
+name: Platforms
+
+# What the suite says and does on systems that are not the television's: the capability probe, the
+# verdicts, the package instructions and the released installer, in containers without a desktop
+# session. Each keeps the probe's report as the artifact files-<name>-integration.
+#
+# A finding, not a gate: CI's `report` does not need it.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # lib64, Qt's tools under other names, and the newest Python.
+  fedora:
+    permissions:
+      contents: read
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@latest
+    with:
+      name: fedora
+      container: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+      bootstrap: dnf install -y --setopt=install_weak_deps=False git python3 bash
+      setup: sh tests/platforms/setup.sh
+      # The whole test suite on this system's Python: 3.15.
+      unit: >-
+        tests/platforms/as-tv.sh python -m pytest -p no:cacheprovider tests/unit
+        --junitxml="$CI_RESULTS_DIR/unit.xml"
+      component: >-
+        tests/platforms/as-tv.sh python -m pytest -p no:cacheprovider tests/component
+        --junitxml="$CI_RESULTS_DIR/component.xml"
+      integration: >-
+        tests/platforms/as-tv.sh python -m pytest -p no:cacheprovider -rA tests/integration tests/platforms
+        --junitxml="$CI_RESULTS_DIR/integration.xml"
+      artifacts: probe-report/*
+      env: |
+        PROBE_REPORT=probe-report/probe.json
+        PLATFORM_FAMILY=rpm-fedora
+        PLATFORM_EXPECT={"libc.kind":"glibc","libraries.install_libdir":"lib64","kde.bigscreen.installed":true,"kde.kf6.missing":[],"kde.layershellqt.present":true,"qt.modules.org_kde_kirigami.present":true,"packaging.primary":"dnf","packaging.system_kind":"mutable","init.user_manager":"none"}
+
+  # musl, busybox and apk.
+  alpine:
+    permissions:
+      contents: read
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@latest
+    with:
+      name: alpine
+      container: alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+      bootstrap: apk add --no-cache git python3 bash
+      setup: sh tests/platforms/setup.sh
+      # The whole test suite on this system's Python: 3.14.
+      unit: >-
+        tests/platforms/as-tv.sh python -m pytest -p no:cacheprovider tests/unit
+        --junitxml="$CI_RESULTS_DIR/unit.xml"
+      component: >-
+        tests/platforms/as-tv.sh python -m pytest -p no:cacheprovider tests/component
+        --junitxml="$CI_RESULTS_DIR/component.xml"
+      integration: >-
+        tests/platforms/as-tv.sh python -m pytest -p no:cacheprovider -rA tests/integration tests/platforms
+        --junitxml="$CI_RESULTS_DIR/integration.xml"
+      artifacts: probe-report/*
+      env: |
+        PROBE_REPORT=probe-report/probe.json
+        PLATFORM_FAMILY=apk
+        PLATFORM_EXPECT={"libc.kind":"musl","libraries.install_libdir":"lib","kde.bigscreen.installed":true,"kde.kf6.missing":[],"kde.layershellqt.present":true,"qt.modules.org_kde_kirigami.present":true,"packaging.primary":"apk","packaging.system_kind":"mutable","init.user_manager":"none"}
+
+  # The television's C library and Python, and no Plasma Bigscreen.
+  ubuntu:
+    permissions:
+      contents: read
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@latest
+    with:
+      name: ubuntu
+      container: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+      setup: apt-get update -qq && sh tests/platforms/setup.sh
+      integration: >-
+        tests/platforms/as-tv.sh python -m pytest -p no:cacheprovider -rA tests/platforms
+        --junitxml="$CI_RESULTS_DIR/integration.xml"
+      artifacts: probe-report/*
+      env: |
+        PROBE_REPORT=probe-report/probe.json
+        PLATFORM_FAMILY=deb-debian
+        PLATFORM_EXPECT={"libc.kind":"glibc","libc.version":"2.39","libraries.install_libdir":"lib/x86_64-linux-gnu","kde.bigscreen.installed":false,"packaging.primary":"apt","python.version":"3.12.3"}
+
+  # A system that does not say what it is: the answers are Fedora's all the same.
+  no-os-release:
+    permissions:
+      contents: read
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@latest
+    with:
+      name: no-os-release
+      container: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+      bootstrap: dnf install -y --setopt=install_weak_deps=False git python3 bash
+      setup: sh tests/platforms/setup.sh --without-os-release
+      integration: >-
+        tests/platforms/as-tv.sh python -m pytest -p no:cacheprovider -rA tests/platforms
+        --junitxml="$CI_RESULTS_DIR/integration.xml"
+      artifacts: probe-report/*
+      env: |
+        PROBE_REPORT=probe-report/probe.json
+        PLATFORM_FAMILY=rpm-fedora
+        PLATFORM_EXPECT={"libc.kind":"glibc","libraries.install_libdir":"lib64","kde.bigscreen.installed":true,"kde.kf6.missing":[],"kde.layershellqt.present":true,"qt.modules.org_kde_kirigami.present":true,"packaging.primary":"dnf","packaging.system_kind":"mutable","init.user_manager":"none","packaging.os_release.id":null}

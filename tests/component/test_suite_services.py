@@ -410,14 +410,19 @@ def test_a_manager_that_does_not_do_it(tv, monkeypatch, name, tool):
 
 
 def test_the_supervisor_does_not_come_up(tv, monkeypatch):
+    from bigscreen_suite.services.native import Native
     from bigscreen_suite.services.xdg import Xdg
 
-    monkeypatch.setattr(Xdg, "patience", 0.3)
+    for backend in (Native, Xdg):
+        monkeypatch.setattr(backend, "patience", 0.3)
     tv.on("xdg-supervisor")
     program = tv.ctx.paths.program
     good = program.read_text()
     program.write_text("raise SystemExit(1)\n")
     assert tv.ctx.services._begin() == 1
+    tv.on("dinit-user")
+    assert tv.ctx.services._begin() == 1
+    tv.on("xdg-supervisor")
     program.unlink()
     assert tv.ctx.services._begin() == 1
     tv.on("runit-user")

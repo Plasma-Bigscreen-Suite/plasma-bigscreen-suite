@@ -202,6 +202,7 @@ def test_the_whole_life_of_services_that_run(tv):
     out = tv.run("bigscreen-suite uninstall")
     if BACKEND == "systemd-user":  # the bridge has no uninstaller; its services are the person's to end
         tv.run(out.partition("to remove it: ")[2].partition(", then")[0])
+        tv.run("rm -r ~/.local/share/bigscreen-bridge ~/.config/systemd/user/bigscreen-bridge*")
     assert sessions.until(lambda: not tv.programs()), "nothing runs any more"
     assert not (tv.home / ".local/share/bigscreen-suite").exists()
     assert tv.session.entries == []

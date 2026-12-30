@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """What this computer has, as facts: the capability probe (docs/contracts.md, section 15).
 
-    bigscreen-suite probe [--json] [--only SECTION,...]
-    python3 bigscreen_probe.py [--json] [--only SECTION,...]
+    bigscreen-suite probe [--json] [--only SECTION,...] [--cache [FILE]]
+    python3 bigscreen_probe.py [--json] [--only SECTION,...] [--cache [FILE]]
 
 One file, the standard library only, and Python 3.9 syntax, so it runs under whatever `python3` a
 system has, before anything else is decided. It only reads: files, and the system's own tools with
-a five second limit each. It needs no privileges and no network, writes nothing, and never runs
-anything that was downloaded. Nothing in it knows a distribution by name; `/etc/os-release` is
-reported for the wording of package instructions and decides nothing.
+a five second limit each. It needs no privileges and no network, writes nothing but the file of
+`--cache`, and never runs anything that was downloaded. Nothing in it knows a distribution by name;
+`/etc/os-release` is reported for the wording of package instructions and decides nothing.
 
 Every fact says where it came from and how sure it is:
 
@@ -33,6 +33,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime
+import hashlib
 import importlib.util
 import json
 import mmap
@@ -46,7 +47,7 @@ import sys
 import sysconfig
 
 SCHEMA = 1
-PROBE_VERSION = "1.0.0"
+PROBE_VERSION = "1.1.0"
 TIMEOUT = 5
 EXACT, DERIVED, AMBIGUOUS, UNKNOWN = "exact", "derived", "ambiguous", "unknown"
 
@@ -255,8 +256,9 @@ class Elf:
                 versions = self.requires.setdefault(self._text(names + library), [])
                 here = at + auxiliary
                 for _ in range(min(count, MOST)):
-                    _, _, _, name, after = self._unpack("IHHII", here)
-                    versions.append(self._text(names + name))
+                    _, flags, _, name, after = self._unpack("IHHII", here)
+                    if not flags & 2:  # 2: weak, which the loader does not insist on
+                        versions.append(self._text(names + name))
                     if not after:
                         break
                     here += after
@@ -743,9 +745,18 @@ def incompatibilities(host, path):
     is not ELF (a script) has nothing to compare."""
     if bytes(host.data(path)[:4]) != b"\x7fELF":
         return []
-    elf, own = host.elf(path), host.own_elf()
+    elf = host.elf(path)
     if elf is None:
         return [("binary.unreadable", "it is damaged or cut off")]
+    return unlike(host, elf) or misfits(
+        host, elf, from_origin(elf.search, host.resolve(path).rpartition("/")[0])
+    )
+
+
+def unlike(host, elf):
+    """[(code, what)] when a program is for another processor, word size or C library than this
+    system's own programs."""
+    own = host.own_elf()
     if own is None:
         return [("binary.system-unknown", "this system's own programs could not be read to compare")]
     ours, theirs = (own.machine, own.bits, own.endianness), (elf.machine, elf.bits, elf.endianness)
@@ -758,10 +769,21 @@ def incompatibilities(host, path):
             return [("binary.libc-mismatch", "it is for {} and this system has {}".format(*kinds))]
         if not host.exists(elf.interpreter):
             return [("binary.loader-missing", elf.interpreter + " is missing")]
-    origin = host.resolve(path).rpartition("/")[0]
-    search = from_origin(elf.search, origin)
+    return []
+
+
+# musl's loader is the C library, and takes itself for any library of these names.
+MUSL_OWN = ("libc", "libpthread", "librt", "libm", "libdl", "libutil", "libxnet")
+
+
+def misfits(host, elf, search=()):
+    """[(code, what)]: what of the libraries a program needs is not here, or not in the version it
+    needs. `search`: the folders the program itself names."""
     found = []
+    musl = "ld-musl-" in elf.interpreter or any(name.startswith("libc.musl-") for name in elf.needed)
     for name in elf.needed:
+        if musl and name.split(".")[0] in MUSL_OWN:
+            continue
         library = host.library(name, search)
         if library is None:
             found.append(("binary.library-missing", name + " is not installed"))
@@ -775,6 +797,103 @@ def incompatibilities(host, path):
             )
             found.append((code, "{} has no {}".format(name, ", ".join(sorted(lacking)))))
     return found
+
+
+def unpacked(host, folder):
+    """Why something in an unpacked release cannot run here: [(code, what)] over every ELF file in
+    `folder`, a folder of this computer. Nothing in it is run."""
+    found = []
+    for place, folders, names in os.walk(folder):
+        folders.sort()
+        for name in sorted(names):
+            path = place + "/" + name
+            if os.path.islink(path):
+                continue
+            with open(path, "rb") as file:
+                data = file.read()
+            if data[:4] != b"\x7fELF":
+                continue
+            elf = read_elf(data)
+            if elf is None:
+                found.append(("binary.unreadable", name + ": it is damaged or cut off"))
+                continue
+            wrong = unlike(host, elf) or misfits(host, elf, from_origin(elf.search, place))
+            wrong = wrong or plugin_misfit(host, elf, qt_built_for(data))
+            found += [(code, name + ": " + what) for code, what in wrong]
+    return found
+
+
+def plugin_misfit(host, elf, built):
+    """[(code, what)] for a Qt or QML plugin built for Qt `built` ("6.12"; "" for anything else):
+    Qt loads one of its own minor or an older one; one with private symbols only of its own."""
+    have = host.library_version("libQt6Core.so.6")["value"] if built else None
+    if not have:
+        return []
+    ours, theirs = ([int(part) for part in version.split(".")[:2]] for version in (have, built))
+    if ours < theirs or ours[0] != theirs[0]:
+        return [("qt.older-than-build", f"it was built for Qt {built} and this system has Qt {have}")]
+    private = any("PRIVATE_API" in name for names in elf.requires.values() for name in names)
+    if private and ours != theirs:
+        return [("qt.private-api-tag", f"it uses private symbols of Qt {built}; this is Qt {have}")]
+    return []
+
+
+class Said:
+    """What artifacts.json says of one build, in the shape of the file it describes. ValueError
+    when it does not say all of it."""
+
+    def __init__(self, entry):
+        try:
+            target = entry["target"]
+            self.machine, self.bits = target["machine"], target["bits"]
+            self.endianness, self.interpreter = target["endianness"], entry["loader"]
+            self.requires = {need["soname"]: list(need["versions"]) for need in entry["needs"]}
+            self.libc, self.libc_min = target["libc"]["kind"], target["libc"].get("min") or ""
+            self.level = target.get("cpu_level") or ""
+            self.qt_min = (entry.get("qt") or {}).get("min") or ""
+        except (KeyError, TypeError, AttributeError) as error:
+            raise ValueError(f"an entry without {error}") from None
+        self.needed = list(self.requires)
+        words = [self.machine, self.endianness, self.interpreter, self.libc, self.libc_min, self.level]
+        words += [self.qt_min, *self.needed, *(v for names in self.requires.values() for v in names)]
+        if not all(isinstance(word, str) for word in words):
+            raise ValueError("an entry with something else than text")
+
+
+def older(one, other):
+    """Whether version `one` is older than `other`; an unknown one (None) always is."""
+    numbers = [[int(part) for part in (leading_version(v) or "0").split(".")] for v in (one, other)]
+    longest = max(len(n) for n in numbers)
+    first, second = (n + [0] * (longest - len(n)) for n in numbers)
+    return first < second
+
+
+def unfit(host, entry):
+    """Why the build that `entry` of artifacts.json describes does not fit: [(code, what)]."""
+    said = Said(entry)
+    wrong = unlike(host, said)
+    if wrong:
+        return wrong
+    libc = host.once("libc", lambda: _libc(host))
+    if said.libc != libc["kind"]["value"]:
+        return [
+            (
+                "binary.libc-mismatch",
+                "it is for {} and this system has {}".format(said.libc, libc["kind"]["value"]),
+            )
+        ]
+    if said.libc_min and older(libc["version"]["value"], said.libc_min):
+        have = libc["version"]["value"] or "an unknown version"
+        return [
+            ("binary.version-missing", f"it needs {said.libc} {said.libc_min} and this system has {have}")
+        ]
+    level = _cpu(host)["x86_64_level"]["value"] or "x86-64-v1"
+    if said.level > level and said.machine == "x86_64":
+        return [("binary.machine-mismatch", f"it is for {said.level} and this processor is {level}")]
+    qt = host.library_version("libQt6Core.so.6")["value"]
+    if said.qt_min and older(qt, said.qt_min):
+        return [("qt.too-old", "it needs Qt {} and this system has {}".format(said.qt_min, qt or "none"))]
+    return misfits(host, said)
 
 
 # The sections --------------------------------------------------------------------------------
@@ -1263,6 +1382,13 @@ def _python(host):
     }
 
 
+def service_dir(host, pid):
+    """The folder a runsvdir watches: the first argument that is no option."""
+    words = (host.text("/proc/" + pid + "/cmdline") or "").split("\0")[1:]
+    folder = next((word for word in words if word and not word.startswith("-")), "")
+    return folder if folder.startswith("/") else None
+
+
 def _init(host):
     folders = (
         ("/run/systemd/system", "systemd"),
@@ -1286,6 +1412,9 @@ def _init(host):
         manager = fact(None, note="systemctl --user does not answer from here (a login over ssh or su?)")
     else:
         manager = fact("none", "no user service manager answers")
+    watched = [
+        n for n in (service_dir(host, pid) for pid, n in host.processes().items() if n == "runsvdir") if n
+    ]
     systemd = manager["value"] == "systemd"
     target = host.run(["systemctl", "--user", "is-active", "graphical-session.target"]) if systemd else None
     user = host.environ.get("USER") or host.environ.get("LOGNAME") or ""
@@ -1293,6 +1422,7 @@ def _init(host):
     return {
         "system": system,
         "user_manager": manager,
+        "service_dir": fact(watched[0] if watched else None, "runsvdir's command line"),
         "graphical_target": fact(
             target[1].strip() == "active" if target else None, "systemctl --user is-active"
         ),
@@ -1523,19 +1653,97 @@ def _stand_in(path, names):
     return report
 
 
-def report(environ, only=None, libdirs=None, make=Host):
-    """The probe's report (schema 1) of the sections named in `only` ("cpu,qt"), all by default."""
+# What changes while a computer runs, or with whoever is logged in: never taken from a cache.
+LIVE = ("session", "compositor", "dbus", "media", "flatpak", "input", "cec", "init")
+# What a package manager changes whenever it installs, updates or removes something.
+DATABASES = (
+    "/var/lib/dpkg/status",
+    "/var/lib/rpm",
+    "/usr/lib/sysimage/rpm",
+    "/usr/lib/sysimage/rpm/rpmdb.sqlite",
+    "/lib/apk/db/installed",
+    "/usr/lib/apk/db/installed",
+    "/var/lib/pacman/local",
+    "/var/db/xbps",
+    "/var/db/pkg",
+    "/nix/var/nix/profiles",
+    "/run/current-system",
+    "/run/ostree-booted",
+)
+
+
+def cache_key(host):
+    """What a cached report is good for: this start of this computer, this probe, this environment,
+    and the system's files as they are now."""
+    session = host.first_data(SESSION_FILE)
+    paths = ["/etc/os-release", "/usr/lib/os-release", "/etc/ld.so.cache", *DATABASES, session]
+    paths += [host.python(), host.loader(), host.data_home() + "/" + PRIVATE_PREFIX]
+    paths += [host.library(name) or name for name in ("libQt6Core.so.6", "libKF6CoreAddons.so.6")]
+    # A program or library that comes or goes changes its folder.
+    paths += [*host.folders_in("PATH"), *host.library_folders()]
+    files = {}
+    for path in unique(p for p in paths if p.startswith("/")):
+        real = host.resolve(path)
+        try:
+            about = os.stat(host.at(path))
+            files[path] = [real, about.st_mtime_ns, about.st_size, about.st_ino]
+        except OSError:
+            files[path] = [real]
+    environ = {n: v for n, v in host.environ.items() if n not in ("_", "SHLVL", "PWD", "OLDPWD")}
+    known = [PROBE_VERSION, sys.version, host.line("/proc/sys/kernel/random/boot_id"), host.libdirs]
+    text = json.dumps([known, host.uid, environ, files], sort_keys=True)
+    return hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()
+
+
+def cache_file(environ):
+    named = environ.get("XDG_CACHE_HOME", "")
+    folder = named if named.startswith("/") else environ.get("HOME", "") + "/.cache"
+    return folder + "/bigscreen-suite/probe.json"
+
+
+def _cached(path, key):
+    """The sections kept in the cache for `key`; {} when it is for something else or garbled."""
+    try:
+        with open(path, encoding="utf-8") as file:
+            kept = json.load(file)
+        good = kept["key"] == key and isinstance(kept["facts"], dict) and _whole(kept["facts"])
+        return {n: f for n, f in kept["facts"].items() if n in SECTIONS and n not in LIVE} if good else {}
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return {}
+
+
+def _keep(path, key, facts):
+    """Write the cache in one step; a folder that cannot be written is no reason to fail."""
+    part = f"{path}.{os.getpid()}"
+    with contextlib.suppress(OSError):
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
+            json.dump({"key": key, "facts": facts}, file)
+        os.replace(part, path)
+
+
+def report(environ, only=None, libdirs=None, make=Host, cache=None):
+    """The probe's report (schema 1) of the sections named in `only` ("cpu,qt"), all by default.
+    `cache`: a file to take what cannot have changed from, and to keep it in."""
     names = chosen(only)
     if environ.get("BIGSCREEN_PROBE_FACTS"):
         return _stand_in(environ["BIGSCREEN_PROBE_FACTS"], names)
     host = make(environ, libdirs)
+    key = cache_key(host) if cache else ""
+    kept = _cached(cache, key) if cache else {}
     facts = {}
     for name in names:
+        if name in kept:
+            facts[name] = kept[name]
+            continue
         try:
             facts[name] = SECTIONS[name](host)
         except Exception as error:  # a surprise in one section never hides the others
             host.errors.append(f"{name}: {type(error).__name__}: {error}")
             facts[name] = {}
+    new = [name for name in names if name not in kept and name not in LIVE]
+    if cache and new and not host.errors:
+        _keep(cache, key, {**kept, **{name: facts[name] for name in new}})
     now = datetime.datetime.now(datetime.timezone.utc)
     return {
         "schema": SCHEMA,
@@ -1545,6 +1753,7 @@ def report(environ, only=None, libdirs=None, make=Host):
             "root_override": host.root or None,
             "user": host.environ.get("USER") or str(host.uid),
             "errors": host.errors,
+            "cached": [name for name in names if name in kept],
         },
         "facts": facts,
     }
@@ -1584,9 +1793,18 @@ def main(argv=None, environ=None, out=print):
     parser = argparse.ArgumentParser(description="What this computer has for the Plasma Bigscreen Suite.")
     parser.add_argument("--json", action="store_true", help="the report as JSON (schema 1)")
     parser.add_argument("--only", metavar="a,b", help="only these sections: " + ", ".join(SECTIONS))
+    parser.add_argument(
+        "--cache",
+        metavar="FILE",
+        nargs="?",
+        const="",
+        help="keep what does not change while the computer runs in FILE (in your cache folder), and use it",
+    )
     options = parser.parse_args(argv)
+    environ = os.environ if environ is None else environ
+    cache = cache_file(environ) if options.cache == "" else options.cache
     try:
-        found = report(os.environ if environ is None else environ, options.only)
+        found = report(environ, options.only, cache=cache)
     except ProbeError as error:
         print(f"probe: {error}", file=sys.stderr)
         return 2

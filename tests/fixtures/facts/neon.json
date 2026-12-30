@@ -1116,6 +1116,13 @@
     "alternatives": [],
     "note": ""
    },
+   "service_dir": {
+    "value": null,
+    "source": "runsvdir's command line",
+    "confidence": "unknown",
+    "alternatives": [],
+    "note": ""
+   },
    "graphical_target": {
     "value": true,
     "source": "systemctl --user is-active",

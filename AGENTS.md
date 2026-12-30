@@ -29,6 +29,9 @@ installer (`src/bigscreen_suite`, `get.sh`) and the cross-repository tests (`tes
   an older release wrote must stay readable.
 - 100% combined line coverage of `src/`, over `tests/unit`, `tests/component` and
   `tests/integration`; CI gates it. No coverage exclusions without a one-line reason next to them.
+- Nothing a pull request, a release or a version proposal waits for may use KDE neon's servers
+  (`packaging/neon_free.py`, run by lint). Only `neon-live.yml` does, once a day. The cross tests
+  prepare their own container and never run a component's setup script.
 - The CI workflows come from `shreyasajj/ci` at `@latest`. Change shared behaviour there, not here.
 
 ## Layout
@@ -52,7 +55,8 @@ src/bigscreen_suite/   the installer: get.sh runs it as bigscreen-suite-<version
   flatpak.py     what the suite asks `flatpak --user`; selection.py: --only, --apps, --all
   install.py  status.py  doctor.py  manage.py (update, uninstall)  selfupdate.py (the suite's timer)
   bigscreen_ui.py  KDE Bigscreen UI: which screens import it, where it is, the commands (only reads)
-packaging/     build_release.py (the release files), versions.py (CI: compare and move the tested set)
+packaging/     build_release.py (the release files), versions.py (CI: compare and move the tested set),
+               neon_free.py (lint: no KDE neon servers in required CI)
 tests/unit       pure logic: spec, models, registry; no bus, no process
 tests/component  private bus, launcher, adapters, every check against the fakes and the mutants
 tests/integration  the installed command line against fakes running as processes; the piped get.sh

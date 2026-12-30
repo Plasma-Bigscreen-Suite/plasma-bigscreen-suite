@@ -1,0 +1,63 @@
+# The cross-repository tests on the tested set with the live KDE neon packages, the ones the
+# televisions run. Once a day and on demand only: no pull request, release or version proposal
+# waits for it, because the archive has outages (cross.yml runs the same tests without it). When it
+# fails, the summary says whether the archive did not answer or the tests failed on neon.
+name: KDE neon (live)
+
+on:
+  schedule:
+    - cron: "10 5 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: neon-live
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  neon:
+    name: Tested set on KDE neon
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+    permissions:
+      contents: read
+    env:
+      XDG_RUNTIME_DIR: /tmp/xdg-runtime
+    steps:
+      - name: Tools from Ubuntu's archive
+        run: |
+          for attempt in 1 2 3 4; do
+            apt-get update &&
+              apt-get install -y --no-install-recommends ca-certificates curl git python3 &&
+              exit 0
+            sleep 20
+          done
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Reach the KDE neon archive
+        run: |
+          sh tests/cross/support/setup-neon.sh reach && exit 0
+          echo "::error title=KDE neon archive unreachable::The archive does not serve its Release file. Nothing was tested; this is an outage there, not a failure of the suite."
+          echo "**KDE neon archive unreachable.** Nothing was tested." >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+      - name: Packages from the KDE neon archive
+        run: |
+          sh tests/cross/support/setup-neon.sh install && exit 0
+          echo "::error title=KDE neon packages not installable::The archive answers, but its packages could not be installed. Nothing was tested."
+          echo "**KDE neon packages not installable.** The archive answers; nothing was tested." >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+      - name: Python
+        run: python3 -m venv /opt/cross-venv && /opt/cross-venv/bin/pip install --quiet -e ".[kit,cross,test]"
+      - name: Cross-repository tests
+        id: tests
+        run: /opt/cross-venv/bin/python -m pytest tests/cross -p no:cacheprovider
+      - name: Say what failed
+        if: failure() && steps.tests.outcome == 'failure'
+        run: |
+          echo "::error title=Tests failed on KDE neon::The archive answered and its packages installed; the tested set failed the cross-repository tests on them."
+          echo "**Tests failed on KDE neon**, with the archive reachable." >> "$GITHUB_STEP_SUMMARY"

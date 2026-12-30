@@ -1,0 +1,29 @@
+"""One log file per service, for backends without a journal: <data>/bigscreen-suite/state/log/."""
+
+from __future__ import annotations
+
+import os
+import shutil
+from pathlib import Path
+
+LIMIT = 1 << 20
+
+
+def path(state: Path, name: str) -> Path:
+    return state / "log" / f"{name}.log"
+
+
+def trim(log: Path, limit: int = LIMIT) -> None:
+    """Keep what a log has as <name>.log.1 once it is larger than `limit`, and empty it. The
+    service may hold it open: it appends, so it goes on at the new beginning."""
+    if log.exists() and log.stat().st_size > limit:
+        shutil.copyfile(log, log.with_name(log.name + ".1"))
+        os.truncate(log, 0)
+
+
+def open_log(state: Path, name: str) -> int:
+    """A file descriptor that appends to the service's log, which others cannot read."""
+    log = path(state, name)
+    log.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    trim(log)
+    return os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)

@@ -351,7 +351,7 @@ class Overlay(App):
             for line in self.root_steps(ctx):
                 ctx.out(f"    {line}")
             return NEEDS_ROOT
-        if self.installed(ctx) is not None and not ctx.system.unit(self.timer).missing:
+        if self.installed(ctx) is not None and not ctx.services.unit(self.timer).missing:
             ctx.out(f"{self.key}: its updater is already installed; left as it is ({self.updates}).")
             return KEPT
         code = self._run(ctx, pin, [], with_updater=True)
@@ -361,10 +361,10 @@ class Overlay(App):
             ctx.out(f"{self.key}: its installer failed (exit status {code})")
             return FAILED
         if not auto_update:
-            ctx.system.systemctl("disable", "--now", self.timer)
+            ctx.services.disable(self.timer)
         # The build itself is the updater's work; it runs now rather than at night.
-        ctx.system.systemctl("start", "--no-block", self.service)
-        ctx.out(f"{self.key}: building it now; see journalctl --user -u {self.service}")
+        ctx.services.start(self.service)
+        ctx.out(f"{self.key}: building it now; see {ctx.services.logs(self.service)}")
         return INSTALLED
 
     def _run(self, ctx: Context, pin: Repository, args: list[str], with_updater: bool) -> int | None:
@@ -388,7 +388,7 @@ class Overlay(App):
             return ctx.system.script(files[entry.asset], args)
 
     def update(self, ctx: Context) -> int:
-        if ctx.system.systemctl("start", "--no-block", self.service) == 0:
+        if ctx.services.start(self.service) == 0:
             ctx.out(f"{self.key}: its own updater is running ({self.service})")
             return 0
         ctx.out(f"{self.key}: {self.service} could not be started")
@@ -421,7 +421,7 @@ class Overlay(App):
         }
 
     def report(self, ctx: Context) -> dict:
-        timer = ctx.system.unit(self.timer)
+        timer = ctx.services.unit(self.timer)
         updates = "missing" if timer.missing else ("on" if timer.enabled else "off")
         return {**super().report(ctx), **self.state(ctx), "timer": updates}
 
@@ -452,16 +452,17 @@ class Overlay(App):
                 code="app.other-version",
             )
         elif seen["built"] is None:
+            build = ctx.services.command("start", self.service)
             found.add(
                 WARNING,
                 self.key,
-                f"not built yet; build it now: systemctl --user start {self.service}, ",
-                f"then see journalctl --user -u {self.service}",
+                f"not built yet; build it now: {build}, ",
+                f"then see {ctx.services.logs(self.service)}",
                 code="app.not-built",
                 kind="command",
-                fix=[f"systemctl --user start {self.service}"],
+                fix=[build],
             )
-        timer = ctx.system.unit(self.timer)
+        timer = ctx.services.unit(self.timer)
         if timer.missing:
             found.add(
                 PROBLEM,
@@ -472,13 +473,14 @@ class Overlay(App):
                 fix=["bigscreen-suite install --apps vacuumtube"],
             )
         elif not timer.enabled:
+            enable = ctx.services.command("enable", self.timer)
             found.add(
                 WARNING,
                 self.key,
-                f"its automatic updates are off; to turn them on: systemctl --user enable --now {self.timer}",
+                f"its automatic updates are off; to turn them on: {enable}",
                 code="update.off",
                 kind="command",
-                fix=[f"systemctl --user enable --now {self.timer}"],
+                fix=[enable],
             )
 
 

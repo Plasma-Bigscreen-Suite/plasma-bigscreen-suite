@@ -23,26 +23,29 @@ def _updates(unit, automatic: bool) -> str:
 
 def collect(ctx: Context) -> dict:
     rows = []
+    verdicts = state.read(ctx.paths.state / "install.json").get("verdicts", {})
     for component in COMPONENTS:
         have = component.installed(ctx.paths)
         pin = ctx.versions.repositories[component.repo].version
         row = {"component": component.repo, "installed": have, "tested": pin}
         if have is not None:
-            timer = ctx.system.unit(component.timer)
+            timer = ctx.services.unit(component.timer)
             last = component.last_update(ctx.paths)
             row.update(
-                service=ctx.system.unit(component.service).active,
+                service=ctx.services.unit(component.service).active,
                 updates=_updates(timer, component.automatic(ctx.paths, timer)),
                 checked=last.checked,
                 result=last.result,
                 staged=f"{last.staged} ({last.reason})" if last.staged and last.reason else last.staged,
             )
+            row["verdict"] = verdicts.get(component.repo, {}).get("state")  # at the last install
         rows.append(row)
     record = state.read(ctx.paths.state / "update.json")
-    timer = ctx.system.unit(TIMER)
+    timer = ctx.services.unit(TIMER)
     suite = {
         "installed": selfupdate.installed(ctx) or __version__,
         "updates": _updates(timer, timer.enabled),
+        "service_backend": ctx.services.name,
         "checked": record.get("checked", ""),
         "result": record.get("result", ""),
         "timers": state.read(ctx.paths.state / "timers.json").get("timers", []),

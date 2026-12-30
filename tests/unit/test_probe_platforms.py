@@ -145,7 +145,8 @@ def test_without_systemd_the_services_are_blocked_and_the_applications_are_not(r
     # Neither a program for this C library nor the tools to build one.
     assert "binary.no-program" in [unmet.code for unmet in found["plasma-glance"].unmet]
     assert [found[name].state for name in APPS] == ["ok", "ok", "ok", "blocked"]
-    assert found["bigscreen-suite"].state == "limited"
+    # The suite's own nightly run needs no systemd.
+    assert found["bigscreen-suite"].state == "ok"
 
 
 def test_nixos_store_paths(reports):

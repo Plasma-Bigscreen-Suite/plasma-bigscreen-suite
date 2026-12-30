@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import shutil
 
-from . import advice, bigscreen_ui, selfupdate, state
+from . import advice, bigscreen_ui, selfupdate, services, state
 from .apps import APPS
 from .context import Context
 from .paths import SERVICE, TIMER
@@ -22,10 +22,10 @@ def update(ctx: Context, only: str | None) -> int:
                 continue
             if advice.refused(ctx, component.repo, component.repo, True):
                 code = 1 if component.repo in chosen.named else code
-            elif ctx.system.unit(component.updater).missing:
+            elif ctx.services.unit(component.updater).missing:
                 ctx.out(f"{component.repo}: {component.updater} is missing; its installer puts it back")
                 code = 1
-            elif ctx.system.systemctl("start", "--no-block", component.updater) == 0:
+            elif ctx.services.start(component.updater) == 0:
                 ctx.out(f"{component.repo}: its own updater is running ({component.updater})")
             else:
                 ctx.out(f"{component.repo}: {component.updater} could not be started")
@@ -38,8 +38,8 @@ def update(ctx: Context, only: str | None) -> int:
             else:
                 code = max(code, app.update(ctx))
     if only is None:
-        if (ctx.paths.units / SERVICE).exists():
-            started = ctx.system.systemctl("start", "--no-block", SERVICE) == 0
+        if ctx.services.created():
+            started = ctx.services.start(SERVICE) == 0
             said = "its updater is running" if started else "its updater could not be started"
             ctx.out(f"bigscreen-suite: {said} ({SERVICE})")
             code = code if started else 1
@@ -50,10 +50,7 @@ def update(ctx: Context, only: str | None) -> int:
 
 
 def _remove_suite(ctx: Context) -> None:
-    ctx.system.systemctl("disable", "--now", TIMER)
-    for unit in (TIMER, SERVICE):
-        (ctx.paths.units / unit).unlink(missing_ok=True)
-    ctx.system.systemctl("daemon-reload")
+    services.remove_all(ctx)
     launcher = ctx.paths.launcher
     if launcher.is_symlink() and launcher.readlink() == ctx.paths.program:
         launcher.unlink()
@@ -100,14 +97,21 @@ def uninstall(ctx: Context, only: str | None) -> int:
                 continue
             script = component.data(ctx.paths) / component.uninstall[0] if component.uninstall else None
             if script is None or not script.exists():
+                stop = ctx.services.command("disable", component.service, component.timer)
+                units = f" and its units in {ctx.paths.home / '.config/systemd/user'}"
+                if ctx.services.name != services.Systemd.name:
+                    ctx.services.release(component)
+                    stop, units = "its services are gone already", ""
                 ctx.out(
-                    f"{component.repo} has no uninstaller; to remove it: systemctl --user disable --now "
-                    f"{component.service} {component.timer}, then delete {component.data(ctx.paths)} "
-                    f"and its units in {ctx.paths.home / '.config/systemd/user'}"
+                    f"{component.repo} has no uninstaller; to remove it: {stop}, then delete "
+                    f"{component.data(ctx.paths)}{units}"
                 )
                 continue
+            automatic = ctx.services.release(component)
             # As its own documentation says: the installer inside the installed release.
-            result = ctx.system.script(script, list(component.uninstall[1:]))
+            result = ctx.system.script(script, list(component.uninstall[1:]), ctx.services.environment())
+            if result:
+                ctx.services.adopt(component, automatic)
             said = "removed" if result == 0 else f"its uninstaller failed (exit status {result})"
             ctx.out(f"{component.repo}: {said}")
             code = code or (1 if result else 0)

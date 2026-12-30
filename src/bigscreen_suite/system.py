@@ -110,6 +110,10 @@ class System:
             print(f"cannot run {argv[0]}: {error}")
             return 127
 
+    def quiet(self, argv: Sequence[str]) -> int:
+        """A command's exit status, its output thrown away."""
+        return self._capture(argv)[0]
+
     def script(self, path: Path, args: Sequence[str], env: Mapping[str, str] | None = None) -> int:
         """Run a shell script with no terminal input, so nothing can stop to ask a question."""
         return self.call(["sh", str(path), *args], env=env, cwd=path.parent)

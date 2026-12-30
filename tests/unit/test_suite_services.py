@@ -1,0 +1,666 @@
+"""The services' own logic: which backend, one description, and a supervisor whose clock and
+programs are the test's (docs/contracts.md, section 19)."""
+
+import json
+import os
+import signal
+import socket
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from bigscreen_suite import probe, services, state
+from bigscreen_suite.paths import Paths
+from bigscreen_suite.services import control, logs, runner, session, supervisor
+from bigscreen_suite.services import spec as specs
+from bigscreen_suite.services.base import Backend
+from bigscreen_suite.services.native import Native
+from bigscreen_suite.services.spec import Restart, Schedule, Spec, SpecError
+from bigscreen_suite.services.store import Store
+from bigscreen_suite.services.stored import Stored, exec_word, quoted
+from bigscreen_suite.services.supervisor import Supervisor, last_time, share
+from tests.fixtures.sessions import short_folder
+
+HOUR = 3600
+
+
+# Which one.
+
+
+@pytest.mark.parametrize(
+    ("init", "name"),
+    [
+        ({"user_manager": "systemd", "autostart": True}, "systemd-user"),
+        ({"user_manager": None, "autostart": True}, "systemd-user"),
+        ({}, "systemd-user"),
+        ({"user_manager": "dinit", "autostart": True}, "dinit-user"),
+        ({"user_manager": "runit", "service_dir": "/home/tv/service"}, "runit-user"),
+        ({"user_manager": "runit", "service_dir": None, "autostart": True}, "xdg-supervisor"),
+        ({"user_manager": "none", "autostart": True}, "xdg-supervisor"),
+        ({"user_manager": "none", "autostart": False}, "none"),
+    ],
+)
+def test_the_facts_choose_the_backend(init, name):
+    facts = {"init": {key: probe.fact(value) for key, value in init.items()}}
+    # The distribution's name is no part of it.
+    facts["packaging"] = {"os_release": {"id": probe.fact("anything")}}
+    assert services.choose(facts) == name
+
+
+def test_the_interface_is_whole():
+    ctx, component = object(), SimpleNamespace(timer="x-update.timer")
+    calls = [
+        ("unit", "x"),
+        ("enable", "x"),
+        ("disable", "x"),
+        ("start", "x"),
+        ("stop", "x"),
+        ("restart", "x"),
+        ("logs", "x"),
+        ("adopt", component, True),
+        ("release", component),
+        ("install_suite", True),
+        ("remove_suite",),
+        ("created",),
+        ("leave",),
+    ]
+    for name, *arguments in calls:
+        with pytest.raises(NotImplementedError):
+            getattr(Backend(ctx), name)(*arguments)
+        for backend in services.BACKENDS.values():
+            assert getattr(backend, name) is not getattr(Backend, name)
+    base = Backend(ctx)
+    assert base.needs_installer(component) and base.starts() == "" and base.prepare() is None
+    assert base.command("enable", "x.timer") == "bigscreen-suite service enable x.timer"
+
+
+# One description.
+
+
+GOOD = {
+    "schema": 1,
+    "name": "plasma-glance",
+    "program": ["/bin/x", "a b"],
+    "environment": {"A": "1"},
+    "restart": {"when": "always", "delay": 1.5, "limit": 3, "within": 9},
+    "after": ["session", "pipewire"],
+    "bus_name": "org.x",
+    "later": "ignored",
+}
+
+
+def test_a_description_is_read_and_written():
+    spec = specs.read(GOOD)
+    assert (spec.service, spec.timer, spec.session) == ("plasma-glance.service", "plasma-glance.timer", True)
+    assert spec.restart == Restart("always", 1.5, 3, 9)
+    assert specs.read(json.loads(json.dumps(spec.as_json()))) == spec
+    job = specs.read({"name": "x-update", "program": ["/x"], "schedule": {"at": "04:40", "spread": 60}})
+    assert job.schedule == Schedule("04:40", 60, 120)
+    assert specs.read(json.loads(json.dumps(job.as_json()))) == job
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"name": "../x"},
+        {"name": None},
+        {"schema": 2},
+        {"program": "x"},
+        {"program": []},
+        {"program": ["relative"]},
+        {"program": ["/x", 3]},
+        {"program": ["/x\ny"]},
+        {"environment": {"A B": "1"}},
+        {"environment": {"A": "1\n2"}},
+        {"environment": ["A"]},
+        {"restart": {"when": "sometimes"}},
+        {"restart": {"delay": -1}},
+        {"restart": {"limit": True}},
+        {"after": ["breakfast"]},
+        {"after": "session"},
+        {"schedule": {"at": "25:00"}},
+        {"schedule": {"at": "04:40", "spread": "x"}},
+        {"schedule": 5},
+        {"description": 5},
+    ],
+)
+def test_a_description_with_something_wrong(wrong):
+    with pytest.raises(SpecError):
+        specs.read({**GOOD, **wrong})
+
+
+def test_a_component_describes_its_own_services_only(tmp_path):
+    path = tmp_path / "services.json"
+    for text in ("{", "[]", '{"schema": 2, "services": []}', '{"schema": 1}'):
+        path.write_text(text)
+        with pytest.raises(SpecError):
+            specs.shipped(path, "plasma-glance")
+    path.write_text(json.dumps({"schema": 1, "services": [{**GOOD, "name": "plasma-ambient"}]}))
+    with pytest.raises(SpecError, match="not a service of plasma-glance"):
+        specs.shipped(path, "plasma-glance")
+
+
+def test_words_for_other_files():
+    assert quoted("it's") == "'it'\\''s'"
+    assert exec_word('a "b" $c %d') == '"a \\\\"b\\\\" \\\\$c %%d"'
+
+
+# What is kept.
+
+
+@pytest.fixture
+def paths(tmp_path) -> Paths:
+    return Paths.from_environment({"HOME": str(tmp_path / "home")})
+
+
+def test_the_store(paths):
+    store = Store(paths)
+    job = Spec("x-update", ("/x",), schedule=Schedule("04:40"))
+    assert (store.specs(), store.enabled("x.service")) == ({}, False)
+    store.put(Spec("x", ("/x",)))
+    store.put(job)
+    store.set_enabled("x.service", True)
+    store.set_enabled("x-update.timer", True)
+    (store.folder / "damaged.json").write_text("{")
+    assert set(store.specs()) == {"x", "x-update"}
+    store.drop(job)
+    assert (store.enabled("x.service"), store.enabled("x-update.timer")) == (True, False)
+    state.write(store.folder / "settings.json", {"enabled": 5})
+    assert not store.enabled("x.service")
+    store.remove()
+    assert not store.folder.exists()
+
+
+def test_a_log_is_cut(tmp_path):
+    fd = logs.open_log(tmp_path, "x")
+    os.write(fd, b"x" * 20)
+    logs.trim(logs.path(tmp_path, "x"), 10)
+    os.write(fd, b"on")
+    os.close(fd)
+    assert logs.path(tmp_path, "x").read_bytes() == b"on"
+    assert (tmp_path / "log/x.log.1").read_bytes() == b"x" * 20
+
+
+# The session.
+
+
+def test_a_session_is_there_while_its_socket_is(tmp_path):
+    environ = {"XDG_RUNTIME_DIR": str(tmp_path), "WAYLAND_DISPLAY": "wayland-0", "TERM": "x"}
+    assert not session.alive(environ)
+    (tmp_path / "wayland-0").touch()
+    assert session.alive(environ)
+    assert session.alive({"WAYLAND_DISPLAY": str(tmp_path / "wayland-0")})
+    assert session.display({"WAYLAND_DISPLAY": "wayland-0"}) is None
+    folder = session.runtime(environ, tmp_path)
+    session.hand_over(environ, folder)
+    assert "TERM" not in session.handed_over(folder)
+    assert session.handed_over(folder)["WAYLAND_DISPLAY"] == "wayland-0"
+    (tmp_path / "wayland-0").unlink()
+    assert session.handed_over(folder) == {}
+    assert session.runtime({}, tmp_path) == tmp_path / "run"
+
+
+# Times.
+
+
+def test_every_computer_has_its_own_share_and_keeps_it():
+    shares = {share("x", 1800, f"machine-{n}") for n in range(50)}
+    assert len(shares) > 40 and all(0 <= s < 1800 for s in shares)
+    assert share("x", 1800, "a") == share("x", 1800, "a") != share("y", 1800, "a")
+    assert share("x", 0, "a") == 0
+
+
+@pytest.fixture
+def berlin(monkeypatch):
+    monkeypatch.setenv("TZ", "Europe/Berlin")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_the_last_time_a_job_was_due(berlin):
+    schedule = Schedule("04:40")
+
+    def at(*moment) -> float:
+        return datetime(*moment).timestamp()
+
+    assert last_time(schedule, 600, at(2026, 6, 10, 12)) == at(2026, 6, 10, 4, 50)
+    assert last_time(schedule, 600, at(2026, 6, 10, 4, 45)) == at(2026, 6, 9, 4, 50)
+    # Nights an hour shorter and longer: still at 04:40 by the clock on the wall.
+    assert last_time(schedule, 0, at(2026, 3, 29, 12)) == at(2026, 3, 29, 4, 40)
+    assert last_time(schedule, 0, at(2026, 10, 25, 12)) == at(2026, 10, 25, 4, 40)
+    assert last_time(Schedule("02:30"), 0, at(2026, 3, 29, 12)) < at(2026, 3, 29, 12)
+
+
+# The supervisor.
+
+
+class Program:
+    """What the supervisor started, ending when the test says so."""
+
+    pid = -1  # never a real process: signals are caught by `World`
+
+    def __init__(self) -> None:
+        self.code: int | None = None
+
+    def poll(self) -> int | None:
+        return self.code
+
+
+class World:
+    def __init__(self, folder: Path, monkeypatch) -> None:
+        self.folder = folder
+        self.store = Store(Paths.from_environment({"HOME": str(folder / "home")}))
+        self.now, self.wall = 1000.0, datetime(2026, 6, 10, 20, 0).timestamp()
+        self.started: list[tuple[str, Program, dict]] = []
+        self.signals: list[int] = []
+        self.said: list[str] = []
+        self.stubborn = False
+        self.environ = {"XDG_RUNTIME_DIR": str(folder), "WAYLAND_DISPLAY": "wayland-0"}
+        (folder / "wayland-0").touch()
+        monkeypatch.setattr(supervisor.os, "killpg", self.kill)
+        monkeypatch.setattr(supervisor.time, "sleep", self.pass_time)
+
+    def kill(self, pid: int, number: int) -> None:
+        self.signals.append(number)
+        if number == signal.SIGKILL or not self.stubborn:
+            for _, program, _ in self.started:
+                if program.code is None:
+                    program.code = -number
+
+    def spawn(self, argv, env, **options) -> Program:
+        if argv[0] == "/missing":
+            raise FileNotFoundError(argv[0])
+        program = Program()
+        self.started.append((argv[0], program, env))
+        return program
+
+    def pass_time(self, seconds: float) -> None:
+        self.now += seconds
+        self.wall += seconds
+
+    def supervisor(self, timers_only: bool = False) -> Supervisor:
+        return Supervisor(
+            self.store,
+            self.folder / "state",
+            self.folder / "run",
+            self.environ,
+            "machine",
+            timers_only,
+            self.said.append,
+            lambda: self.wall,
+            lambda: self.now,
+            self.spawn,
+        )
+
+    def add(self, spec: Spec) -> Spec:
+        self.store.put(spec)
+        self.store.set_enabled(spec.timer if spec.schedule else spec.service, True)
+        return spec
+
+    def names(self) -> list[str]:
+        return [name for name, _, _ in self.started]
+
+    def run(self, one: Supervisor, seconds: float) -> None:
+        """Let time pass as the loop would."""
+        end = self.now + seconds
+        while self.now < end:
+            self.pass_time(min(one.step(), end - self.now) or 0.05)
+        one.step()
+
+
+@pytest.fixture
+def world(tmp_path, monkeypatch):
+    return World(tmp_path, monkeypatch)
+
+
+def job(**about) -> Spec:
+    schedule = Schedule(**{"at": "04:40", "spread": 0, "after_session": 120, **about})
+    return Spec("x-update", ("/job",), restart=Restart("on-failure", 600, 3, 7200), schedule=schedule)
+
+
+def test_a_service_that_ends_is_started_again_and_not_for_ever(world):
+    world.add(Spec("x", ("/x",), restart=Restart("on-failure", 2, 3, 60)))
+    one = world.supervisor()
+    one.step()
+    assert one.tasks["x"].active == "active"
+    for _ in range(3):
+        world.started[-1][1].code = 9
+        one.step()
+        assert one.tasks["x"].active in ("inactive", "failed")
+        world.run(one, 2)
+    assert world.names() == ["/x"] * 3
+    assert one.tasks["x"].active == "failed"
+    assert world.said == ["x: ended with exit status 9; started again in 2 s"] * 2 + [
+        "x: ended with exit status 9 and is not started again"
+    ]
+    # Asked for, it gets a clean record.
+    assert one.answer({"do": "start", "name": "x"})["tasks"]["x"]["active"] == "active"
+
+
+def test_failures_far_apart_do_not_add_up(world):
+    world.add(Spec("x", ("/x",), restart=Restart("on-failure", 2, 2, 60)))
+    one = world.supervisor()
+    one.step()
+    for _ in range(5):
+        world.run(one, 100)
+        world.started[-1][1].code = 1
+        world.run(one, 5)
+    assert one.tasks["x"].active == "active"
+
+
+@pytest.mark.parametrize(
+    ("when", "code", "again"),
+    [("on-failure", 0, 1), ("on-failure", 1, 2), ("always", 0, 2), ("no", 1, 1), ("no", 0, 1)],
+)
+def test_when_it_is_started_again(world, when, code, again):
+    world.add(Spec("x", ("/x",), restart=Restart(when, 1, 5, 60)))
+    one = world.supervisor()
+    one.step()
+    world.started[-1][1].code = code
+    world.run(one, 3)
+    assert len(world.started) == again
+    assert one.tasks["x"].last_exit == code
+
+
+def test_a_program_that_is_not_there(world):
+    world.add(Spec("x", ("/missing",), restart=Restart("no")))
+    one = world.supervisor()
+    one.step()
+    assert (one.tasks["x"].active, one.tasks["x"].last_exit) == ("failed", 127)
+    assert "cannot start /missing" in logs.path(world.folder / "state", "x").read_text()
+
+
+def test_pipewire_is_waited_for_and_not_for_ever(world):
+    world.add(Spec("x", ("/x",), after=("pipewire",)))
+    one = world.supervisor()
+    world.run(one, 5)
+    assert world.started == []
+    (world.folder / "pipewire-0").touch()
+    one.step()
+    assert world.names() == ["/x"]
+    (world.folder / "pipewire-0").unlink()
+    one.answer({"do": "restart", "name": "x"})
+    world.run(one, 31)
+    assert world.names() == ["/x", "/x"]
+
+
+def test_a_job_runs_after_the_login_and_every_night(world):
+    world.add(job())
+    one = world.supervisor()
+    world.run(one, 100)
+    assert world.started == [], "its first night has not been yet"
+    world.run(one, 30)
+    assert world.names() == ["/job"]
+    world.started[-1][1].code = 0
+    world.run(one, 8 * HOUR)
+    assert world.names() == ["/job"], "20:00 to 04:02"
+    world.run(one, 1 * HOUR)
+    assert world.names() == ["/job"] * 2
+    world.started[-1][1].code = 0
+    world.run(one, 24 * HOUR)
+    assert len(world.started) == 3
+
+
+def test_a_night_that_was_missed_is_made_up_for(world):
+    world.add(job(after_session=10 * HOUR))
+    state.write(world.folder / "state/jobs.json", {"x-update": world.wall - 30 * HOUR, "odd": "x"})
+    one = world.supervisor()
+    one.step()
+    assert world.names() == ["/job"]
+    world.started[-1][1].code = 0
+    # The computer slept through the night: the wall clock went on, the other one did not.
+    world.wall += 12 * HOUR
+    one.step()
+    one.step()
+    assert world.names() == ["/job"] * 2
+
+
+def test_a_clock_that_was_ahead_holds_nothing_back(world):
+    world.add(job(after_session=1000 * HOUR))
+    state.write(world.folder / "state/jobs.json", {"x-update": world.wall + 400 * 24 * HOUR})
+    one = world.supervisor()
+    world.run(one, 24 * HOUR)
+    assert world.names() == ["/job"]
+
+
+def test_a_job_that_fails_is_tried_again_a_few_times(world):
+    world.add(job())
+    one = world.supervisor()
+    world.run(one, 121)
+    for expected in (2, 3, 3):
+        world.started[-1][1].code = 75
+        world.run(one, 601)
+        assert len(world.started) == expected
+    assert one.tasks["x-update"].active == "failed"
+    world.run(one, 9 * HOUR)
+    assert len(world.started) == 4, "and the next night all the same"
+
+
+def test_a_job_whose_updates_are_off_runs_only_when_asked(world):
+    world.add(job())
+    world.store.set_enabled("x-update.timer", False)
+    one = world.supervisor()
+    world.run(one, 48 * HOUR)
+    assert world.started == []
+    assert one.answer({"do": "start", "name": "x-update"})["ok"]
+    assert world.names() == ["/job"]
+    # Asked twice, it runs once.
+    one.answer({"do": "start", "name": "x-update"})
+    assert world.names() == ["/job"]
+
+
+def test_what_changes_while_it_runs(world):
+    world.add(Spec("x", ("/x",)))
+    one = world.supervisor()
+    one.step()
+    world.add(Spec("y", ("/y",)))
+    world.add(Spec("x", ("/x2",)))
+    one.answer({"do": "reload"})
+    one.step()
+    assert world.names() == ["/x", "/y"], "a changed one goes on until it is restarted"
+    one.answer({"do": "restart", "name": "x"})
+    assert world.names() == ["/x", "/y", "/x2"]
+    world.stubborn = True
+    world.store.drop(Spec("x", ("/x",)))
+    one.answer({"do": "reload"})
+    assert "x" not in one.answer({"do": "status"})["tasks"]
+    world.add(Spec("x", ("/x3",)))
+    one.answer({"do": "reload"})
+    world.run(one, 5)
+    assert "/x3" not in world.names(), "the one that is ending goes first"
+    world.run(one, 6)
+    assert signal.SIGKILL in world.signals
+    assert "/x3" in world.names()
+
+
+def test_requests_it_does_not_know(world):
+    one = world.supervisor()
+    for request in ({}, {"do": "dance"}, {"do": "start", "name": "x"}, {"name": 5}):
+        assert one.answer(request) == {"ok": False}
+
+
+def test_stopping_what_does_not_want_to(world):
+    world.add(Spec("x", ("/x",)))
+    world.stubborn = True
+    one = world.supervisor()
+    one.step()
+    before = world.now
+    one.answer({"do": "stop", "name": "x"})
+    assert world.signals == [signal.SIGTERM, signal.SIGKILL]
+    assert world.now - before >= supervisor.STOPPING
+    assert one.tasks["x"].active == "inactive"
+
+
+def test_it_ends_with_the_session(world):
+    world.add(Spec("x", ("/x",)))
+    one = world.supervisor()
+    one.step()
+    (world.folder / "wayland-0").unlink()
+    one.step()
+    assert one.ending
+    one.end()
+    assert world.signals == [signal.SIGTERM]
+
+
+def test_logs_are_cut_while_it_runs(world, monkeypatch):
+    world.add(Spec("x", ("/x",)))
+    cut = []
+    monkeypatch.setattr(supervisor.logs, "trim", lambda path, *a: cut.append(path.name))
+    one = world.supervisor()
+    world.run(one, 1)
+    cut.clear()
+    world.run(one, supervisor.TRIM)
+    assert cut == ["x.log"]
+
+
+def test_the_jobs_alone_under_runit_and_dinit(world):
+    world.add(Spec("x", ("/x",)))
+    world.add(job())
+    one = world.supervisor(timers_only=True)
+    world.run(one, 300)
+    assert world.started == [], "no session yet, and the service is not its own"
+    session.hand_over({**world.environ, "ONLY": "here"}, world.folder / "run")
+    one.answer({"do": "session"})
+    world.run(one, 121)
+    assert world.names() == ["/job"]
+    assert world.started[0][2]["ONLY"] == "here"
+    (world.folder / "wayland-0").unlink()
+    world.run(one, 10)
+    assert not one.ending, "it outlives the session"
+
+
+# The socket and the lock.
+
+
+def test_a_request_that_is_no_request():
+    for data, value in ((b"x\n", {}), (b"[1]\n", {}), (b'{"do": "status"}\n', {"do": "status"})):
+        ours, theirs = socket.socketpair()
+        with ours, theirs:
+            theirs.sendall(data)
+            assert control.receive(ours) == value
+
+
+def test_two_supervisors(monkeypatch):
+    monkeypatch.setattr(supervisor, "TAKE_OVER", 0.2)
+    with short_folder() as folder:
+        with supervisor.alone(folder) as first:
+            assert first
+            with supervisor.alone(folder, 0.2) as second:
+                assert not second
+        with supervisor.alone(folder) as third:
+            assert third
+
+
+def _ctx(folder: Path, said: list[str]):
+    environ = {"HOME": str(folder), "XDG_RUNTIME_DIR": str(folder), "WAYLAND_DISPLAY": "wayland-0"}
+    return SimpleNamespace(
+        paths=Paths.from_environment(environ),
+        system=SimpleNamespace(environ=environ),
+        out=said.append,
+        services=SimpleNamespace(environment=lambda: {"BIGSCREEN_SERVICE_BACKEND": "test"}),
+    )
+
+
+def test_the_command_serves_until_it_is_told_to_end(monkeypatch):
+    handlers, wakers = {}, []
+    monkeypatch.setattr(supervisor.signal, "signal", lambda n, f: handlers.update({n: f}))
+    monkeypatch.setattr(supervisor.signal, "set_wakeup_fd", lambda fd, **k: wakers.append(fd) or -1)
+    with short_folder() as folder:
+        ctx, said, codes = _ctx(folder, said := []), said, []
+        (folder / "wayland-0").touch()
+        runtime = folder / "bigscreen-suite"
+        for end in (lambda: control.ask(runtime, "quit"), lambda: handlers[signal.SIGTERM](15, None)):
+            thread = threading.Thread(target=lambda: codes.append(supervisor.supervise(ctx)))
+            thread.start()
+            while control.ask(runtime, "status") is None:
+                time.sleep(0.02)
+            handlers[signal.SIGCHLD](0, None)
+            os.write(wakers[-1], b"x")  # as a signal does
+            end()
+            thread.join(30)
+        assert codes == [0, 0]
+        assert not (runtime / "supervisor.sock").exists()
+        monkeypatch.setattr(supervisor, "alone", lambda folder: _held())
+        assert supervisor.supervise(ctx) == 1
+        assert said[-1] == "Another bigscreen-suite supervise is running and does not end."
+
+
+class _held:
+    def __enter__(self) -> bool:
+        return False
+
+    def __exit__(self, *about) -> None:
+        pass
+
+
+def test_which_computer_this_is(tmp_path):
+    (tmp_path / "id").write_text("abc\n")
+    assert supervisor.machine_id({}, tmp_path / "id") == "abc"
+    assert supervisor.machine_id({"HOME": "/h"}, tmp_path / "none").endswith(":/h")
+
+
+# `run NAME`.
+
+
+def test_what_runit_and_dinit_start(monkeypatch):
+    ran, streams = [], []
+    monkeypatch.setattr(runner.os, "dup2", lambda fd, stream: streams.append(stream))
+    with short_folder() as folder:
+        said: list[str] = []
+        ctx = _ctx(folder, said)
+        ctx.system.environ.pop("WAYLAND_DISPLAY")
+        store, runtime = Store(ctx.paths), folder / "bigscreen-suite"
+        assert runner.run(ctx, "x") == 1
+        store.put(Spec("x", ("/x", "a"), environment={"MINE": "1"}, after=("session", "pipewire")))
+        waited = []
+
+        def sleep(seconds: float) -> None:
+            waited.append((runtime / "waiting-x").exists())
+            if len(waited) == 2:
+                (folder / "wayland-7").touch()
+                session.hand_over({"XDG_RUNTIME_DIR": str(folder), "WAYLAND_DISPLAY": "wayland-7"}, runtime)
+            if len(waited) == 4:
+                (folder / "pipewire-0").touch()
+
+        assert runner.run(ctx, "x", lambda *a: ran.append(a), sleep) == 127
+        ((program, argv, environ),) = ran
+        assert (program, argv) == ("/x", ["/x", "a"])
+        assert (environ["MINE"], environ["WAYLAND_DISPLAY"]) == ("1", "wayland-7")
+        assert environ["BIGSCREEN_SERVICE_BACKEND"] == "test"
+        assert waited == [True] * 4 and not (runtime / "waiting-x").exists()
+        assert streams == [1, 2]
+        (folder / "pipewire-0").unlink()
+        ran.clear()
+        runner.run(ctx, "x", lambda *a: ran.append(a), lambda s: None)
+        assert len(ran) == 1, "without PipeWire in the end"
+
+        def missing(*about):
+            raise FileNotFoundError("/x")
+
+        store.put(Spec("x", ("/x",)))
+        assert runner.run(ctx, "x", missing) == 127
+        assert "cannot start /x" in logs.path(ctx.paths.state, "x").read_text()
+
+
+def test_what_a_stored_backend_must_have(tmp_path):
+    ctx = _ctx(tmp_path, [])
+    item = Spec("x", ("/x",))
+    for name in ("_state", "_start", "_stop", "_restart"):
+        with pytest.raises(NotImplementedError):
+            getattr(Stored(ctx), name)(item)
+    with pytest.raises(NotImplementedError):
+        Stored(ctx)._linked(item, True)
+    for name in ("_raw_state", "_write", "_here"):
+        with pytest.raises(NotImplementedError):
+            getattr(Native(ctx), name)(item)
+    with pytest.raises(NotImplementedError):
+        Native(ctx)._control("start", item)
+    for name in ("_written", "_begin", "_finish"):
+        with pytest.raises(NotImplementedError):
+            getattr(Stored(ctx), name)()

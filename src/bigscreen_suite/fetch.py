@@ -110,6 +110,12 @@ class Fetcher:
             raise IntegrityError(f"{dest.name} does not match its pinned checksum; it was not used")
         return dest
 
+    def listed(self, releases: str, tag: str, folder: Path) -> dict[str, str]:
+        """What release `tag` lists in its SHA256SUMS: name -> hash."""
+        folder.mkdir(parents=True, exist_ok=True)
+        self.download(f"{releases}/download/{tag}/SHA256SUMS", folder / "SHA256SUMS")
+        return parse_sums((folder / "SHA256SUMS").read_text(encoding="utf-8", errors="replace"))
+
     def verified(
         self,
         releases: str,
@@ -123,10 +129,8 @@ class Fetcher:
         A name missing from SHA256SUMS, a mismatch, or a mismatch with `pins` (expected hashes
         recorded elsewhere) raises IntegrityError and removes what was downloaded.
         """
-        folder.mkdir(parents=True, exist_ok=True)
         base = f"{releases}/download/{tag}"
-        self.download(f"{base}/SHA256SUMS", folder / "SHA256SUMS")
-        listed = parse_sums((folder / "SHA256SUMS").read_text(encoding="utf-8", errors="replace"))
+        listed = self.listed(releases, tag, folder)
         files: dict[str, Path] = {}
         for name in names:
             if name not in listed:

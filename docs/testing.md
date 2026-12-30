@@ -12,7 +12,8 @@ bigscreen-contract check glance --launch "build/bin/plasma-glance-service" --jun
 ```
 
 Pin a release tag (`@vX.Y.Z`) instead of `@main` once this repository has released one. The kit
-needs Python 3.12 or newer, `dbus-daemon` (Debian and Ubuntu package `dbus-daemon`) and Linux.
+needs Python 3.12 to 3.14 (`dbus-next` cannot be imported on 3.15), `dbus-daemon` (Debian and
+Ubuntu package `dbus-daemon`) and Linux.
 
 What `check` does, in this order:
 

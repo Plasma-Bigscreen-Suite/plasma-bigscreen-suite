@@ -215,6 +215,7 @@ def test_without_qtpaths6_the_libdirs_qml_folder_is_used(tmp_path, release_serve
     tv = installed(tmp_path, release_server)
     qml = system(tv)
     del tv.ctx.system.environ["STUB_QT_QML"]
+    tv.ctx.system.environ["PATH"] = str(tmp_path / "empty")  # nor under another name
     assert bigscreen_ui.qt_qml(tv.ctx) == qml
     module(qml)
     assert warnings(tv) == []

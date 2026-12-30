@@ -398,6 +398,8 @@ def television(root: Path, server: ReleaseServer | None = None) -> dict[str, str
         # What Bigscreen Remote needs from root, done: the input group and a writable uinput.
         "BIGSCREEN_REMOTE_GROUPS": "tv input",
         "BIGSCREEN_REMOTE_UINPUT": str(root / "uinput"),
+        # What the system has: a healthy KDE neon television (tests/unit/test_probe_platforms.py).
+        "BIGSCREEN_PROBE_FACTS": str(HERE / "facts/neon.json"),
     }
     (root / "uinput").touch()
     for name in ("XDG_RUNTIME_DIR", "TMPDIR", "STUB_SYSTEMD"):

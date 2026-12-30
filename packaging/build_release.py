@@ -3,9 +3,11 @@
     python packaging/build_release.py --version 1.2.3 --out dist [--wheel] [--versions FILE]
 
 Writes `bigscreen-suite-<version>.pyz` (the `bigscreen_suite` package with its data, the tested
-set and a VERSION file; standard library only, run with python3), `get.sh`, with `--wheel` the
-wheel and sdist of the whole project stamped with the version, and `SHA256SUMS` over every file
-in the folder. `--versions` puts another tested set into the program (the tests' fake releases).
+set and a VERSION file; standard library only, run with python3), `get.sh`,
+`bigscreen_probe.py` (the capability probe, one file that other installers copy from a release and
+pin by its hash: docs/contracts.md, section 21), with `--wheel` the wheel and sdist of the whole
+project stamped with the version, and `SHA256SUMS` over every file in the folder. `--versions`
+puts another tested set into the program (the tests' fake releases).
 """
 
 from __future__ import annotations
@@ -88,6 +90,7 @@ def main(argv: list[str]) -> int:
     options.out.mkdir(parents=True, exist_ok=True)
     program(options.version, options.out, options.versions)
     shutil.copyfile(ROOT / "get.sh", options.out / "get.sh")
+    shutil.copyfile(ROOT / "src/bigscreen_suite/probe.py", options.out / "bigscreen_probe.py")
     if options.wheel:
         wheel(options.version, options.out)
     lines = []

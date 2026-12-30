@@ -18,11 +18,11 @@ from pathlib import Path
 from . import flatpak
 from .context import Context
 from .fetch import FetchError, IntegrityError
+from .findings import PROBLEM, WARNING
 from .versions import Repository, newer
 
 INSTALLED, KEPT, FAILED = "installed", "kept", "failed"
 NEEDS_ROOT, UNAVAILABLE = "needs root steps", "not available"
-WARNING, PROBLEM = "warning", "problem"
 
 
 def architecture(machine: str) -> str:
@@ -162,9 +162,14 @@ class Bundle(App):
                 f"{have} is installed and the tested release is {pin.version}; ",
                 "install it: bigscreen-suite update --only ",
                 self.key,
+                code="app.not-tested-version",
+                found=have,
+                wanted=pin.version,
+                kind="command",
+                fix=[f"bigscreen-suite update --only {self.key}"],
             )
         if have is not None and self.note:
-            found.add(WARNING, self.key, self.note)
+            found.add(WARNING, self.key, self.note, code="app.no-bridge-control")
 
 
 @dataclass(frozen=True)
@@ -272,6 +277,14 @@ class FlatpakRef(App):
                 f"it updates from {url}, which is not its repository any more, so no update arrives; fix: ",
                 f"flatpak remote-modify --user --url={wanted} {origin} && ",
                 f"flatpak update --user -y {self.app_id}",
+                code="app.wrong-repository",
+                found=url,
+                wanted=wanted,
+                kind="command",
+                fix=[
+                    f"flatpak remote-modify --user --url={wanted} {origin}",
+                    f"flatpak update --user -y {self.app_id}",
+                ],
             )
 
 
@@ -302,10 +315,11 @@ class Overlay(App):
         except OSError:
             return []
 
-    def root_steps(self) -> list[str]:
+    def root_steps(self, ctx: Context) -> list[str]:
+        root = ctx.guide().root
         return [
-            f"sudo flatpak remote-add --system --if-not-exists {flatpak.FLATHUB_NAME} {flatpak.FLATHUB}",
-            f"sudo flatpak install --system -y {flatpak.FLATHUB_NAME} {self.app_id}",
+            root(f"flatpak remote-add --system --if-not-exists {flatpak.FLATHUB_NAME} {flatpak.FLATHUB}"),
+            root(f"flatpak install --system -y {flatpak.FLATHUB_NAME} {self.app_id}"),
         ]
 
     def installed(self, ctx: Context) -> str | None:
@@ -334,7 +348,7 @@ class Overlay(App):
                 f"{self.key}: the Bigscreen Bridge build is made from Flathub's VacuumTube installed for "
                 "the whole system, which needs root. Run these, then this install again:"
             )
-            for line in self.root_steps():
+            for line in self.root_steps(ctx):
                 ctx.out(f"    {line}")
             return NEEDS_ROOT
         if self.installed(ctx) is not None and not ctx.system.unit(self.timer).missing:
@@ -416,12 +430,16 @@ class Overlay(App):
             return
         seen = self.state(ctx)
         if seen["flathub"] is None:
+            steps = self.root_steps(ctx)
             found.add(
                 PROBLEM,
                 self.key,
                 "Flathub's VacuumTube is not installed for the whole system, so nothing can be built; ",
                 "run: ",
-                " && ".join(self.root_steps()),
+                " && ".join(steps),
+                code="app.no-system-flatpak",
+                kind="command",
+                fix=steps,
             )
         elif seen["refused"]:
             found.add(
@@ -431,6 +449,7 @@ class Overlay(App):
                 f"{seen['flathub']}, so it was not built; Flathub's VacuumTube runs unchanged and the ",
                 "updater tries again every day (it builds once Flathub ships the version that release ",
                 "is for)",
+                code="app.other-version",
             )
         elif seen["built"] is None:
             found.add(
@@ -438,6 +457,9 @@ class Overlay(App):
                 self.key,
                 f"not built yet; build it now: systemctl --user start {self.service}, ",
                 f"then see journalctl --user -u {self.service}",
+                code="app.not-built",
+                kind="command",
+                fix=[f"systemctl --user start {self.service}"],
             )
         timer = ctx.system.unit(self.timer)
         if timer.missing:
@@ -445,12 +467,18 @@ class Overlay(App):
                 PROBLEM,
                 self.key,
                 "its update timer is missing; run: bigscreen-suite install --apps vacuumtube",
+                code="update.timer-missing",
+                kind="command",
+                fix=["bigscreen-suite install --apps vacuumtube"],
             )
         elif not timer.enabled:
             found.add(
                 WARNING,
                 self.key,
                 f"its automatic updates are off; to turn them on: systemctl --user enable --now {self.timer}",
+                code="update.off",
+                kind="command",
+                fix=[f"systemctl --user enable --now {self.timer}"],
             )
 
 

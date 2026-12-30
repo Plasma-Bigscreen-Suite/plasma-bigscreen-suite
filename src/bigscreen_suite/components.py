@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import state
+from .instructions import Guide
 from .paths import Paths
 from .system import System, Unit
 
@@ -186,13 +187,9 @@ class UsageError(ValueError):
     """A command line the suite cannot act on; exit status 2."""
 
 
-# What Bigscreen Remote needs from root, as its own install.sh says; the suite prints these.
-UINPUT_RULE = 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"'
-UDEV_RULES = "/etc/udev/rules.d/70-bigscreen-remote.rules"
-
-
-def remote_root_steps(system: System) -> list[str]:
-    """The root commands Bigscreen Remote still needs here: the `input` group, a writable uinput.
+def remote_root_steps(system: System, guide: Guide) -> list[str]:
+    """The root commands Bigscreen Remote still needs here, as its own install.sh says: the
+    `input` group, a writable uinput. The suite prints them.
 
     BIGSCREEN_REMOTE_GROUPS and BIGSCREEN_REMOTE_UINPUT stand in for `id -nG` and /dev/uinput, as
     they do for Bigscreen Remote's own install.sh.
@@ -203,8 +200,7 @@ def remote_root_steps(system: System) -> list[str]:
     steps = []
     if "input" not in groups.split():
         user = (system.output(["id", "-un"]) or "").strip() or "$(id -un)"
-        steps.append(f"sudo usermod -aG input {user}    (then log out and in again)")
+        steps.append(guide.join_input(user))
     if not os.access(uinput, os.W_OK):
-        steps.append(f"echo '{UINPUT_RULE}' | sudo tee {UDEV_RULES}")
-        steps.append(f"sudo udevadm control --reload && sudo udevadm trigger {uinput}")
+        steps += guide.open_uinput(uinput)
     return steps

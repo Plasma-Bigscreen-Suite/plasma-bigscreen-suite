@@ -103,6 +103,8 @@ def tv():
         try:
             yield television
         finally:
+            for log in sorted((television.home / ".local/share/bigscreen-suite/state/log").glob("*.log")):
+                print(f"{log.name}:\n{log.read_text()}")
             television.run("bigscreen-suite uninstall", None)
             television.session.logout()
             server.close()

@@ -17,6 +17,7 @@ def run(ctx, name: str, execute=os.execvpe, sleep=time.sleep) -> int:
     if spec is None or spec.schedule:
         ctx.out(f"{name} is not a service of this installation")
         return 1
+    log = logs.attach(ctx.paths.state, name)
     told = ctx.services.environment()
     environ = {**ctx.system.environ, **told}
     folder = session.private(session.runtime(environ, ctx.paths.state))
@@ -32,9 +33,6 @@ def run(ctx, name: str, execute=os.execvpe, sleep=time.sleep) -> int:
                 break
             sleep(1)
     waiting.unlink(missing_ok=True)
-    log = logs.open_log(ctx.paths.state, name)
-    for stream in (1, 2):
-        os.dup2(log, stream)
     try:
         execute(spec.program[0], list(spec.program), {**environ, **spec.environment})
     except OSError as error:

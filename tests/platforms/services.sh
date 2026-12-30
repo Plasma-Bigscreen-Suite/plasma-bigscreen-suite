@@ -19,7 +19,7 @@ esac
 packages() {
     case $manager in
         systemd)
-            dnf install -y --setopt=install_weak_deps=False systemd dbus-broker sudo python3 curl openssl \
+            dnf install -y --setopt=install_weak_deps=False systemd systemd-pam dbus-broker sudo python3 curl openssl \
                 procps-ng util-linux git
             ;;
         runit)
@@ -57,7 +57,7 @@ prepare() {
 relogin() {
     case $manager in
         systemd)
-            sudo -n systemctl restart user@1000.service
+            sudo -n systemctl restart user@1000.service || sudo -n journalctl --no-pager --lines 40
             ;;
         runit)
             pkill -HUP -u 1000 -x runsvdir || true

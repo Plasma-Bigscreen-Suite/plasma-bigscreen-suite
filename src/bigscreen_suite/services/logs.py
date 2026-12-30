@@ -21,6 +21,14 @@ def trim(log: Path, limit: int = LIMIT) -> None:
         os.truncate(log, 0)
 
 
+def attach(state: Path, name: str) -> int:
+    """Send this process's own output there, so that nothing a service manager starts fails unseen."""
+    log = open_log(state, name)
+    for stream in (1, 2):
+        os.dup2(log, stream)
+    return log
+
+
 def open_log(state: Path, name: str) -> int:
     """A file descriptor that appends to the service's log, which others cannot read."""
     log = path(state, name)

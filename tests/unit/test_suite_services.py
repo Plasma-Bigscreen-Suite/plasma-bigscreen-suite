@@ -569,6 +569,7 @@ def _ctx(folder: Path, said: list[str]):
 
 def test_the_command_serves_until_it_is_told_to_end(monkeypatch):
     handlers, wakers = {}, []
+    monkeypatch.setattr(logs.os, "dup2", lambda fd, stream: None)
     monkeypatch.setattr(supervisor.signal, "signal", lambda n, f: handlers.update({n: f}))
     monkeypatch.setattr(supervisor.signal, "set_wakeup_fd", lambda fd, **k: wakers.append(fd) or -1)
     with short_folder() as folder:
@@ -610,7 +611,7 @@ def test_which_computer_this_is(tmp_path):
 
 def test_what_runit_and_dinit_start(monkeypatch):
     ran, streams = [], []
-    monkeypatch.setattr(runner.os, "dup2", lambda fd, stream: streams.append(stream))
+    monkeypatch.setattr(logs.os, "dup2", lambda fd, stream: streams.append(stream))
     with short_folder() as folder:
         said: list[str] = []
         ctx = _ctx(folder, said)

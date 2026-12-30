@@ -37,6 +37,7 @@ STOPPING = 10  # seconds between asking a program to end and ending it
 PIPEWIRE = 30  # seconds a service waits for PipeWire before it is started without
 LOOK = 5  # seconds: how soon the end of the session is noticed
 TRIM = 60
+OWN_LOG = "bigscreen-suite-services"  # what the supervisor itself says
 TAKE_OVER = 25  # seconds the supervisor of an earlier session gets to stop
 
 
@@ -359,6 +360,8 @@ def machine_id(environ: dict[str, str], path: Path = Path("/etc/machine-id")) ->
 def supervise(ctx, timers_only: bool = False) -> int:
     """The command. Ends with the session, or on SIGTERM, SIGINT and SIGHUP."""
     # The components' updaters are told what restarts their services.
+    if not os.isatty(1):
+        logs.attach(ctx.paths.state, OWN_LOG)
     environ = {**ctx.system.environ, **ctx.services.environment()}
     folder = session.private(session.runtime(environ, ctx.paths.state))
     ctx.paths.state.mkdir(parents=True, exist_ok=True)

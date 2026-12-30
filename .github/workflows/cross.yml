@@ -1,8 +1,11 @@
 # The cross-repository tests (tests/cross): the real bridge and components, built at the releases
-# of versions.toml (or at `refs`), run together on private buses in the image the components build
-# in (ubuntu 24.04 with the KDE neon user archive). Called by ci.yml on every change and by
-# versions.yml before it proposes a new tested set. Ref overrides also exercise independent
-# single-component advances and peers left behind, using a bounded, deduplicated matrix.
+# of versions.toml (or at `refs`), run together on private buses in a Fedora container the suite
+# prepares itself (tests/cross/support/setup-fedora.sh). The components' own setup scripts are never
+# run: those of released tags need the KDE neon archive, and its outages must not stop a merge or a
+# proposal (ci.yml's lint checks this; a scheduled workflow tests the set on neon). Called
+# by ci.yml on every change and by versions.yml before it proposes a new tested set. Ref overrides
+# also exercise independent single-component advances and peers left behind, using a bounded,
+# deduplicated matrix.
 name: Cross-repository tests
 
 on:
@@ -45,47 +48,42 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    container:
-      image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
     permissions:
       contents: read
-    outputs:
-      test-levels: integration
-    env:
-      # Parsed with a strict name=ref pattern in Python (tests/cross/support/builds.py), never
-      # expanded in a shell.
-      BIGSCREEN_CROSS_REFS: ${{ matrix.refs }}
-      XDG_RUNTIME_DIR: /tmp/xdg-runtime
-    steps:
-      - name: Tools the checkout needs
-        run: |
-          # One of the archive's mirrors can lack a package its index already lists (404 for a
-          # few hours after a security update), so try again: the next attempt may reach another.
-          for attempt in 1 2 3 4; do
-            apt-get update &&
-              apt-get install -y --no-install-recommends ca-certificates git python3 python3-venv dbus-daemon &&
-              exit 0
-            sleep 20
-          done
-          exit 1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # Each C++ component's own setup script: the neon archive (keyring checked by hash) and
-      # the packages its CI builds with.
-      - name: Build dependencies of the components
-        run: |
-          python3 tests/cross/support/builds.py checkout plasma-glance plasma-ambient
-          sh .cross/src/plasma-glance/ci/setup.sh build test
-          sh .cross/src/plasma-ambient/ci/setup.sh test
-      - name: Python
-        run: python3 -m venv /opt/cross-venv && /opt/cross-venv/bin/pip install --quiet -e ".[kit,cross,test]"
-      - uses: shreyasajj/ci/actions/test-level@latest
-        with:
-          level: integration
-          id: cross-${{ matrix.id }}
-          command: >-
-            /opt/cross-venv/bin/python -m pytest tests/cross -p no:cacheprovider
-            --junitxml="$CI_RESULTS_DIR/cross.xml" --cov --cov-report=xml:"$CI_COVERAGE_DIR/cross.xml"
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@latest
+    with:
+      name: cross-${{ matrix.id }}
+      container: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+      # Fedora's mirrors can be out of step with each other for a while, so try again.
+      bootstrap: |
+        for attempt in 1 2 3 4; do
+          dnf -y -q install git python3 bash && exit 0
+          sleep 20
+        done
+        exit 1
+      # The refs are parsed with a strict name=ref pattern in Python
+      # (tests/cross/support/builds.py), never expanded in a shell.
+      env: |
+        BIGSCREEN_CROSS_REFS=${{ matrix.refs }}
+        XDG_RUNTIME_DIR=/tmp/xdg-runtime
+      # Python 3.12, the television's version, not Fedora's newer default. The Python components'
+      # own environments (tests/cross/support/builds.py) are made with it too.
+      setup: >-
+        sh tests/cross/support/setup-fedora.sh
+        && python3.12 -m venv /opt/cross-venv
+        && /opt/cross-venv/bin/pip install --quiet -e ".[kit,cross,test]"
+      # Every file of tests/cross: the report fails when one left no results.
+      expected-integration: |
+        tests.cross.test_ambient
+        tests.cross.test_assist
+        tests.cross.test_camera_requests
+        tests.cross.test_environment
+        tests.cross.test_glance
+        tests.cross.test_interruptions
+        tests.cross.test_kit
+        tests.cross.test_remote
+        tests.cross.test_scenarios
+      integration: >-
+        /opt/cross-venv/bin/python -m pytest tests/cross -p no:cacheprovider
+        --junitxml="$CI_RESULTS_DIR/cross.xml" --cov --cov-report=xml:"$CI_COVERAGE_DIR/cross.xml"
+      timeout-minutes: 60

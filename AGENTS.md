@@ -33,6 +33,9 @@ installer (`src/bigscreen_suite`, `get.sh`) and the cross-repository tests (`tes
   an older release wrote must stay readable.
 - 100% combined line coverage of `src/`, over `tests/unit`, `tests/component` and
   `tests/integration`; CI gates it. No coverage exclusions without a one-line reason next to them.
+- Nothing a pull request, a release or a version proposal waits for may use KDE neon's servers
+  (`forbid-hosts` in `ci.yml`, run by lint). Only `neon-live.yml` does, once a day. The cross tests
+  prepare their own container and never run a component's setup script.
 - The CI workflows come from `shreyasajj/ci` at `@latest`. Change shared behaviour there, not here.
 
 ## Layout

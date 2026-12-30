@@ -3,7 +3,8 @@
 Each repository is cloned from the organization into the work folder (`BIGSCREEN_CROSS_WORK`,
 default `.cross/` in this checkout), checked out at its ref, and built the way its own CI builds
 it, without coverage. A build is kept and reused while the commit stays the same. Nothing is
-installed: every program runs from the work folder.
+installed: every program runs from the work folder. The build tools must be there already
+(setup-fedora.sh in CI): a component's own CI setup scripts are never run.
 """
 
 from __future__ import annotations
@@ -140,20 +141,3 @@ class Builds:
         # The remote's action runner and state cache only: no evdev, no uinput, no CEC.
         venv = self._venv("bigscreen-remote", fresh, "--no-deps", str(built.source), "dbus-next==0.2.3")
         built.paths["python"] = venv / "bin" / "python"
-
-
-def main(argv: list[str]) -> int:
-    """`python3 tests/cross/support/builds.py checkout NAME...`: only the checkouts, for CI, which
-    installs each component's build dependencies with the component's own ci/setup.sh first."""
-    if len(argv) < 2 or argv[0] != "checkout":
-        print("usage: builds.py checkout NAME...", file=sys.stderr)
-        return 2
-    builds = Builds()
-    for name in argv[1:]:
-        source, commit = builds.checkout(name)
-        print(f"{name} {builds.refs[name]} {commit} {source}")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))

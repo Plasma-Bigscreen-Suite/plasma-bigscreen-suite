@@ -1,7 +1,7 @@
 #!/bin/sh
 # Prepares an ubuntu:24.04 container with the live KDE neon "user" archive, the television's own
 # packages, for .github/workflows/neon-live.yml only. No required check, release build or version
-# proposal may use it (packaging/neon_free.py). Run as root.
+# proposal may use it (ci.yml, forbid-hosts). Run as root.
 #
 #     setup-neon.sh reach      exit 1 when the archive does not answer with its Release file
 #     setup-neon.sh install    add the archive and install the packages

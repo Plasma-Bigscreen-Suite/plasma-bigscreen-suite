@@ -2,7 +2,7 @@
 # of versions.toml (or at `refs`), run together on private buses in a Fedora container the suite
 # prepares itself (tests/cross/support/setup-fedora.sh). The components' own setup scripts are never
 # run: those of released tags need the KDE neon archive, and its outages must not stop a merge or a
-# proposal (packaging/neon_free.py checks this; a scheduled workflow tests the set on neon). Called
+# proposal (ci.yml's lint checks this; a scheduled workflow tests the set on neon). Called
 # by ci.yml on every change and by versions.yml before it proposes a new tested set. Ref overrides
 # also exercise independent single-component advances and peers left behind, using a bounded,
 # deduplicated matrix.

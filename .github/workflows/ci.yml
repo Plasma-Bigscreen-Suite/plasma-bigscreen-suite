@@ -26,7 +26,8 @@ jobs:
   ci:
     permissions:
       contents: read
-    uses: shreyasajj/ci/.github/workflows/python.yml@latest
+    # moves to @latest once shreyasajj/ci releases it, before this merges
+    uses: shreyasajj/ci/.github/workflows/python.yml@feat/portable-ci-guards
     with:
       # The television runs Python 3.12; dbus-next 0.2.3 warns on newer versions.
       python-version: "3.12"
@@ -37,10 +38,14 @@ jobs:
       unit: tests/unit
       component: tests/component
       integration: tests/integration
-      lint: |
-        ruff check: ruff check --output-format=github .
-        ruff format: ruff format --check .
-        no KDE neon servers: python packaging/neon_free.py
+      # Nothing a pull request, a release or a version proposal waits for may need KDE neon's
+      # servers; only the scheduled neon-live.yml does.
+      forbid-hosts: |
+        archive.neon.kde.org
+        origin.archive.neon.kde.org
+        files.kde.org
+      forbid-hosts-allow: |
+        tests/cross/support/setup-neon.sh
 
   # The real bridge and components at the releases of versions.toml (the tested set), run together
   # on private buses.

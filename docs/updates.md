@@ -124,7 +124,7 @@ The jobs build and run the pinned sources in a Fedora 45 container, pinned by di
 suite prepares itself (`tests/cross/support/setup-fedora.sh`), with Python 3.12 like the
 television. They never run the setup scripts of the component releases: those need the KDE neon
 archive, and an outage there must not stop pull requests, releases or proposals. Lint checks that
-nothing but the `KDE neon (live)` workflow uses neon's servers (`packaging/neon_free.py`). That
+nothing but the `KDE neon (live)` workflow uses neon's servers (`forbid-hosts` in `ci.yml`). That
 workflow runs the same tests on the tested set with the live neon packages, the television's own,
 once a day; nothing waits for it, and it says whether the archive or the tests failed.
 

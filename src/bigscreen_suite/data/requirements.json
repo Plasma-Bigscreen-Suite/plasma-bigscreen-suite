@@ -234,6 +234,10 @@
         {
          "fact": "python.headers",
          "is": true
+        },
+        {
+         "fact": "build.system_headers",
+         "is": true
         }
        ]
       }
@@ -243,7 +247,8 @@
       "kind": "package",
       "capabilities": [
        "c-compiler",
-       "python-headers"
+       "python-headers",
+       "system-headers"
       ]
      }
     },

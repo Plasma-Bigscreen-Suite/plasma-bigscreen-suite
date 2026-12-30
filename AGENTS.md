@@ -11,8 +11,10 @@ installer (`src/bigscreen_suite`, `get.sh`) and the cross-repository tests (`tes
   `Co-Authored-By` lines or "Generated with" lines.
 - Third-party actions are pinned to a full commit SHA and run on node24.
 - Reporting stays read-only: report jobs read and comment, they never change the repository.
-- Python 3.12 only (the television runs 3.12.3; `dbus-next` 0.2.3 warns on newer versions). No
-  syntax or standard library newer than 3.12.
+- Python 3.12 is the oldest version (the television runs 3.12.3): no syntax or standard library
+  newer than that. platforms.yml runs the unit and component tests on 3.14, and the installer's on
+  3.15; `dbus-next` 0.2.3 warns on 3.13 and newer and cannot be imported on 3.15, so the kit ends at
+  3.14.
 - The kit's runtime dependencies are `dbus-next==0.2.3` and `pytest`. The installer
   (`bigscreen_suite`) uses the standard library only.
 - Every check cites the section of `docs/contracts.md` it enforces. A contract change comes first,

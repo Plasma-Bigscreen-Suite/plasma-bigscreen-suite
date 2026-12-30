@@ -1267,7 +1267,7 @@ the text. A code keeps its meaning for ever; new ones may be added:
 
 Additive within version 1. What a remedy asks for is a **capability**, not a package:
 
-`python`, `python-venv`, `python-headers`, `c-compiler`, `cxx-compiler`, `cmake`, `git`,
+`python`, `python-venv`, `python-headers`, `c-compiler`, `system-headers`, `cxx-compiler`, `cmake`, `git`,
 `gettext`, `extra-cmake-modules`, `qt6-base-dev`, `qt6-declarative-dev`, `qt6-multimedia`,
 `qt6-multimedia-dev`, `qt6-wayland`, `qt6-wayland-dev`, `layer-shell-qt`, `layer-shell-qt-dev`,
 `qml-runner`, `cec-client`, `kscreen-doctor`, `wireplumber`, `pipewire-tools`, `flatpak`,

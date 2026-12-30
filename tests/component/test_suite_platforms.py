@@ -287,7 +287,7 @@ def test_a_read_only_usr_is_never_built_into(tmp_path, release_server):
     facts["packaging"]["primary"] = probe.fact("rpm-ostree")
     tv.has(facts)
     pin = versions.load(releases.publish_components(release_server) + LIBRARY).libraries["bigscreen-ui"]
-    tv.ctx.system.environ["PATH"] = str(tmp_path)
+    tv.ctx.system.environ.update(PATH="", BIGSCREEN_PROBE_ROOT=str(tmp_path))  # no qtpaths anywhere
     lines = bigscreen_ui.build_commands(tv.ctx, tv.ctx.host(), pin, system=True, private=False)
     assert lines[0].startswith("rpm-ostree install cmake gcc-c++ git")
     assert "for this user only, without root:" in lines

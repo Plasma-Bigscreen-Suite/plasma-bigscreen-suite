@@ -11,6 +11,8 @@ schema = 1
 [verified]
 deb = "2026-12-30 dpkg on KDE neon 24.04"
 deb-debian = "2026-12-30 api.ftp-master.debian.org, unstable"
+rpm-fedora = "2026-12-30 dnf repoquery on Fedora 45 (platforms.yml)"
+apk = "2026-12-30 apk search on Alpine 3.25 (platforms.yml)"
 rpm-suse = "2026-12-30 download.opensuse.org, Tumbleweed"
 pacman = "2026-12-30 archlinux.org/packages"
 xbps = "2026-12-30 xq-api.voidlinux.org, x86_64"
@@ -67,11 +69,25 @@ deb = "gcc"
 deb-debian = "gcc"
 rpm-fedora = "gcc"
 rpm-suse = "gcc"
-apk = "gcc"
+apk = "build-base"
 pacman = "gcc"
 xbps = "gcc"
 portage = "sys-devel/gcc"
 nix = "gcc"
+
+[capabilities.system-headers]
+title = "Linux's C headers (linux/input.h)"
+source = "https://www.kernel.org/"
+[capabilities.system-headers.packages]
+deb = "linux-libc-dev"
+deb-debian = "linux-libc-dev"
+rpm-fedora = "kernel-headers"
+rpm-suse = "linux-glibc-devel"
+apk = "linux-headers"
+pacman = "linux-api-headers"
+xbps = "kernel-libc-headers"
+portage = "sys-kernel/linux-headers"
+nix = "linuxHeaders"
 
 [capabilities.cxx-compiler]
 title = "a C++ compiler (c++)"

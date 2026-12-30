@@ -1405,6 +1405,10 @@ def _build(host):
         "cc": _tool(host, "cc", "gcc", "clang"),
         "cxx": _tool(host, "c++", "g++", "clang++"),
         "git": _tool(host, "git"),
+        # The C library's and Linux's, which a compiler's package does not always bring.
+        "system_headers": fact(
+            all(host.exists("/usr/include/" + name) for name in ("stdio.h", "linux/input.h")), "/usr/include"
+        ),
         "cmake_packages": fact(unique(config), "the library folders"),
     }
 

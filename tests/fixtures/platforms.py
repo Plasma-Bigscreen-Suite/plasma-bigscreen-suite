@@ -330,7 +330,8 @@ def python(tree: Tree, version: str, loader: str, path: str = "", stdlib: str = 
         tree.link("/usr/bin/python3", f"python{version}")
     for name in ("venv", "ensurepip"):
         tree.folder(f"{stdlib}/{name}")
-    tree.file(f"/usr/include/python{version}/Python.h")
+    for header in (f"python{version}/Python.h", "stdio.h", "linux/input.h"):
+        tree.file(f"/usr/include/{header}")
     tree.file(f"{stdlib}/EXTERNALLY-MANAGED")
 
 

@@ -26,15 +26,18 @@ jobs:
       container: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
       bootstrap: dnf install -y --setopt=install_weak_deps=False git python3 bash
       setup: sh tests/platforms/setup.sh
-      # The whole test suite on this system's Python: 3.15.
+      # The installer's tests on this system's Python, 3.15. The kit's are left out: dbus-next 0.2.3
+      # cannot be imported there (typing.no_type_check_decorator is gone).
       unit: >-
         tests/platforms/as-tv.sh python -m pytest -p no:cacheprovider tests/unit
+        --ignore=tests/unit/test_registry.py
         --junitxml="$CI_RESULTS_DIR/unit.xml"
       component: >-
-        tests/platforms/as-tv.sh python -m pytest -p no:cacheprovider tests/component
+        tests/platforms/as-tv.sh python -m pytest -p no:cacheprovider tests/component/test_suite_*.py
         --junitxml="$CI_RESULTS_DIR/component.xml"
       integration: >-
-        tests/platforms/as-tv.sh python -m pytest -p no:cacheprovider -rA tests/integration tests/platforms
+        tests/platforms/as-tv.sh python -m pytest -p no:cacheprovider -rA tests/platforms
+        tests/integration/test_install.py tests/integration/test_bigscreen_ui.py
         --junitxml="$CI_RESULTS_DIR/integration.xml"
       artifacts: probe-report/*
       env: |

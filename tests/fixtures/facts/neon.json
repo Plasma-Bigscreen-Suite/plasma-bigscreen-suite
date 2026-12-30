@@ -1295,6 +1295,13 @@
     "alternatives": [],
     "note": ""
    },
+   "system_headers": {
+    "value": true,
+    "source": "/usr/include",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
    "cmake_packages": {
     "value": [],
     "source": "the library folders",

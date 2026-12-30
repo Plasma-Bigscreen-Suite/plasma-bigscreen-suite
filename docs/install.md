@@ -200,7 +200,7 @@ still works), or not usable (it says what is missing and how to get it). One tha
 nothing for the others.
 
 **For now this is advice.** Everything is installed and updated as before, and the answers are
-printed. With `BIGSCREEN_SUITE_ENFORCE=1` a component that cannot run is left out of the default set
+printed. With `BIGSCREEN_SUITE_ENFORCE=1` (or `true`, `yes`, `on`; anything else is off) a component that cannot run is left out of the default set
 (`not supported here`), and fails, before anything is downloaded, when you named it with `--only` or
 `--apps`.
 

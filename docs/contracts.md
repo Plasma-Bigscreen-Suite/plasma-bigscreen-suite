@@ -1098,12 +1098,12 @@ Python 3.9, so it runs under the `python3` a system has before that one is known
 It is `bigscreen-suite probe [--json] [--only SECTION,...]`, and the release file
 `bigscreen_probe.py` (section 21).
 
-- **It only reads.** No privileges, no network, nothing written, no window. It asks the system's
-  own tools, five seconds each at most, and never runs a file that was downloaded: another
+- **It only reads.** No privileges, no network, nothing written, no window. Only the session bus is
+  spoken to, to see whether it answers. It asks the system's own tools, five seconds each at most, and never runs a file that was downloaded: another
   program's needs are read from its ELF header, dynamic section and version tables.
 - **It never fails for what it finds.** A file that is missing, cut off or garbled, a tool that
   hangs or lies, or an error in one section makes facts `unknown`; the others stay. Exit status 0;
-  2 only for a wrong option or stand-in.
+  2 only for a wrong option or stand-in, a recorded report that is not one included.
 
 The report (`--json`), schema 1:
 
@@ -1135,10 +1135,17 @@ schema 1; paths may be added, and a reader treats one it does not find as `unkno
   while the Wayland socket they name exists.
 - **The userland decides, not the kernel.** `cpu.machine` and `libc.*` come from the header of the
   system's own `python3`: a 32-bit or musl userland is what a program must fit.
-- **`packaging.*` words instructions and decides nothing.** `/etc/os-release` is reported only for
+- **The loader's choice, library by library.** A library's version is that of the copy programs
+  load: the environment's folders, then the ones the session's programs name, then the first copy in
+  the loader's cache. `libraries.search_path` lists the folders; it is `derived`, because no one
+  order of folders holds for every library.
+- **`packaging.*` words instructions and decides nothing.** `packaging.primary` is the package
+  manager Bigscreen came from (`source`: none did), `packaging.base` the one the system itself is
+  made with. `/etc/os-release` is reported only for
   that; an absent or unknown one changes no verdict.
 
-Stand-ins: `BIGSCREEN_PROBE_ROOT` (a folder read as `/`, its tools included),
+Stand-ins: `BIGSCREEN_PROBE_ROOT` (a folder read as `/`; it is data, and no program is run at all, so
+what only a tool can say is `unknown`),
 `BIGSCREEN_PROBE_FACTS` (a file with a report, used instead of looking), `BIGSCREEN_SUITE_LIBDIRS`,
 `BIGSCREEN_REMOTE_GROUPS` and `BIGSCREEN_REMOTE_UINPUT` as before.
 
@@ -1179,9 +1186,15 @@ component's verdict:
 | `blocked` | not usable: a requirement is not met | left out (`not supported here`), exit status unchanged | fails with the remedy, exit status 1, nothing downloaded |
 | `unknown` | a requirement that must be known is not | as `blocked` | as `blocked` |
 
-**Advice first.** The last two columns hold with `BIGSCREEN_SUITE_ENFORCE=1`. Without it (unset or
-`0`, the default for now) verdicts are printed and change nothing: everything is installed and
-updated as before, and `doctor` keeps its exit status.
+**Advice first.** The last two columns hold with `BIGSCREEN_SUITE_ENFORCE=1`; `true`, `yes` and `on`
+say the same, in any case. With anything else (unset, empty, `0`, `false`, `no`, `off`, or a word
+not named here), the default for now, verdicts are printed and change nothing: everything is
+installed and updated as before, and `doctor` keeps its exit status.
+
+**The advice cannot break what it is about.** An error while a verdict is made or worded, enforced or
+not, refuses nothing: the install, update or uninstall goes on, and the error is reported once as
+`suite.advice-failed`. `bigscreen-suite health`, which decides whether a new release of the suite is
+kept, reads both data files and looks up every package name they ask for.
 
 `bigscreen-suite doctor` prints one finding per paragraph, `<level>: <subject>: <text>`. Levels:
 `problem` (something asked for is broken; exit status 1), `warning`, and `limitation` (a feature
@@ -1217,6 +1230,7 @@ the text. A code keeps its meaning for ever; new ones may be added:
 | `update.timer-missing` | an update timer is not installed |
 | `update.timer-disabled` | the setting says on and the timer is disabled |
 | `update.off` | automatic updates are off |
+| `suite.advice-failed` | the suite could not work out what this system can do; its own fault |
 | `update.failed-health-check` | a release of the suite was tried and not kept |
 | `files.wrong-owner` | a component's folder belongs to another user |
 | `files.too-open` | other users can read a secret or a private folder |
@@ -1281,7 +1295,8 @@ address, and its package in each family of names: `deb` (KDE neon), `deb-debian`
 names were checked; a name that was not is printed with a remark.
 
 - Instructions are **printed, never run**. They are in the words of the package manager that owns
-  Plasma Bigscreen here (`packaging.primary`), with `sudo`, `doas` or "as root" as the system has.
+  Plasma Bigscreen here (`packaging.primary`), else of the one the system is made with
+  (`packaging.base`: a Bigscreen built from source), with `sudo`, `doas` or "as root" as the system has.
 - A system built from an image or a configuration (`packaging.system_kind`: `nixos`, `bootc`,
   `ostree`, `transactional`, `image`) gets its own way, and is never told to install into `/usr`.
 - A system nobody described gets the list of what is missing with each project's address. It is

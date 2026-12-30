@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 
 from . import probe
@@ -128,6 +128,14 @@ def load(text: str) -> dict[str, Mapping]:
     if raw.get("schema") != SCHEMA:
         raise RequirementsError(f"schema must be {SCHEMA}")
     return {check(item)["component"]: item for item in raw["declarations"]}
+
+
+def every(declarations: Mapping[str, Mapping]) -> Iterator[Mapping]:
+    """Each requirement of each declaration, its features' included."""
+    for declaration in declarations.values():
+        yield from declaration.get("requires", [])
+        for feature in declaration.get("features", []):
+            yield from feature.get("requires", [])
 
 
 def _numbers(version: str) -> list[int]:

@@ -31,6 +31,9 @@ class Context:
     data: object = field(default_factory=lambda: resources.files(__package__) / "data")
     machine: str = field(default_factory=platform.machine)
     _facts: dict | None = None
+    # What went wrong while working out what this system can do.
+    faults: list[str] = field(default_factory=list)
+    faults_told: int = 0
 
     @classmethod
     def from_environment(cls, environ: Mapping[str, str]) -> Context:
@@ -56,9 +59,25 @@ class Context:
         return self._facts
 
     def guide(self) -> instructions.Guide:
-        """The package instructions in this system's words."""
-        known = instructions.load((self.data / "capabilities.toml").read_text(encoding="utf-8"))
-        return instructions.Guide(self.facts(), known)
+        """The package instructions in this system's words. Whatever is wrong with the facts or the
+        names, there is a guide: installing needs the steps for root it words."""
+        facts, known = {}, instructions.NOTHING
+        with self.guarded():
+            facts = self.facts()
+        with self.guarded():
+            known = instructions.load((self.data / "capabilities.toml").read_text(encoding="utf-8"))
+        return instructions.Guide(facts, known)
+
+    @contextlib.contextmanager
+    def guarded(self) -> Iterator[None]:
+        """What the suite says about a system must never stop what it does there: an error in the
+        block ends the block, and is kept for `advice.faults` to report, each once."""
+        try:
+            yield
+        except Exception as error:
+            text = f"{type(error).__name__}: {error}"
+            if text not in self.faults:
+                self.faults.append(text)
 
     def declarations(self) -> dict:
         """What each component and application needs, by repository name."""
@@ -66,8 +85,10 @@ class Context:
 
     @property
     def enforce(self) -> bool:
-        """Whether a component this system cannot run is refused, rather than advised about."""
-        return self.system.environ.get("BIGSCREEN_SUITE_ENFORCE", "0") not in ("", "0")
+        """Whether a component this system cannot run is refused, rather than advised about: only
+        when BIGSCREEN_SUITE_ENFORCE says so in one of these words."""
+        said = self.system.environ.get("BIGSCREEN_SUITE_ENFORCE", "")
+        return said.strip().lower() in ("1", "true", "yes", "on")
 
     @contextlib.contextmanager
     def locked(self) -> Iterator[None]:

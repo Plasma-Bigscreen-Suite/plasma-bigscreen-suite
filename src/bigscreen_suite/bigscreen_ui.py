@@ -38,6 +38,7 @@ FRAMEWORKS = {
     "libKF6I18n.so.6": "kf6-ki18n",
 }
 KIRIGAMI = "org/kde/kirigami/qmldir"
+KIRIGAMI_PACKAGE = "kf6-kirigami"
 BUILD = (
     "cmake",
     "cxx-compiler",
@@ -211,7 +212,7 @@ def diagnose(ctx: Context, components: Iterable[Component], found) -> None:
     missing = [name for library, name in FRAMEWORKS.items() if not library_version(host, library)[0]]
     qml = qt_qml(ctx, host)
     if not any(host.exists(f"{folder}/{KIRIGAMI}") for folder in [*filter(None, [qml]), *host.qml_folders()]):
-        missing.append("kf6-kirigami")
+        missing.append(KIRIGAMI_PACKAGE)
     if missing:
         names_of = " (KDE neon package names)" if ctx.guide().neon else ""
         fix = ctx.guide().packages(missing)

@@ -6,9 +6,10 @@ import argparse
 import os
 import sys
 from collections.abc import Mapping, Sequence
+from importlib import resources
 from pathlib import Path
 
-from . import __version__, doctor, install, manage, probe, selfupdate, status, versions
+from . import __version__, advice, doctor, install, manage, probe, selfupdate, status, versions
 from .apps import APPS
 from .components import COMPONENTS, UsageError
 from .context import Context
@@ -59,6 +60,7 @@ def run(argv: Sequence[str], environ: Mapping[str, str], make=Context.from_envir
     options = _parser().parse_args(argv)
     if options.command == "health":
         versions.packaged()
+        advice.check(resources.files(__package__) / "data")
         print(__version__)
         return 0
     if options.command == "probe":

@@ -115,7 +115,9 @@ def libraries(ctx: Context, installed: list[Component]) -> None:
     """What `doctor` says about the libraries the installed screens need (KDE Bigscreen UI).
     Printed only: never a failure, never installed here, and nothing when no screen needs one."""
     found = Findings()
-    bigscreen_ui.diagnose(ctx, installed, found)
+    with ctx.guarded():
+        bigscreen_ui.diagnose(ctx, installed, found)
+    advice.faults(ctx, found)
     advice.tell(ctx, found)
 
 

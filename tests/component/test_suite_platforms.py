@@ -3,6 +3,7 @@
 
 import ast
 import json
+import shutil
 from pathlib import Path
 
 import pytest
@@ -118,6 +119,103 @@ def test_enforced_updates(tmp_path, release_server):
     tv.has(facts)
     assert manage.update(tv.ctx, "couchside") == 1
     assert manage.update(tv.ctx, None) == 0
+
+
+@pytest.mark.parametrize("said", ["", "0", "false", "no", "off", "OFF", "2", "enforce"])
+def test_what_does_not_turn_enforcement_on(tmp_path, release_server, said):
+    tv = television(tmp_path, release_server)
+    assert not tv.ctx.enforce
+    tv.ctx.system.environ["BIGSCREEN_SUITE_ENFORCE"] = said
+    assert not tv.ctx.enforce
+
+
+@pytest.mark.parametrize("said", ["1", "true", "yes", "on", " On "])
+def test_what_turns_enforcement_on(tmp_path, release_server, said):
+    tv = television(tmp_path, release_server)
+    tv.ctx.system.environ["BIGSCREEN_SUITE_ENFORCE"] = said
+    assert tv.ctx.enforce
+
+
+# A fault in the advice itself.
+
+
+def _data(tmp_path, **files) -> Path:
+    """The suite's data folder with other contents in some files."""
+    folder = tmp_path / "data"
+    shutil.copytree(SOURCE / "data", folder)
+    for name, text in files.items():
+        (
+            folder / {"requirements": "requirements.json", "capabilities": "capabilities.toml"}[name]
+        ).write_text(text)
+    return folder
+
+
+def _unnamed() -> str:
+    """Declarations that ask for a capability nobody named, and forget one altogether."""
+    raw = json.loads((SOURCE / "data/requirements.json").read_text())
+    for declaration in raw["declarations"]:
+        for item in declaration["requires"]:
+            if item["remedy"]["kind"] in ("package", "build"):
+                item["remedy"]["capabilities"] = ["something-new"]
+            elif item["remedy"]["kind"] == "text":
+                del item["remedy"]["text"]
+    return json.dumps(raw)
+
+
+FAULTY = {
+    "garbled requirements": {"requirements": "{"},
+    "requirements of a later form": {"requirements": '{"schema": 9}'},
+    "garbled capabilities": {"capabilities": "[[["},
+    "remedies that cannot be worded": {"requirements": _unnamed()},
+    "both": {"requirements": "[]", "capabilities": "schema = 1"},
+}
+
+
+@pytest.mark.parametrize("enforced", [False, True])
+@pytest.mark.parametrize("files", FAULTY.values(), ids=FAULTY)
+def test_a_fault_in_the_advice_stops_nothing(tmp_path, release_server, files, enforced):
+    tv = television(tmp_path, release_server)
+    tv.ctx.data = _data(tmp_path, **files)
+    # Something is missing for everything, so everything has to be worded.
+    tv.has({**platforms.look("neon")["facts"], "init": {"user_manager": probe.fact("none")}})
+    wrong = "requirements" in files and "something-new" not in files["requirements"]
+    if enforced and wrong:
+        refusing(tv)
+    tv.ctx.system.environ["BIGSCREEN_REMOTE_GROUPS"] = "tv input"
+    assert install.install(tv.ctx, None, True, None, "stremio-tv") == 0
+    assert len(tv.installs()) == 5
+    assert manage.update(tv.ctx, None) == 0
+    assert doctor.doctor(tv.ctx) in (0, 1)
+    said = [line for line in tv.text.splitlines() if "this is a fault in the suite" in line]
+    assert len(said) == len(set(said)) >= 1, "each fault once"
+    assert said[0].startswith("warning: bigscreen-suite: ")
+    assert manage.uninstall(tv.ctx, None) == 0
+
+
+def test_doctor_says_what_it_could_not_tell(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, "glance", True, None)
+    tv.ctx.data = _data(tmp_path, requirements="{")
+    (finding,) = [f for f in findings(tv) if f["code"] == "suite.advice-failed"]
+    assert (finding["level"], finding["component"]) == ("warning", "bigscreen-suite")
+    assert {about["state"] for about in json.loads(tv.text)["components"].values()} == {"unknown"}
+
+
+def test_the_steps_for_root_are_named_without_any_facts(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    tv.ctx.system.environ.update(
+        BIGSCREEN_REMOTE_GROUPS="tv", BIGSCREEN_PROBE_FACTS=str(tmp_path / "none.json")
+    )
+    assert install.install(tv.ctx, "remote", True, None) == 0
+    assert "sudo usermod -aG input" in tv.text
+    assert "it needs these steps as root first" in tv.text
+
+
+@pytest.mark.parametrize("files", FAULTY.values(), ids=FAULTY)
+def test_the_health_check_refuses_a_release_with_such_data(tmp_path, files):
+    advice.check(SOURCE / "data")
+    with pytest.raises(Exception):  # noqa: B017 - any of them ends `health`
+        advice.check(_data(tmp_path, **files))
 
 
 # Doctor.
@@ -298,10 +396,10 @@ def test_a_read_only_usr_is_never_built_into(tmp_path, release_server):
 def test_qtpaths_is_named_as_this_system_calls_it(tmp_path):
     tree = platforms.Tree(tmp_path)
     environ = platforms.fedora(tmp_path)
-    assert bigscreen_ui._qtpaths(probe.Host(environ)) == "qtpaths-qt6"
+    assert bigscreen_ui._qtpaths(platforms.Asked(environ)) == "qtpaths-qt6"
     tree.remove("/usr/bin/qtpaths-qt6")
     platforms.qtpaths(tree, "/usr/lib64/qt6/bin/qtpaths6", "/usr/lib64/qt6/qml", "/usr/lib64")
-    assert bigscreen_ui._qtpaths(probe.Host(environ)) == "/usr/lib64/qt6/bin/qtpaths6"
+    assert bigscreen_ui._qtpaths(platforms.Asked(environ)) == "/usr/lib64/qt6/bin/qtpaths6"
 
 
 # The bridge's status through whatever D-Bus client there is.

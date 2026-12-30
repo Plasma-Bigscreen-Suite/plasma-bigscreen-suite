@@ -265,16 +265,20 @@ def diagnose(ctx: Context) -> Findings:
         _qt(ctx, component, found)
         if component.key == "remote":
             _remote(ctx, found)
-        advice.explain(ctx, component.repo, advice.verdict(ctx, component.repo, True), found)
-        advice.programs(ctx, component.repo, component.data(ctx.paths) / "current/bin", found)
+        with ctx.guarded():
+            advice.explain(ctx, component.repo, advice.verdict(ctx, component.repo, True), found)
+        with ctx.guarded():
+            advice.programs(ctx, component.repo, component.data(ctx.paths) / "current/bin", found)
     _bridge(ctx, running, found)
     bigscreen_ui.diagnose(ctx, installed, found)
     for app in APPS:
         app.diagnose(ctx, found)
         if app.installed(ctx) is not None:
-            advice.explain(ctx, app.key, advice.verdict(ctx, app.repo, True), found)
+            with ctx.guarded():
+                advice.explain(ctx, app.key, advice.verdict(ctx, app.repo, True), found)
     if selfupdate.installed(ctx) is not None:
         _suite(ctx, found)
+    advice.faults(ctx, found)
     return found
 
 
@@ -300,7 +304,7 @@ def report(ctx: Context, found: Findings) -> dict:
     components = {}
     for item in (*COMPONENTS, *APPS):
         have = item.installed(ctx.paths) if isinstance(item, Component) else item.installed(ctx)
-        judged = advice.verdict(ctx, item.repo, have is not None)
+        judged = advice.judge(ctx, item.repo, have is not None)
         components[item.repo] = {
             "installed": have,
             "state": judged.state,
@@ -329,6 +333,7 @@ def _platform(ctx: Context) -> None:
 
 
 def doctor(ctx: Context, as_json: bool = False, verbose: bool = False) -> int:
+    ctx.facts()  # a wrong stand-in for them is said at once (probe.ProbeError)
     found = diagnose(ctx)
     if as_json:
         ctx.out(json.dumps(report(ctx, found), indent=2))

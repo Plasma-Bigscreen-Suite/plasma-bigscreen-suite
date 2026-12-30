@@ -167,7 +167,7 @@ class Runit(Native):
             if time.monotonic() >= until:
                 return 1
             time.sleep(0.1)
-        return self._sv("start", spec)
+        return self._sv("up", spec)
 
     @staticmethod
     def _script(path: Path, command: str) -> None:
@@ -206,10 +206,11 @@ class Runit(Native):
 
     def _begin_service(self, spec: Spec) -> int:
         # After a stop and a start, not sv's restart: `ended` would keep a program down that ends well
-        # when it is told to.
+        # when it is told to. `up` does not wait as `start` does, which fails for a program that ends at
+        # once: whether it stays up is judged afterwards, as with the other backends.
         self._ends(spec).unlink(missing_ok=True)
         self._starting(spec)
-        return self._sv("start", spec)
+        return self._sv("up", spec)
 
     def _stop(self, spec: Spec) -> int:
         return self._sv("stop", spec) if self._ours(spec) else 0

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -106,6 +107,8 @@ def tv():
             for log in sorted((television.home / ".local/share/bigscreen-suite/state/log").glob("*.log")):
                 print(f"{log.name}:\n{log.read_text()}")
             television.run("bigscreen-suite uninstall", None)
+            # What it leaves to the person, and the next test may have the same HOME.
+            shutil.rmtree(television.home / ".local/share/bigscreen-bridge", ignore_errors=True)
             television.session.logout()
             server.close()
 

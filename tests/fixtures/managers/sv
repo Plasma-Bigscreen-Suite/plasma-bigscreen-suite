@@ -98,7 +98,7 @@ if not any(link.is_symlink() and link.readlink() == folder for link in links) an
     sys.exit(1)
 if not state(folder).exists() and not (folder / "down").exists():
     up(folder)
-if verb == "start":
+if verb == "up":
     up(folder)
 elif verb == "down":
     down(folder, wait=False)

@@ -1002,8 +1002,8 @@ Bigscreen shell's private `org.kde.bigscreen` module in a screen that has adopte
   without the import (an older one, or one rolled back) gets no finding.
 - **Where it is found.** Qt's own QML directory (a distribution package, or a build the owner
   installed in `/usr`), or the private prefix `${XDG_DATA_HOME:-~/.local/share}/bigscreen-suite/bigscreen-ui`,
-  whose `lib/<triplet>/qml` the launcher puts on `QML_IMPORT_PATH` only when it exists. A build
-  in the prefix writes `BUILD-INFO` (`commit=`, `qt=`) beside its `qmldir`. Without it (as with
+  whose `lib/<triplet>/qml` (Debian's layout), `lib64/qml` or `lib/qml` the launcher puts on
+  `QML_IMPORT_PATH` only when it exists. A build in the prefix writes `BUILD-INFO` (`commit=`, `qt=`) beside its `qmldir`. Without it (as with
   a plain `/usr` install or a distribution package) only the Qt major and minor version the
   plugin was built for are known, so a patch-level Qt update is not detected.
 
@@ -1087,3 +1087,259 @@ sound output"), with owner `cast`, and ends that interruption when the session e
 by default `false`, so a film stays paused also when the receiver crashes or restarts. This is
 separate from the `Guard` of a decision on the television. Not built yet: it follows the bridge's
 and Stremio TV's releases.
+
+## 15. The capability probe
+
+Additive within version 1. What a television has is found out once, in one place, and everything
+that depends on it reads the answer. No part of the suite decides by a distribution's name.
+
+`src/bigscreen_suite/probe.py` is one file: the Python standard library only, in the syntax of
+Python 3.9, so it runs under the `python3` a system has before that one is known to be new enough.
+It is `bigscreen-suite probe [--json] [--only SECTION,...]`, and the release file
+`bigscreen_probe.py` (section 21).
+
+- **It only reads.** No privileges, no network, nothing written, no window. It asks the system's
+  own tools, five seconds each at most, and never runs a file that was downloaded: another
+  program's needs are read from its ELF header, dynamic section and version tables.
+- **It never fails for what it finds.** A file that is missing, cut off or garbled, a tool that
+  hangs or lies, or an error in one section makes facts `unknown`; the others stay. Exit status 0;
+  2 only for a wrong option or stand-in.
+
+The report (`--json`), schema 1:
+
+```json
+{"schema": 1, "probe_version": "1.0.0", "generated": "2026-12-30T12:00:00Z",
+ "context": {"root_override": null, "user": "tv", "errors": []},
+ "facts": {"qt": {"runtime_version": {"value": "6.12.0", "source": "/usr/lib64/libQt6Core.so.6.12.0",
+                                      "confidence": "exact", "alternatives": [], "note": ""}}}}
+```
+
+A fact is named by its dotted path (`qt.runtime_version`). `value` is a string, a number, a
+boolean, a list, or `null`. `confidence` is one of:
+
+| Confidence | Meaning |
+| --- | --- |
+| `exact` | the authoritative source answered |
+| `derived` | inferred from a file's name, or from a second-hand source |
+| `ambiguous` | sources disagree; `value` is the most trusted one and `alternatives` names the others with their source |
+| `unknown` | nobody answered; `value` is `null`, and only then |
+
+`unknown` is not `false`: `false` means it was looked for and is not there. Sections: `cpu`, `libc`,
+`libraries`, `qt`, `kde`, `session`, `compositor`, `dbus`, `media`, `portals`, `flatpak`, `input`,
+`cec`, `python`, `init`, `packaging`, `security`, `build`. A path never changes its meaning within
+schema 1; paths may be added, and a reader treats one it does not find as `unknown`.
+
+- **Installed is not running.** `kde.bigscreen.installed` is about files. `session.state` is
+  `bigscreen-running`, `bigscreen-installed` (no live session of this user), `other-session-running`
+  or `not-installed`. A user manager keeps the variables of a session that ended, so they count only
+  while the Wayland socket they name exists.
+- **The userland decides, not the kernel.** `cpu.machine` and `libc.*` come from the header of the
+  system's own `python3`: a 32-bit or musl userland is what a program must fit.
+- **`packaging.*` words instructions and decides nothing.** `/etc/os-release` is reported only for
+  that; an absent or unknown one changes no verdict.
+
+Stand-ins: `BIGSCREEN_PROBE_ROOT` (a folder read as `/`, its tools included),
+`BIGSCREEN_PROBE_FACTS` (a file with a report, used instead of looking), `BIGSCREEN_SUITE_LIBDIRS`,
+`BIGSCREEN_REMOTE_GROUPS` and `BIGSCREEN_REMOTE_UINPUT` as before.
+
+## 16. Requirements, verdicts and findings
+
+Additive within version 1. What a component needs is data over the probe's facts. The suite holds
+the declarations of the releases it installs (`src/bigscreen_suite/data/requirements.json`); a
+component release may later carry its own as `requirements.json`, in the same form.
+
+```json
+{"schema": 1, "component": "plasma-glance",
+ "requires": [{"id": "qt", "code": "qt.too-old", "fact": "qt.runtime_version", "min": "6.8.0",
+               "unknown": "require", "why": "it needs Qt 6.8 or newer",
+               "remedy": {"kind": "system-update"}}],
+ "features": [{"id": "video", "title": "cameras and video", "without": "Pictures and text still show.",
+               "requires": [{"id": "multimedia", "code": "qt.no-multimedia",
+                             "fact": "qt.modules.QtMultimedia.present", "is": true,
+                             "why": "that needs Qt Multimedia",
+                             "remedy": {"kind": "package", "capabilities": ["qt6-multimedia"]}}]}]}
+```
+
+- A condition has a `fact` and one of `is`, `in`, `min`, `max_exclusive` (both compare versions:
+  6.8 is 6.8.0) or `matches` (a regular expression), or is one of `all`, `any`, `not` over
+  conditions. Nothing else: the file stays data.
+- No condition may read `packaging.*`. A declaration that does is refused.
+- `unknown`: `assume` (the default: a fact nobody could read counts as met, and the verdict names
+  it) or `require`. `when`: `always` (the default) or `install` (not asked once it is installed).
+- `remedy.kind`: `package` and `build` (with `capabilities`, section 17), `system-update`,
+  `root-step` (with `step`; still to be done by root, so it never changes the verdict), `text`.
+
+The verdict on one component, made from its declaration and the facts alone, never from another
+component's verdict:
+
+| State | Meaning | Installed by default or `--all` | Named with `--only` or `--apps` |
+| --- | --- | --- | --- |
+| `ok` | usable | yes | yes |
+| `limited` | usable with limitations: a feature is lost; it is said what still works | yes | yes |
+| `blocked` | not usable: a requirement is not met | left out (`not supported here`), exit status unchanged | fails with the remedy, exit status 1, nothing downloaded |
+| `unknown` | a requirement that must be known is not | as `blocked` | as `blocked` |
+
+**Advice first.** The last two columns hold with `BIGSCREEN_SUITE_ENFORCE=1`. Without it (unset or
+`0`, the default for now) verdicts are printed and change nothing: everything is installed and
+updated as before, and `doctor` keeps its exit status.
+
+`bigscreen-suite doctor` prints one finding per paragraph, `<level>: <subject>: <text>`. Levels:
+`problem` (something asked for is broken; exit status 1), `warning`, and `limitation` (a feature
+this system cannot offer; exit status 0). `doctor --verbose` begins with what the system is.
+`doctor --json`, schema 1:
+
+```json
+{"schema": 1, "enforced": false,
+ "findings": [{"level": "limitation", "component": "plasma-assist", "feature": "wake-word",
+               "code": "python.no-wheel", "message": "...", "found": "libc.kind=\"musl\"",
+               "wanted": "libc.kind is \"glibc\"",
+               "remedy": {"kind": "text", "lines": ["..."], "needs_root": false, "restart": false}}],
+ "components": {"plasma-assist": {"installed": "0.9.0", "state": "limited", "unmet": [],
+                                 "limited": ["wake-word"], "root_steps": [], "assumed": []}},
+ "platform": {"libc.kind": {"value": "musl", "source": "...", "confidence": "exact",
+                            "alternatives": [], "note": ""}}}
+```
+
+`remedy.kind` may also be `command`: lines to run as they are. Programs match on `code`, never on
+the text. A code keeps its meaning for ever; new ones may be added:
+
+| Code | Meaning |
+| --- | --- |
+| `python.too-old` | `python3` is older than the component needs |
+| `python.no-venv` | `python3 -m venv` cannot make an environment |
+| `python.no-evdev` | the `evdev` module is absent and cannot be compiled |
+| `python.no-wheel` | a library a feature needs is not published for this C library or processor |
+| `dbus.no-session-bus` | the session's D-Bus does not answer |
+| `service.no-user-manager` | no user service manager the releases support answers |
+| `service.no-timers` | nothing here starts a nightly update |
+| `service.failed` | the component's service has failed |
+| `service.not-running` | the component's service is not active |
+| `update.timer-missing` | an update timer is not installed |
+| `update.timer-disabled` | the setting says on and the timer is disabled |
+| `update.off` | automatic updates are off |
+| `update.failed-health-check` | a release of the suite was tried and not kept |
+| `files.wrong-owner` | a component's folder belongs to another user |
+| `files.too-open` | other users can read a secret or a private folder |
+| `kde.bigscreen-missing` | Plasma Bigscreen is not installed, or not completely |
+| `kde.kwin-missing` | KWin on Wayland is not there to ask |
+| `kde.layershellqt-missing` | LayerShellQt for Qt 6 is not installed |
+| `kde.no-kscreen-doctor` | `kscreen-doctor` is not installed |
+| `compositor.no-idle-notify` | KWin is too old to report that nobody is there |
+| `qt.too-old` | Qt is older than the component's floor |
+| `qt.older-than-build` | the installed programs were built for a newer Qt |
+| `qt.no-multimedia` | Qt Multimedia's QML module is not installed |
+| `qt.no-wayland-client` | Qt's Wayland client library is not installed |
+| `qt.no-qml-runner` | Qt's `qml` program is not installed |
+| `qt.private-api-tag` | a program needs Qt's private symbols under a version name this Qt lacks |
+| `binary.no-program` | no released program fits, and the tools to build one are missing |
+| `binary.no-overlay` | Assist's overlay is not installed |
+| `binary.unreadable` | a program file is damaged or cut off |
+| `binary.system-unknown` | this system's own programs cannot be read, so nothing can be compared (never a finding) |
+| `binary.machine-mismatch` | a program is for another processor |
+| `binary.libc-mismatch` | a program is for another C library, also when a compatibility layer is installed |
+| `binary.loader-missing` | the loader a program names does not exist |
+| `binary.library-missing` | a library a program names is not installed |
+| `binary.version-missing` | a library lacks a version a program needs |
+| `input.uinput-denied` | `/dev/uinput` or the `input` group is still to be opened by root |
+| `cec.no-client` | `cec-client` is not installed |
+| `media.no-mixer` | neither `wpctl` nor `pactl` is installed |
+| `media.no-pipewire-tools` | `pw-record`, `pw-play` or `wpctl` is missing |
+| `media.no-vaapi` | no graphics device this user may use |
+| `flatpak.missing` | Flatpak is not installed |
+| `bridge.no-answer` | the bridge does not answer on the session bus |
+| `bridge.too-old` | the bridge predates the component list |
+| `bridge.component-unseen` | a component runs and the bridge does not see it |
+| `app.no-bundle` | the application has no release for this processor |
+| `app.not-tested-version` | another release than the tested one is installed |
+| `app.no-bridge-control` | the bridge cannot control the application |
+| `app.wrong-repository` | the application updates from an address that is no longer its own |
+| `app.no-system-flatpak` | VacuumTube is not installed for the whole system |
+| `app.other-version` | the Bigscreen Bridge build is for another VacuumTube version |
+| `app.not-built` | the Bigscreen Bridge build was not made yet |
+| `bigscreen-ui.missing` | KDE Bigscreen UI is not installed |
+| `bigscreen-ui.qt-changed` | KDE Bigscreen UI was built for another Qt |
+| `bigscreen-ui.not-tested-version` | KDE Bigscreen UI is another version or commit than the pin |
+| `bigscreen-ui.qt-too-old` | Qt is older than KDE Bigscreen UI needs |
+| `bigscreen-ui.frameworks-missing` | KDE Frameworks parts are missing |
+| `bigscreen-ui.frameworks-too-old` | KDE Frameworks is older than KDE Bigscreen UI needs |
+
+## 17. Capabilities and package instructions
+
+Additive within version 1. What a remedy asks for is a **capability**, not a package:
+
+`python`, `python-venv`, `python-headers`, `c-compiler`, `cxx-compiler`, `cmake`, `git`,
+`gettext`, `extra-cmake-modules`, `qt6-base-dev`, `qt6-declarative-dev`, `qt6-multimedia`,
+`qt6-multimedia-dev`, `qt6-wayland`, `qt6-wayland-dev`, `layer-shell-qt`, `layer-shell-qt-dev`,
+`qml-runner`, `cec-client`, `kscreen-doctor`, `wireplumber`, `pipewire-tools`, `flatpak`,
+`plasma-bigscreen`, `kf6-kirigami`, `kf6-kirigami-dev`, `kf6-ki18n`, `kf6-ki18n-dev`,
+`kf6-kcolorscheme`, `kf6-kcolorscheme-dev`, `kf6-kcoreaddons`, `kf6-kcoreaddons-dev`,
+`kf6-kconfig`.
+
+`src/bigscreen_suite/data/capabilities.toml` (schema 1) gives each a title, the project's own
+address, and its package in each family of names: `deb` (KDE neon), `deb-debian`, `rpm-fedora`,
+`rpm-suse`, `apk`, `pacman`, `xbps`, `portage`, `nix`. `verified` says how and when a family's
+names were checked; a name that was not is printed with a remark.
+
+- Instructions are **printed, never run**. They are in the words of the package manager that owns
+  Plasma Bigscreen here (`packaging.primary`), with `sudo`, `doas` or "as root" as the system has.
+- A system built from an image or a configuration (`packaging.system_kind`: `nixos`, `bootc`,
+  `ostree`, `transactional`, `image`) gets its own way, and is never told to install into `/usr`.
+- A system nobody described gets the list of what is missing with each project's address. It is
+  as supported as the others: only the wording is poorer.
+- No instruction weakens a signature check or adds a third party's repository.
+
+## 18. Which released program fits
+
+Additive within version 1. For components with compiled programs (Glance, Ambient, Assist's overlay).
+
+- `<name>-<version>-x86_64.tar.gz` stays what it is, x86_64 with glibc, and is published for ever:
+  released updaters fetch exactly that name. Other builds are
+  `<name>-<version>-<machine>-<libc>.tar.gz` (`aarch64-glibc`, `x86_64-musl`, `aarch64-musl`), with
+  a further suffix only when one Qt's private symbols make a second build unavoidable.
+- A release may list its builds in `artifacts.json` (schema 1, in `SHA256SUMS`): for each, `asset`,
+  `sha256`, `target` (`machine`, `bits`, `endianness`, `libc.kind`, `libc.min`, `cpu_level`),
+  `loader`, `needs` (`soname`, `versions`) and `qt` (`min`, `private_api`, `plugins`). It is made
+  from the built files, never by hand. A release without it has the one build its old name says.
+- **The file is the fact.** Before a downloaded program is run for the first time it is compared
+  with the system from the file alone (`incompatibilities` in the probe): processor, word size, C
+  library, loader, every library it names, every version it needs from them, and the version name
+  of Qt's private symbols. Each reason is one of the `binary.*` codes or `qt.private-api-tag`.
+- A compatibility layer such as gcompat never makes a program for another C library fit.
+- When nothing fits, the component is built from the release's source, here; when the tools for
+  that are missing, the verdict is `blocked` with their names. Nothing is installed for it.
+
+Read by `doctor` for installed programs today; the installers follow in their own releases.
+
+## 19. Services and timers
+
+Additive within version 1; the names every later implementation uses. Releases so far use systemd
+only, and on systemd nothing changes: the same unit files under the same names.
+
+A service is described once: its program and arguments, environment, restart policy (`on-failure`,
+delay, limit), what it starts after (the session, PipeWire, the network) and its D-Bus name. What
+runs it is a backend, the first that is available: `systemd-user`, `dinit-user`, `runit-user`,
+`xdg-supervisor` (started by the desktop's autostart), else `none`. A backend can `install`,
+`enable`, `disable`, `start`, `stop`, `restart` and `remove` a service, tell its `state`
+(`installed`, `enabled`, `active`: `active`, `inactive`, `failed`, `unknown`) and say where its
+messages are. A timer is a daily time with a spread, runs a missed run later, runs once after the
+session starts, and can be triggered now.
+
+The probe reports what there is: `init.user_manager` (`systemd`, `dinit`, `runit`, `none`),
+`init.timers` and `init.autostart`.
+
+## 20. The automatic-update setting
+
+Additive within version 1. Everything that shows or changes the setting goes through two calls:
+`auto_update_enabled()` and `set_auto_update(enabled)`.
+
+- With systemd they read and set whether the component's update timer is enabled, exactly as
+  section 11 and the settings screens have it today. Nothing is stored elsewhere and nothing moves.
+- Every other backend keeps the setting in a file of its own beside its schedule.
+- `--no-auto-update` is `set_auto_update(false)`. The bridge keeps its own `update.auto`.
+
+## 21. One probe, copied
+
+Additive within version 1. A component's installer that needs the probe before the suite is there
+carries a copy of `bigscreen_probe.py`. The copy is a file of a suite release, unchanged, and the
+repository records the release and the file's SHA-256 beside it; its CI compares them. A fix is made
+here and copied again, never made in the copy.

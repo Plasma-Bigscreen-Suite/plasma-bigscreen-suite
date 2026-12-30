@@ -19,6 +19,7 @@ session or a real Flatpak installation.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -229,3 +230,38 @@ def test_applications_chosen_through_the_environment(tmp_path, releases):
     assert installs(env) == ["plasma-glance 1.0.0 args= pin=v1.0.0"]
     assert "couchside: installed" in done.stdout.splitlines()
     assert list(flatpak_state(env)["user"]) == ["io.github.shreyasajj.Couchside"]
+
+
+def test_the_probe_is_released_as_one_file(tmp_path, releases):
+    _, folders = releases
+    probe = folders["1.0.0"] / "bigscreen_probe.py"
+    sums = (folders["1.0.0"] / "SHA256SUMS").read_text()
+    assert f"{hashlib.sha256(probe.read_bytes()).hexdigest()}  bigscreen_probe.py\n" in sums
+    env = {"HOME": str(tmp_path), "PATH": os.environ["PATH"]}
+    done = subprocess.run(
+        [sys.executable, "-I", str(probe), "--json", "--only", "cpu"],
+        env=env,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert list(json.loads(done.stdout)["facts"]) == ["cpu"]
+
+
+def test_get_sh_with_a_sha256sum_that_knows_no_options(tmp_path, releases):
+    server, folders = releases
+    publish_suite(server, folders["1.0.0"], "1.0.0")
+    env = television(tmp_path, server)
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    (tools / "sha256sum").write_text(
+        '#!/bin/sh\n[ $# = 0 ] || { echo "sha256sum: unrecognized option: $1" >&2; exit 1; }\n'
+        f'exec "{sys.executable}" -c "import hashlib, sys\n'
+        "print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest() + '  -')\"\n"
+    )
+    (tools / "sha256sum").chmod(0o755)
+    env["PATH"] = f"{tools}:{env['PATH']}"
+    line = LINE.format(url=server.url, org=ORGANIZATION, repo=SUITE)
+    shell(f"{line} -s -- --only glance", env)
+    assert [run.split()[0] for run in installs(env)] == ["plasma-glance"]

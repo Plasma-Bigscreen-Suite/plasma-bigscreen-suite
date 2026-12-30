@@ -72,6 +72,9 @@ def _parser() -> argparse.ArgumentParser:
     # What runit, dinit and the desktop's autostart start.
     commands.add_parser("run").add_argument("name")
     commands.add_parser("session")
+    one = commands.add_parser("ended")
+    one.add_argument("name")
+    one.add_argument("code")
     return parser
 
 
@@ -115,6 +118,8 @@ def run(argv: Sequence[str], environ: Mapping[str, str], make=Context.from_envir
             return supervise(ctx, options.timers)
         if options.command == "run":
             return run_service(ctx, options.name)
+        if options.command == "ended":
+            return service.ended(ctx, options.name, options.code)
         if options.command == "session":
             return service.begin_session(ctx)
         return selfupdate.maintain(ctx)

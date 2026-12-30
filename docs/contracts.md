@@ -1404,7 +1404,7 @@ sees it writes no unit file and calls no `systemctl`. It leaves `services.json` 
 - `name` is the component's, or begins with it and a dash. With a `schedule` it is a job. Everything
   but `name` and `program` may be left out; unknown keys are ignored; a wrong value refuses the file.
 - `restart.when`: `on-failure`, `always` or `no`; after `delay` seconds, at most `limit` starts within
-  `within` seconds, then it is `failed`.
+  `within` seconds, then it is `failed`. runit has a pause of its own, one second.
 - `after`: `session` waits for the graphical session, whose variables it gets, and ends or restarts
   with it; `pipewire` waits for its socket, 30 seconds at most; `network` is only a remark, because
   nothing without root can wait for it: the program is started again when it fails.
@@ -1420,8 +1420,8 @@ stay up. Whatever a script did with `systemctl --user`, it does with
 under the names systemd has (`plasma-glance.service`, `plasma-glance-update.timer`). It works on every
 backend, systemd too. Exit status: 0 done (`status`: active), 1 not done, 2 a wrong command line, 3
 (`status`) not active, 4 (`status`, `auto-update`) not installed. `enable`, `start` and `restart` read
-the component's `services.json` again first, so an updater replaces it, restarts, asks for the status,
-and goes back to the release before when that is not 0.
+the component's `services.json` again first, so an updater replaces it, restarts, asks for the status
+until it is 0 or some seconds have passed, and goes back to the release before when it is not.
 
 **What the suite keeps**, on every backend but systemd: `~/.local/share/bigscreen-suite/services/`
 (a description per service, and `settings.json` with what is enabled), `state/log/<name>.log` (what a

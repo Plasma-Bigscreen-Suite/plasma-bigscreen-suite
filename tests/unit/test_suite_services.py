@@ -661,7 +661,7 @@ def test_what_a_stored_backend_must_have(tmp_path):
         with pytest.raises(NotImplementedError):
             getattr(Native(ctx), name)(item)
     with pytest.raises(NotImplementedError):
-        Native(ctx)._control("start", item)
+        Native(ctx)._begin_service(item)
     for name in ("_written", "_begin", "_finish"):
         with pytest.raises(NotImplementedError):
             getattr(Stored(ctx), name)()

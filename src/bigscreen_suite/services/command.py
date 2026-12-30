@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 
 from ..components import UsageError
-from .native import Native
+from .native import Native, Runit
 
 VERBS = ("enable", "disable", "start", "stop", "restart", "status", "auto-update")
 
@@ -43,10 +43,16 @@ def command(ctx, verb: str, name: str, value: str | None, as_json: bool) -> int:
         ctx.out(f"{name}: {unit.active}, {unit.file or 'started by its timer'} ({backend.name})")
     if unit.missing:
         return 4
-    return 0 if unit.active in ("active", "activating") else 3
+    return 0 if unit.active == "active" else 3
 
 
 def begin_session(ctx) -> int:
     """What the desktop's autostart runs where runit or dinit has the services."""
     backend = ctx.services
     return backend.begin_session(ctx.system.environ) if isinstance(backend, Native) else 0
+
+
+def ended(ctx, name: str, code: str) -> int:
+    """What runit runs when a service ended: `code` is its exit status, -1 when a signal ended it."""
+    backend = ctx.services
+    return backend.ended(name, int(code)) if isinstance(backend, Runit) else 0

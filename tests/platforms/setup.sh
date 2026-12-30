@@ -6,7 +6,7 @@
 set -eu
 
 if command -v dnf >/dev/null; then
-    dnf install -y --setopt=install_weak_deps=False util-linux procps-ng curl openssl dbus-daemon \
+    dnf install -y --setopt=install_weak_deps=False util-linux curl openssl dbus-daemon \
         plasma-bigscreen qt6-qtbase-devel qt6-qtdeclarative layer-shell-qt kf6-kirigami flatpak
 elif command -v apk >/dev/null; then
     # busybox stays what sh, sha256sum, grep and mktemp are.

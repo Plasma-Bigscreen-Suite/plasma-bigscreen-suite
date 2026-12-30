@@ -17,6 +17,7 @@ from .spec import Spec, SpecError
 from .store import Store
 
 SETTLE = 3.0  # seconds a service is watched after it was started, for one that ends at once
+STARTING = 10  # and at most as many more while it has not started yet
 
 
 def quoted(text: str) -> str:
@@ -201,13 +202,17 @@ class Stored(Backend):
         return done and not failed
 
     def _settled(self, services: list[Spec]) -> list[str]:
-        """The services that failed while being watched for a moment."""
-        until = time.monotonic() + self.settle
-        failed: list[str] = []
-        while services and not failed and time.monotonic() < until:
+        """The services that failed while being watched for a moment; longer while one is only about
+        to run, because it may be on its way to failing."""
+        begun = time.monotonic()
+        while services:
             time.sleep(0.1)
-            failed = [spec.service for spec in services if self._state(spec) == "failed"]
-        return failed
+            states = {spec.service: self._state(spec) for spec in services}
+            failed = [name for name, now in states.items() if now == "failed"]
+            passed = time.monotonic() - begun
+            if failed or passed >= self.settle + (STARTING if "activating" in states.values() else 0):
+                return failed
+        return []
 
     def _drop(self, spec: Spec) -> None:
         if spec.schedule is None:

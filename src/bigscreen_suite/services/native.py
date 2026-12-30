@@ -14,7 +14,7 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from .. import probe
+from .. import probe, state
 from . import session
 from .spec import Restart, Spec
 from .stored import Stored, quoted
@@ -47,8 +47,8 @@ class Native(Stored):
         """Whether its files are."""
         raise NotImplementedError
 
-    def _control(self, verb: str, spec: Spec) -> int:
-        """start or restart, with its files there."""
+    def _begin_service(self, spec: Spec) -> int:
+        """Start it, with its files there."""
         raise NotImplementedError
 
     def _start(self, spec: Spec) -> int:
@@ -59,13 +59,26 @@ class Native(Stored):
 
     def _begun(self, verb: str, spec: Spec) -> int:
         if self._here(spec):
-            return self._control(verb, spec)
+            if verb == "restart":
+                self._stop(spec)
+            return self._begin_service(spec)
         return self._write(spec, self.store.enabled(spec.service))
 
     def _state(self, spec: Spec) -> str:
         found = self._raw_state(spec)
-        waits = found == "active" and (self.runtime / f"{WAITING}{spec.name}").exists()
-        return "inactive" if waits else found
+        if found == "active" and self._waiting(spec).exists():
+            # `run` has not become the service yet: it waits for the session, or is about to.
+            return "activating" if session.handed_over(self.runtime) else "inactive"
+        return found
+
+    def _waiting(self, spec: Spec) -> Path:
+        """There from the moment it is to be started until `run` becomes the service."""
+        return self.runtime / f"{WAITING}{spec.name}"
+
+    def _starting(self, spec: Spec) -> None:
+        if spec.name != TIMERS:
+            session.private(self.runtime)
+            self._waiting(spec).touch()
 
     def _linked(self, spec: Spec, enabled: bool) -> int:
         if enabled:
@@ -103,7 +116,8 @@ class Native(Stored):
 
 
 class Runit(Native):
-    """A folder per service, linked into the folder a per-user runsvdir watches."""
+    """A folder per service, linked into the folder a per-user runsvdir watches. runit starts what
+    ended again after a second, whatever happened; its `finish` script asks `ended` first."""
 
     name = "runit-user"
 
@@ -133,11 +147,12 @@ class Runit(Native):
     def _write(self, spec: Spec, always: bool = True) -> int:
         folder, link = self._folder(spec), self._watched() / spec.name
         folder.mkdir(parents=True, exist_ok=True)
-        run = folder / "run"
-        run.write_text(
-            f"#!/bin/sh\nexec {' '.join(quoted(part) for part in self._command(spec))}\n", encoding="utf-8"
-        )
-        run.chmod(0o755)
+        self._ends(spec).unlink(missing_ok=True)
+        self._starting(spec)
+        self._script(folder / "run", " ".join(quoted(part) for part in self._command(spec)))
+        if spec.name != TIMERS:
+            words = ("/usr/bin/env", "python3", str(self.ctx.paths.program), "ended", spec.name)
+            self._script(folder / "finish", " ".join(quoted(part) for part in words) + ' "$1"')
         down = folder / "down"  # with it, runit starts the service only when asked
         down.unlink(missing_ok=True) if always else down.touch()
         if not self._ours(spec):
@@ -154,15 +169,47 @@ class Runit(Native):
             time.sleep(0.1)
         return self._sv("start", spec)
 
+    @staticmethod
+    def _script(path: Path, command: str) -> None:
+        path.write_text(f"#!/bin/sh\nexec {command}\n", encoding="utf-8")
+        path.chmod(0o755)
+
+    def _ends(self, spec: Spec) -> Path:
+        """Where `ended` counts."""
+        return self.runtime / f"ended-{spec.name}.json"
+
+    def ended(self, name: str, code: int) -> int:
+        """What `finish` runs: whether runit may start the service again, by its own rule. Also run
+        after a stop, when nothing is started again anyway."""
+        spec = self.store.specs().get(name)
+        if spec is None:
+            return 1
+        rule, now = spec.restart, time.time()
+        ends = state.read(self._ends(spec)).get("ends", [])
+        ends = [*(end for end in ends if now - rule.within < end <= now), now]
+        failed = code != 0 and (rule.when == "no" or len(ends) >= rule.limit)
+        state.write(self._ends(spec), {"ends": ends, "failed": failed})
+        if failed or (rule.when != "always" and code == 0) or len(ends) >= rule.limit:
+            self._waiting(spec).unlink(missing_ok=True)
+            self.ctx.system.quiet(["sv", "down", str(self._folder(spec))])
+        else:
+            self._starting(spec)
+        return 0
+
     def _forget(self, spec: Spec) -> None:
+        self._ends(spec).unlink(missing_ok=True)
         if self._ours(spec):
             self._sv("stop", spec)
             (self._watched() / spec.name).unlink()
         self._sv("exit", spec)
         shutil.rmtree(self._folder(spec), ignore_errors=True)
 
-    def _control(self, verb: str, spec: Spec) -> int:
-        return self._sv(verb, spec)
+    def _begin_service(self, spec: Spec) -> int:
+        # After a stop and a start, not sv's restart: `ended` would keep a program down that ends well
+        # when it is told to.
+        self._ends(spec).unlink(missing_ok=True)
+        self._starting(spec)
+        return self._sv("start", spec)
 
     def _stop(self, spec: Spec) -> int:
         return self._sv("stop", spec) if self._ours(spec) else 0
@@ -171,7 +218,9 @@ class Runit(Native):
         said = self.ctx.system.output(["sv", "status", str(self._folder(spec))]) or ""
         if said.startswith("run:"):
             return "active"
-        return "failed" if "want up" in said else "inactive"
+        if state.read(self._ends(spec)).get("failed"):
+            return "failed"
+        return "activating" if "want up" in said or said.startswith("finish:") else "inactive"
 
 
 class Dinit(Native):
@@ -216,7 +265,10 @@ class Dinit(Native):
             self._dinitctl("unload", spec.name)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text, encoding="utf-8")
-        return self._dinitctl("enable" if always else "start", spec.name)
+        # What is enabled already it refuses to enable.
+        self._starting(spec)
+        linked = (self._folder() / "boot.d" / spec.name).is_symlink()
+        return self._dinitctl("enable" if always and not linked else "start", spec.name)
 
     def _forget(self, spec: Spec) -> None:
         path = self._folder() / spec.name
@@ -226,9 +278,8 @@ class Dinit(Native):
             (self._folder() / "boot.d" / spec.name).unlink(missing_ok=True)
             path.unlink()
 
-    def _control(self, verb: str, spec: Spec) -> int:
-        if verb == "restart":
-            self._dinitctl("stop", spec.name)
+    def _begin_service(self, spec: Spec) -> int:
+        self._starting(spec)
         return self._dinitctl("start", spec.name)
 
     def _stop(self, spec: Spec) -> int:

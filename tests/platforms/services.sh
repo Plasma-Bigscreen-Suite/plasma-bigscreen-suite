@@ -20,7 +20,7 @@ packages() {
     case $manager in
         systemd)
             dnf install -y --setopt=install_weak_deps=False systemd systemd-pam dbus-broker sudo python3 curl openssl \
-                procps-ng util-linux git
+                util-linux git
             ;;
         runit)
             xbps-install -Syu xbps
@@ -67,7 +67,7 @@ relogin() {
             ;;
         dinit)
             dinitctl --user shutdown 2>/dev/null || true
-            while pgrep -u 1000 -f '^dinit --user' >/dev/null; do sleep 0.2; done
+            while dinitctl --user list >/dev/null 2>&1; do sleep 0.2; done
             # What Chimera's own user services provide: a `boot` that starts what is enabled.
             mkdir -p /home/tv/.config/dinit.d/boot.d
             printf 'type = internal\nwaits-for.d: boot.d\n' >/home/tv/.config/dinit.d/boot

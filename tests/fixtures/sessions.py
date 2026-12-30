@@ -71,6 +71,12 @@ class Session:
 
 def processes(marker: str) -> list[int]:
     """The processes whose command line has `marker` (a private folder's name)."""
-    done = subprocess.run(["ps", "-A", "-o", "pid=,args="], capture_output=True, text=True, check=True)
-    rows = (line.strip().split(None, 1) for line in done.stdout.splitlines())
-    return [int(r[0]) for r in rows if len(r) == 2 and marker in r[1] and int(r[0]) != os.getpid()]
+    if Path("/proc/self/cmdline").exists():
+        rows = []
+        for path in Path("/proc").glob("[0-9]*/cmdline"):
+            with suppress(OSError):  # it ended meanwhile
+                rows.append((path.parent.name, path.read_bytes().decode(errors="replace")))
+    else:
+        done = subprocess.run(["ps", "-A", "-o", "pid=,args="], capture_output=True, text=True, check=True)
+        rows = [line.strip().partition(" ")[::2] for line in done.stdout.splitlines()]
+    return [int(pid) for pid, args in rows if marker in args and int(pid) != os.getpid()]

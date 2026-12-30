@@ -22,8 +22,8 @@ def run(ctx, name: str, execute=os.execvpe, sleep=time.sleep) -> int:
     environ = {**ctx.system.environ, **told}
     folder = session.private(session.runtime(environ, ctx.paths.state))
     waiting = folder / f"{WAITING}{name}"
+    waiting.touch()  # here already, but after a login
     if spec.session:
-        waiting.touch()
         while not (handed := session.handed_over(folder)):
             sleep(1)
         environ.update({**handed, **told})

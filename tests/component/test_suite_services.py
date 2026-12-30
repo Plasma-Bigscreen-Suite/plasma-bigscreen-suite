@@ -1,6 +1,7 @@
 """The backends (docs/contracts.md, section 19), through the commands: real programs under the
 supervisor, and under stand-ins for runit's and dinit's tools that start them for real."""
 
+import dataclasses
 import json
 import os
 import shutil
@@ -173,7 +174,7 @@ def test_an_upgrade_that_does_not_stay_up_goes_back(tv, name):
     assert run(tv, "install", "--only", "glance") == 1
     assert "plasma-glance: its installer failed (exit status 6)" in tv.text
     assert BY_KEY["glance"].installed(tv.ctx.paths) == "1.0.0"
-    assert units(tv, "plasma-glance") == ("active", True)
+    assert sessions.until(lambda: units(tv, "plasma-glance") == ("active", True))
 
 
 @pytest.mark.parametrize("name", OTHERS)
@@ -475,7 +476,7 @@ def test_started_once_is_not_enabled(tv, name):
     assert run(tv, "service", "disable", "plasma-glance.service") == 0
     for verb in ("start", "restart"):
         assert run(tv, "service", verb, "plasma-glance.service") == 0
-        assert units(tv, "plasma-glance")[0] == "active"
+        assert sessions.until(lambda: units(tv, "plasma-glance")[0] == "active")
         assert not tv.ctx.services.unit("plasma-glance.service").enabled
     if name == "runit-user":
         assert (tv.ctx.paths.suite / "services/runit/plasma-glance/down").exists()
@@ -574,6 +575,31 @@ def test_a_new_session_restarts_what_belongs_to_one(tv, name):
     before = len(tv.ran())
     assert run(tv, "session") == 0
     assert sessions.until(lambda: len(tv.ran()) > before)
+
+
+def test_runit_follows_the_rule_for_starting_again(tv):
+    """runit itself would start it for ever, and also after a good end."""
+    tv.on("runit-user")
+    assert run(tv, "install", "--only", "glance") == 0
+    backend, store = tv.ctx.services, tv.ctx.services.store
+    spec = store.specs()["plasma-glance"]  # on-failure, 3 within 30 s
+    downs = lambda: [c for c in _lines(tv.root / "systemd/sv.log") if c.startswith("down ")]  # noqa: E731
+    before = len(downs())
+    for code, down in (("1", 0), ("-1", 0), ("3", 1), ("0", 2)):
+        assert run(tv, "ended", "plasma-glance", code) == 0
+        assert len(downs()) - before == down
+    assert run(tv, "service", "restart", "plasma-glance.service") == 0, "with a clean record"
+    assert sessions.until(lambda: units(tv, "plasma-glance")[0] == "active")
+    before = len(downs())
+    store.put(dataclasses.replace(spec, restart=specs.Restart("always", 1, 9, 30)))
+    assert run(tv, "ended", "plasma-glance", "0") == 0
+    store.put(dataclasses.replace(spec, restart=specs.Restart("no")))
+    assert len(downs()) == before
+    assert run(tv, "ended", "plasma-glance", "1") == 0
+    assert len(downs()) == before + 1
+    assert run(tv, "ended", "nobody", "1") == 1
+    store.put(spec)
+    assert backend.restart("plasma-glance.service") == 0
 
 
 def test_the_bridge_without_an_uninstaller(tv):

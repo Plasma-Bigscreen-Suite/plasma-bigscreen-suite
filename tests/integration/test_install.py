@@ -7,7 +7,9 @@ component releases over local HTTPS. Then, with curl, sh, sha256sum and python3 
 - `curl -fsSL .../releases/latest/download/get.sh | sh` installs everything;
 - running it again changes nothing that is installed;
 - `bigscreen-suite maintain` (what the suite's timer runs) updates the suite from 1.0.0 to 1.0.1;
-- a release that fails its health check (1.0.2) is not kept and 1.0.1 stays in use;
+- a release that fails its health check (1.0.2, and 1.0.3 for what it says about systems) is not
+  kept and 1.0.1 stays in use;
+- all of it once more with the probe looking at this computer instead of recorded facts;
 - a tampered program is refused by get.sh before it runs;
 - `uninstall` removes it all;
 - `... | sh -s -- --all` adds every application: Stremio TV's checked bundle and Couchside's
@@ -22,6 +24,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -44,12 +47,12 @@ SUITE = "plasma-bigscreen-suite"
 LINE = "curl -fsSL {url}/{org}/{repo}/releases/latest/download/get.sh | sh"
 
 
-def build(version: str, out: Path, versions: Path) -> Path:
+def build(version: str, out: Path, versions: Path, source: Path = ROOT) -> Path:
     folder = out / version
     subprocess.run(
         [
             sys.executable,
-            str(ROOT / "packaging/build_release.py"),
+            str(source / "packaging/build_release.py"),
             *("--version", version, "--out", str(folder), "--versions", str(versions)),
         ],
         check=True,
@@ -71,11 +74,20 @@ def releases(tmp_path_factory):
     tested.write_text(publish_components(server))
     broken = root / "broken.toml"
     broken.write_text("schema = 2\n")
+    # A release whose requirements ask for something capabilities.toml does not name.
+    source = root / "source"
+    for name in ("packaging", "src/bigscreen_suite", "get.sh", "versions.toml"):
+        copy = shutil.copytree if (ROOT / name).is_dir() else shutil.copyfile
+        (source / name).parent.mkdir(parents=True, exist_ok=True)
+        copy(ROOT / name, source / name)
+    requirements = source / "src/bigscreen_suite/data/requirements.json"
+    requirements.write_text(requirements.read_text().replace('"cxx-compiler"', '"no-such-thing"'))
     dist = Path(os.environ["BIGSCREEN_SUITE_DIST"]) if os.environ.get("BIGSCREEN_SUITE_DIST") else None
     folders = {
         "1.0.0": dist / "1.0.0" if dist else build("1.0.0", root / "dist", tested),
         "1.0.1": dist / "1.0.1" if dist else build("1.0.1", root / "dist", tested),
         "1.0.2": build("1.0.2", root / "dist", broken),
+        "1.0.3": build("1.0.3", root / "dist", tested, source),
     }
     yield server, folders
     server.close()
@@ -144,6 +156,54 @@ def test_install_update_roll_back_and_uninstall(tmp_path, releases):
     shell("bigscreen-suite uninstall", env)
     assert not (Path(env["XDG_DATA_HOME"]) / "bigscreen-suite").exists()
     assert not launcher.is_symlink()
+    assert not (Path(env["XDG_DATA_HOME"]) / "plasma-glance").exists()
+
+
+def test_a_release_whose_advice_is_broken_is_not_kept(tmp_path, releases):
+    server, folders = releases
+    publish_suite(server, folders["1.0.0"], "1.0.0")
+    env = television(tmp_path, server)
+    env["PATH"] = f"{env['HOME']}/.local/bin:{env['PATH']}"
+    shell(LINE.format(url=server.url, org=ORGANIZATION, repo=SUITE) + " -s -- --only glance", env)
+    publish_suite(server, folders["1.0.3"], "1.0.3")
+    failed = shell("bigscreen-suite maintain", env, check=False)
+    assert failed.returncode == 1
+    assert "1.0.3 failed its health check" in failed.stdout
+    assert shell("bigscreen-suite --version", env).stdout.strip() == "bigscreen-suite 1.0.0"
+
+
+def test_the_whole_life_of_an_installation_with_the_real_probe(tmp_path, releases):
+    """No recorded facts: the released program looks at the computer the test runs on, whatever it
+    is, and what it finds there stops nothing."""
+    server, folders = releases
+    publish_suite(server, folders["1.0.0"], "1.0.0")
+    env = television(tmp_path, server)
+    del env["BIGSCREEN_PROBE_FACTS"]
+    env["PATH"] = f"{env['HOME']}/.local/bin:{env['PATH']}"
+    line = LINE.format(url=server.url, org=ORGANIZATION, repo=SUITE)
+
+    out = shell(line, env).stdout
+    assert len(installs(env)) == 5
+    assert "fault in the suite" not in out
+    report = json.loads(shell("bigscreen-suite probe --json", env).stdout)
+    assert report["context"]["root_override"] is None
+    assert report["facts"]["python"]["version"]["value"] == sys.version.split()[0]
+    assert not [e for e in report["context"]["errors"] if "Error: " in e]
+
+    updated = shell("bigscreen-suite update", env).stdout
+    assert "plasma-glance: its own updater is running" in updated
+    publish_suite(server, folders["1.0.1"], "1.0.1")
+    shell("bigscreen-suite maintain", env)
+    assert shell("bigscreen-suite --version", env).stdout.strip() == "bigscreen-suite 1.0.1"
+
+    doctor = json.loads(shell("bigscreen-suite doctor --json", env, check=False).stdout)
+    assert doctor["enforced"] is False
+    assert doctor["platform"]["libc.kind"] == report["facts"]["libc"]["kind"]
+    assert "suite.advice-failed" not in [finding["code"] for finding in doctor["findings"]]
+    assert doctor["components"]["plasma-glance"]["installed"] == "1.0.0"
+
+    shell("bigscreen-suite uninstall", env)
+    assert not (Path(env["XDG_DATA_HOME"]) / "bigscreen-suite").exists()
     assert not (Path(env["XDG_DATA_HOME"]) / "plasma-glance").exists()
 
 

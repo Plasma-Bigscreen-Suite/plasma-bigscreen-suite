@@ -82,6 +82,7 @@ jobs:
       setup: apt-get update -qq && sh tests/platforms/setup.sh
       integration: >-
         tests/platforms/as-tv.sh python -m pytest -p no:cacheprovider -rA tests/platforms
+        tests/integration/test_install.py
         --junitxml="$CI_RESULTS_DIR/integration.xml"
       artifacts: probe-report/*
       env: |
@@ -101,6 +102,7 @@ jobs:
       setup: sh tests/platforms/setup.sh --without-os-release
       integration: >-
         tests/platforms/as-tv.sh python -m pytest -p no:cacheprovider -rA tests/platforms
+        tests/integration/test_install.py
         --junitxml="$CI_RESULTS_DIR/integration.xml"
       artifacts: probe-report/*
       env: |

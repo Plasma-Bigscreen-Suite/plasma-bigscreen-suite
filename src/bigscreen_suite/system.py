@@ -1,4 +1,4 @@
-"""The programs the suite runs: `systemctl --user`, `busctl --user` and the components' scripts.
+"""The programs the suite runs: `systemctl --user`, a D-Bus client and the components' scripts.
 
 Nothing here needs root. Output of scripts is passed through, never captured, so a component's own
 messages reach the person unchanged.
@@ -6,7 +6,9 @@ messages reach the person unchanged.
 
 from __future__ import annotations
 
+import ast
 import json
+import shutil
 import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -28,6 +30,38 @@ class Unit:
     @property
     def enabled(self) -> bool:
         return self.file in ("enabled", "enabled-runtime", "linked")
+
+
+BRIDGE = ("org.bigscreen.Bridge", "/org/bigscreen/Bridge")
+STATUS = "org.bigscreen.Bridge.Status"
+# (program, arguments, how the string it was answered with is read from its output).
+BUS_CLIENTS = (
+    (
+        "busctl",
+        ("--user", "--json=short", "call", *BRIDGE, STATUS, "Status"),
+        lambda out: json.loads(out)["data"][0],
+    ),
+    (
+        "gdbus",
+        (
+            "call",
+            "--session",
+            "--dest",
+            BRIDGE[0],
+            "--object-path",
+            BRIDGE[1],
+            "--method",
+            f"{STATUS}.Status",
+        ),
+        lambda out: ast.literal_eval(out.strip())[0],  # ('...',), in GVariant's text form
+    ),
+    (
+        "dbus-send",
+        ("--session", "--print-reply=literal", f"--dest={BRIDGE[0]}", BRIDGE[1], f"{STATUS}.Status"),
+        str.strip,
+    ),
+    *((name, (*BRIDGE, f"{STATUS}.Status"), str.strip) for name in ("qdbus6", "qdbus-qt6", "qdbus")),
+)
 
 
 class System:
@@ -81,24 +115,19 @@ class System:
         return self.call(["sh", str(path), *args], env=env, cwd=path.parent)
 
     def bridge_status(self) -> dict | None:
-        """The bridge's own `org.bigscreen.Bridge.Status.Status()` JSON; None when unavailable."""
-        code, out = self._capture(
-            [
-                "busctl",
-                "--user",
-                "--json=short",
-                "call",
-                "org.bigscreen.Bridge",
-                "/org/bigscreen/Bridge",
-                "org.bigscreen.Bridge.Status",
-                "Status",
-            ]
-        )
-        try:
-            status = json.loads(json.loads(out)["data"][0]) if code == 0 else None
-        except (ValueError, KeyError, IndexError, TypeError):
-            return None
-        return status if isinstance(status, dict) else None
+        """The bridge's own `org.bigscreen.Bridge.Status.Status()` JSON; None when unavailable.
+        Asked with the first D-Bus client this system has."""
+        path = self.environ.get("PATH")
+        for program, arguments, read in BUS_CLIENTS:
+            if shutil.which(program, path=path) is None:
+                continue
+            code, out = self._capture([program, *arguments])
+            try:
+                status = json.loads(read(out)) if code == 0 else None
+            except (ValueError, SyntaxError, KeyError, IndexError, TypeError):
+                return None
+            return status if isinstance(status, dict) else None
+        return None
 
     def output(self, argv: Sequence[str]) -> str | None:
         """A command's standard output when it succeeds."""

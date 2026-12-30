@@ -15,11 +15,11 @@ import getpass
 import tempfile
 from pathlib import Path
 
-from . import __version__, apps, bigscreen_ui, selfupdate, state
+from . import __version__, advice, apps, bigscreen_ui, selfupdate, state
 from .components import COMPONENTS, Component, remote_root_steps
 from .context import Context
-from .doctor import Findings
 from .fetch import FetchError, IntegrityError
+from .findings import Findings
 from .paths import SERVICE, TIMER
 from .selection import Selection, choose
 from .versions import newer
@@ -59,7 +59,7 @@ def install_component(ctx: Context, component: Component, auto_update: bool) -> 
         )
         return apps.UNAVAILABLE
     if component.key == "remote":
-        steps = remote_root_steps(ctx.system)
+        steps = remote_root_steps(ctx.system, ctx.guide())
         if steps:
             ctx.out(
                 f"{component.repo}: not installed yet: it needs these steps as root first, "
@@ -116,8 +116,7 @@ def libraries(ctx: Context, installed: list[Component]) -> None:
     Printed only: never a failure, never installed here, and nothing when no screen needs one."""
     found = Findings()
     bigscreen_ui.diagnose(ctx, installed, found)
-    for level, subject, message in found:
-        ctx.out(f"{level}: {subject}: {message}")
+    advice.tell(ctx, found)
 
 
 def next_steps(ctx: Context, installed: list[str]) -> None:
@@ -143,6 +142,15 @@ def next_steps(ctx: Context, installed: list[str]) -> None:
         ctx.out(f'{ctx.paths.bin} is not on PATH; add it: export PATH="{ctx.paths.bin}:$PATH"')
 
 
+def _refused(ctx: Context, chosen: Selection, item: Component | apps.App, have: bool) -> str:
+    """Why `item` is not installed on a system that cannot run it: a failure when it was asked for
+    by name, else only left out; "" to go on (always, unless enforcement is on)."""
+    name = item.key if isinstance(item, apps.App) else item.repo
+    if not advice.refused(ctx, item.repo, name, have):
+        return ""
+    return "failed" if item.repo in chosen.named else advice.NOT_HERE
+
+
 def install(
     ctx: Context,
     only: str | None,
@@ -161,9 +169,15 @@ def install(
             ctx.out(f"bigscreen-suite {have} is installed, newer than this {__version__}; left as it is.")
         elif program is not None and not selfupdate.place(ctx, program, __version__):
             return 1
-        results = {c.repo: install_component(ctx, c, auto_update) for c in chosen.components}
+        results = {}
+        for component in chosen.components:
+            have = component.installed(ctx.paths) is not None
+            results[component.repo] = _refused(ctx, chosen, component, have) or install_component(
+                ctx, component, auto_update
+            )
         for app in chosen.apps:
-            results[app.key] = app.install(ctx, auto_update)
+            have = app.installed(ctx) is not None
+            results[app.key] = _refused(ctx, chosen, app, have) or app.install(ctx, auto_update)
         units = install_units(ctx, auto_update)
         record = state.read(ctx.paths.state / "install.json")
         record.update(at=state.now(), auto_update=auto_update, suite=__version__)

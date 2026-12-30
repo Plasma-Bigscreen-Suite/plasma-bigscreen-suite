@@ -55,6 +55,7 @@ Options go after `sh -s --`; the same can be given as variables, for example in 
 | `--all` | `BIGSCREEN_SUITE_ALL=1` | every application as well |
 | `--only bridge,glance` | `BIGSCREEN_SUITE_ONLY=bridge,glance` | exactly these and nothing else, of `bridge`, `remote`, `glance`, `ambient`, `assist` and the applications |
 | `--no-auto-update` | `BIGSCREEN_SUITE_NO_AUTO_UPDATE=1` | every automatic update off: each component's, the suite's, and the suite's updates of applications |
+| | `BIGSCREEN_SUITE_ENFORCE=1` | refuse what this system cannot run instead of only saying so (see [Other systems](#other-systems)) |
 | | `BIGSCREEN_SUITE_VERSION=v1.2.3` | that release of the suite (and so its tested set) instead of the latest |
 
 Exactly what is chosen:
@@ -145,6 +146,9 @@ bigscreen-suite status            # versions, services, update timers, last upda
 bigscreen-suite status --json
 bigscreen-suite update            # ask each component's own updater, and the suite's, to run now
 bigscreen-suite doctor            # look for known problems; each comes with its fix
+bigscreen-suite doctor --json     # the same as data, with what every component can do here
+bigscreen-suite doctor --verbose  # begins with what this system is
+bigscreen-suite probe             # everything the suite can tell about this system (--json, --only)
 bigscreen-suite install [--only a,b] [--apps a,b] [--all] [--no-auto-update]
 bigscreen-suite update [--only a,b]
 bigscreen-suite uninstall [--only a,b]
@@ -165,7 +169,9 @@ commands), or without `cec-client`; Couchside still pointing at its repository's
 the `flatpak remote-modify` that fixes it); VacuumTube without Flathub's system-wide application,
 refused for another VacuumTube version, not built yet, or with its timer off; an application
 behind its tested release; a settings screen that imports KDE Bigscreen UI on a television without
-a copy that fits (below). It only reads; exit status 1 when it found a problem.
+a copy that fits (below); a component that needs something this system does not have, and a feature
+that is lost for the same reason (`limitation`, with what still works). It only reads; exit status 1
+when it found a problem.
 
 If an uninstaller fails, the suite keeps its command and records so you can retry
 with the same command after correcting the failure. Other selected uninstallers still run.
@@ -181,6 +187,27 @@ applications' data in `~/.var/app` are kept.
 
 Exit status: 0 done; 1 something failed (the output says what); 2 a usage error, or run as root;
 3 a download did not match its checksum; 75 another `bigscreen-suite` command was running.
+
+## Other systems
+
+The suite asks what a system has, not what it is called: which C library, where Qt is, whether the
+session is Bigscreen's, what starts services. A distribution it has never heard of is used like any
+other when everything a component needs is there. `bigscreen-suite probe` prints the facts, each with
+where it came from; [contracts.md](contracts.md), sections 15 to 17, says what is made of them.
+
+Every component gets its own answer: usable, usable with limitations (it says what is lost and what
+still works), or not usable (it says what is missing and how to get it). One that cannot run changes
+nothing for the others.
+
+**For now this is advice.** Everything is installed and updated as before, and the answers are
+printed. With `BIGSCREEN_SUITE_ENFORCE=1` a component that cannot run is left out of the default set
+(`not supported here`), and fails, before anything is downloaded, when you named it with `--only` or
+`--apps`.
+
+What is missing is named in the words of this system's package manager (apt, dnf, apk, pacman,
+zypper, xbps, portage, nix, rpm-ostree, bootc and transactional-update), with `sudo` or `doas`. On
+any other system you get the list of what is missing with each project's address. The commands are
+only printed.
 
 ## KDE Bigscreen UI
 
@@ -234,8 +261,11 @@ Glance, Ambient, Assist and the applications (Flimmer's Flatpak carries its own 
        > "$prefix/lib/$(gcc -dumpmachine)/qml/org/kde/bigscreen/ui/BUILD-INFO"
    ```
 
-   The launchers of adopted screens put `<prefix>/lib/<triplet>/qml` on `QML_IMPORT_PATH` when it
-   exists, so it wins over a copy in `/usr`. `BUILD-INFO` records the commit and the exact Qt it
+   On a system without Debian's `lib/<triplet>` folders the module goes to `lib64/qml` or `lib/qml`:
+   `bigscreen-suite doctor` prints these commands with the right folder and package names.
+
+   The launchers of adopted screens put `<prefix>/lib/<triplet>/qml`, `<prefix>/lib64/qml` or
+   `<prefix>/lib/qml` on `QML_IMPORT_PATH` when it exists, so it wins over a copy in `/usr`. `BUILD-INFO` records the commit and the exact Qt it
    was built with; `uninstall` keeps the prefix.
 
    Without `BUILD-INFO` (a plain `/usr` install or a distribution package has none) only the Qt

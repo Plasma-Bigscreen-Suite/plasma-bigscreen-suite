@@ -1,0 +1,376 @@
+"""The installer on systems that lack something: what is said, what is left out, what goes on
+(docs/contracts.md, sections 16 and 17)."""
+
+import ast
+import json
+from pathlib import Path
+
+import pytest
+
+from bigscreen_suite import advice, bigscreen_ui, cli, doctor, install, manage, probe, versions
+from bigscreen_suite.components import BY_KEY
+from bigscreen_suite.findings import Findings
+from bigscreen_suite.requirements import Lost, Unmet, Verdict
+from bigscreen_suite.system import System
+from tests.component.suite_support import television
+from tests.fixtures import platforms, releases
+from tests.fixtures.bigscreen_ui import LIBRARY, module
+from tests.fixtures.bigscreen_ui import system as fake_system
+
+SOURCE = Path(doctor.__file__).parent
+SCREENS = "bigscreen-bridge,bigscreen-remote"
+
+
+def refusing(tv) -> None:
+    tv.ctx.system.environ["BIGSCREEN_SUITE_ENFORCE"] = "1"
+
+
+def findings(tv) -> list[dict]:
+    tv.lines.clear()
+    doctor.doctor(tv.ctx, as_json=True)
+    return json.loads(tv.text)["findings"]
+
+
+# Installing.
+
+
+def test_advice_changes_nothing_that_is_done(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    tv.runs_on("void")
+    assert install.install(tv.ctx, None, True, None) == 0
+    assert len(tv.installs()) == 5
+    assert (
+        "warning: plasma-glance: it may not run here: it runs as a systemd user service, and no systemd "
+        "user manager answers." in tv.text
+    )
+    assert "warning: plasma-glance: it may not run here: its released program is for x86_64 with" in tv.text
+    assert "    sudo xbps-install -S cmake gcc qt6-base-devel" in tv.text
+    assert "limitation: plasma-assist: the wake word: not available here" in tv.text
+
+
+def test_enforced_the_default_set_leaves_out_what_cannot_run(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    tv.runs_on("void")
+    refusing(tv)
+    assert install.install(tv.ctx, None, True, None, None, True) == 0
+    assert tv.installs() == []
+    for repo in releases.ENTRY:
+        assert f"{repo}: not supported here" in tv.text
+        assert f"{repo}: not usable; nothing was downloaded or changed" in tv.text
+    # The applications that only need Flatpak are installed all the same.
+    assert "stremio-tv: installed" in tv.lines
+    assert "couchside: installed" in tv.lines
+    assert "vacuumtube: not supported here" in tv.lines
+
+
+def test_enforced_what_was_asked_for_by_name_fails_with_the_remedy(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    facts = platforms.look("neon")["facts"]
+    facts["qt"]["runtime_version"] = probe.fact("6.4.2")
+    tv.has(facts)
+    refusing(tv)
+    before = len(release_server.requests)
+    assert install.install(tv.ctx, "glance", True, None) == 1
+    assert len(release_server.requests) == before, "nothing was downloaded"
+    assert tv.installs() == []
+    assert "problem: plasma-glance: it cannot run here: it needs Qt 6.8 or newer." in tv.text
+    assert "    update the system: sudo apt update && sudo apt full-upgrade" in tv.text
+    assert "plasma-glance: failed" in tv.lines
+    # The others are not affected by it, and neither is the same request without enforcement.
+    assert install.install(tv.ctx, "bridge,assist", True, None) == 0
+    tv.ctx.system.environ["BIGSCREEN_SUITE_ENFORCE"] = "0"
+    assert install.install(tv.ctx, "glance", True, None) == 0
+
+
+def test_enforced_an_application_named_with_apps_fails(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    facts = platforms.look("neon")["facts"]
+    facts["flatpak"]["installed"] = probe.fact(False)
+    tv.has(facts)
+    refusing(tv)
+    assert install.install(tv.ctx, "bridge", True, None, "stremio-tv") == 1
+    assert "problem: stremio-tv: it cannot run here: it is a Flatpak application" in tv.text
+    assert "bigscreen-bridge: installed" in tv.lines
+    assert install.install(tv.ctx, "bridge", True, None, None, True) == 0
+
+
+def test_what_nobody_can_tell_is_said_so(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    tv.has({})
+    refusing(tv)
+    assert install.install(tv.ctx, "glance", True, None) == 1
+    assert "plasma-glance: whether it can run here is not known: it needs Qt 6.8" in tv.text
+    assert "plasma-glance: cannot tell; nothing was downloaded" in tv.text
+
+
+def test_enforced_updates(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, None, True, None, "stremio-tv,couchside")
+    tv.runs_on("void")
+    refusing(tv)
+    tv.lines.clear()
+    assert manage.update(tv.ctx, None) == 0
+    assert "plasma-glance: not usable; nothing was downloaded or changed" in tv.text
+    assert "stremio-tv: at the tested release or newer" in tv.text
+    assert manage.update(tv.ctx, "glance") == 1
+    facts = platforms.look("neon")["facts"]
+    facts["flatpak"]["installed"] = probe.fact(False)
+    tv.has(facts)
+    assert manage.update(tv.ctx, "couchside") == 1
+    assert manage.update(tv.ctx, None) == 0
+
+
+# Doctor.
+
+
+def test_one_component_that_cannot_run_leaves_the_others_as_they_are(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, None, True, None, "stremio-tv")
+    facts = platforms.look("neon")["facts"]
+    facts["kde"]["layershellqt"]["present"] = probe.fact(False)
+    tv.has(facts)
+    of_glance = [f for f in findings(tv) if f["code"] == "kde.layershellqt-missing"]
+    assert [(f["component"], f["level"], f["feature"]) for f in of_glance] == [
+        ("plasma-glance", "warning", None),
+        ("plasma-assist", "limitation", "visuals"),
+    ]
+    assert of_glance[0]["remedy"] == {
+        "kind": "package",
+        "lines": ["sudo apt install liblayershellqtinterface6"],
+        "needs_root": True,
+        "restart": False,
+    }
+    assert of_glance[0]["found"] == "kde.layershellqt.present=false"
+    states = {name: about["state"] for name, about in json.loads(tv.text)["components"].items()}
+    assert states.pop("plasma-glance") == "blocked"
+    assert states.pop("plasma-assist") == "limited"
+    assert set(states.values()) == {"ok"}
+
+
+def test_advice_leaves_the_exit_status_and_enforcement_sets_it(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, "ambient", True, None)
+    assert doctor.doctor(tv.ctx) == 0
+    tv.runs_on("void")
+    assert doctor.doctor(tv.ctx) == 0
+    assert "warning: plasma-ambient: it may not run here" in tv.text
+    refusing(tv)
+    assert doctor.doctor(tv.ctx) == 1
+    assert "problem: plasma-ambient: it cannot run here" in tv.text
+
+
+def test_an_installed_program_made_for_another_system(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, "glance", True, None)
+    programs = BY_KEY["glance"].data(tv.ctx.paths) / "current/bin"
+    programs.mkdir(parents=True)
+    # The system the program is compared with, read from its files.
+    root = tmp_path / "other"
+    platforms.neon(root)
+    tv.ctx.system.environ["BIGSCREEN_PROBE_ROOT"] = str(root)
+    inside = Path(str(root) + str(programs))
+    inside.mkdir(parents=True)
+    (inside / "plasma-glance").write_bytes(platforms.elf(interpreter=platforms.MUSL))
+    (inside / "plasma-glance-service").write_text("#!/bin/sh\n")
+    (finding,) = [f for f in findings(tv) if f["code"].startswith("binary.")]
+    assert finding["code"] == "binary.libc-mismatch"
+    assert finding["message"].startswith(
+        "plasma-glance cannot run here: it is for musl and this system has glibc; run its installer again"
+    )
+    # Nothing to compare with is no finding.
+    (root / "usr/bin/python3.12").write_text("")
+    assert [f for f in findings(tv) if f["code"].startswith("binary.")] == []
+
+
+def test_verbose_begins_with_the_platform(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    facts = platforms.look("neon")["facts"]
+    facts["kde"]["plasma"]["version"] = probe.fact("6.8.4", "a", "ambiguous", ["6.7: b"], "two copies")
+    del facts["session"]
+    tv.has(facts)
+    assert doctor.doctor(tv.ctx, verbose=True) == 0
+    assert tv.lines[0] == "Platform:"
+    assert "  session.state: unknown  (this probe reports no session.state)" in tv.lines
+    assert "  qt.runtime_version: 6.12.0" in tv.lines
+    assert "  kde.plasma.version: 6.8.4  (ambiguous; not 6.7: b; two copies)" in tv.lines
+    assert tv.lines[-1] == "No problems found."
+
+
+def test_json_says_what_every_component_can_do(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    tv.runs_on("alpine")
+    tv.ctx.system.environ["BIGSCREEN_REMOTE_GROUPS"] = "tv"
+    assert doctor.doctor(tv.ctx, as_json=True) == 0
+    report = json.loads(tv.text)
+    assert (report["schema"], report["enforced"], report["findings"]) == (1, False, [])
+    assert report["components"]["plasma-assist"] == {
+        "installed": None,
+        "state": "limited",
+        "unmet": [],
+        "limited": ["wake-word", "captions"],
+        "root_steps": [],
+        "assumed": [],
+    }
+    assert report["platform"]["libc.kind"]["value"] == "musl"
+
+
+def test_the_remote_is_told_in_this_systems_words(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, "remote", True, None)
+    tv.runs_on("alpine")
+    tv.ctx.system.environ["BIGSCREEN_REMOTE_GROUPS"] = "tv"
+    (finding,) = [f for f in findings(tv) if f["code"] == "input.uinput-denied"]
+    assert finding["remedy"]["lines"][0].startswith("doas adduser ")
+    assert finding["remedy"]["needs_root"] is True
+
+
+def test_every_finding_has_a_code_of_the_agreed_form():
+    codes = set()
+    for name in ("doctor.py", "apps.py", "bigscreen_ui.py"):
+        for node in ast.walk(ast.parse((SOURCE / name).read_text())):
+            if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "add" and len(node.args) > 1:
+                (code,) = [k.value.value for k in node.keywords if k.arg == "code"]
+                codes.add(code)
+    documented = (SOURCE.parents[1] / "docs/contracts.md").read_text()
+    for declaration in json.loads((SOURCE / "data/requirements.json").read_text())["declarations"]:
+        for item in declaration["requires"] + [r for f in declaration["features"] for r in f["requires"]]:
+            codes.add(item["code"])
+    assert {code for code in codes if f"`{code}`" not in documented} == set()
+
+
+# KDE Bigscreen UI in other library folders.
+
+
+@pytest.mark.parametrize(
+    ("name", "libdir", "options"),
+    [
+        ("fedora", "lib64", " -DKDE_INSTALL_LIBDIR=lib64 -DKDE_INSTALL_QMLDIR=lib64/qml"),
+        ("alpine", "lib", " -DKDE_INSTALL_LIBDIR=lib -DKDE_INSTALL_QMLDIR=lib/qml"),
+        ("neon", "lib/x86_64-linux-gnu", ""),
+    ],
+)
+def test_a_private_build_in_this_systems_library_folder(tmp_path, release_server, name, libdir, options):
+    tv = television(tmp_path, release_server)
+    tv.ctx.versions = versions.load(releases.publish_components(release_server) + LIBRARY)
+    tv.ctx.system.environ["FAKE_SCREEN_IMPORTS"] = SCREENS
+    libs, qml = fake_system(tmp_path)
+    tv.ctx.libdirs = (str(libs),)
+    tv.ctx.system.environ["STUB_QT_QML"] = str(qml)
+    install.install(tv.ctx, "bridge", True, None)
+    tv.runs_on(name)
+    expected = tv.ctx.paths.data / "bigscreen-suite/bigscreen-ui" / libdir / "qml"
+    (finding,) = [f for f in findings(tv) if f["component"] == "bigscreen-ui"]
+    assert finding["code"] == "bigscreen-ui.missing"
+    assert f"looked in {expected} and {qml}" in finding["message"]
+    text = "\n".join(finding["remedy"]["lines"])
+    assert f"-DCMAKE_SKIP_INSTALL_RPATH=ON{options}\n" in text
+    assert f'> "{expected}/org/kde/bigscreen/ui/BUILD-INFO"' in text
+    # A build there is found, whatever the facts say the folder should be.
+    module(expected)
+    tv.runs_on("neon")
+    assert [f for f in findings(tv) if f["component"] == "bigscreen-ui"] == []
+
+
+def test_a_copy_in_another_import_folder_counts(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    _, qml = fake_system(tmp_path)
+    tv.ctx.system.environ.update(STUB_QT_QML=str(qml), QML_IMPORT_PATH=str(tmp_path / "opt/qml"))
+    folder = module(tmp_path / "opt/qml")
+    found = bigscreen_ui.find(tv.ctx, qml)
+    assert (found.folder, found.where) == (folder, "a QML import folder")
+
+
+def test_a_read_only_usr_is_never_built_into(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    facts = platforms.look("fedora")["facts"]
+    facts["packaging"]["system_kind"] = probe.fact("ostree")
+    facts["packaging"]["primary"] = probe.fact("rpm-ostree")
+    tv.has(facts)
+    pin = versions.load(releases.publish_components(release_server) + LIBRARY).libraries["bigscreen-ui"]
+    tv.ctx.system.environ["PATH"] = str(tmp_path)
+    lines = bigscreen_ui.build_commands(tv.ctx, tv.ctx.host(), pin, system=True, private=False)
+    assert lines[0].startswith("rpm-ostree install cmake gcc-c++ git")
+    assert "for this user only, without root:" in lines
+    assert not any("/usr" in line for line in lines)
+    assert "$(qtpaths6 --query QT_VERSION)" in lines[-1]
+
+
+def test_qtpaths_is_named_as_this_system_calls_it(tmp_path):
+    tree = platforms.Tree(tmp_path)
+    environ = platforms.fedora(tmp_path)
+    assert bigscreen_ui._qtpaths(probe.Host(environ)) == "qtpaths-qt6"
+    tree.remove("/usr/bin/qtpaths-qt6")
+    platforms.qtpaths(tree, "/usr/lib64/qt6/bin/qtpaths6", "/usr/lib64/qt6/qml", "/usr/lib64")
+    assert bigscreen_ui._qtpaths(probe.Host(environ)) == "/usr/lib64/qt6/bin/qtpaths6"
+
+
+# The bridge's status through whatever D-Bus client there is.
+
+STATUS = '{"snapshot": {}, "note": "it\'s"}'
+
+
+@pytest.mark.parametrize(
+    ("client", "arguments", "answer"),
+    [
+        (
+            "gdbus",
+            "call --session --dest org.bigscreen.Bridge --object-path /org/bigscreen/Bridge "
+            "--method org.bigscreen.Bridge.Status.Status",
+            '("{\\"snapshot\\": {}, \\"note\\": \\"it\'s\\"}",)',
+        ),
+        (
+            "dbus-send",
+            "--session --print-reply=literal --dest=org.bigscreen.Bridge /org/bigscreen/Bridge "
+            "org.bigscreen.Bridge.Status.Status",
+            "   " + STATUS,
+        ),
+        (
+            "qdbus-qt6",
+            "org.bigscreen.Bridge /org/bigscreen/Bridge org.bigscreen.Bridge.Status.Status",
+            STATUS,
+        ),
+    ],
+)
+def test_the_bridges_status_without_busctl(tmp_path, client, arguments, answer):
+    tree = platforms.Tree(tmp_path)
+    tree.tool(f"/{client}", {arguments: answer})
+    assert System({"PATH": str(tmp_path)}).bridge_status() == json.loads(STATUS)
+    tree.tool(f"/{client}", {arguments: "gibberish ("})
+    assert System({"PATH": str(tmp_path)}).bridge_status() is None
+
+
+def test_a_component_that_declares_nothing_is_usable(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    assert advice.verdict(tv.ctx, "something-new").state == "ok"
+
+
+def test_what_doctors_own_checks_of_the_remote_say_is_not_said_twice(tmp_path, release_server):
+    lost = Lost("cec", "a CEC remote", "Phones go on.", (Unmet("cec", "cec.no-client", "no client", "", ""),))
+    found = Findings()
+    advice.explain(
+        television(tmp_path, release_server).ctx,
+        "remote",
+        Verdict("remote", "limited", limited=(lost,)),
+        found,
+    )
+    assert list(found) == []
+
+
+# The command line.
+
+
+def test_probe_and_doctor_options(tmp_path, capsys):
+    env = releases.television(tmp_path)
+    assert cli.run(["probe", "--json", "--only", "cpu"], env) == 0
+    assert list(json.loads(capsys.readouterr().out)["facts"]) == ["cpu"]
+    assert cli.run(["probe"], env) == 0
+    assert "qt.runtime_version: 6.12.0" in capsys.readouterr().out
+    assert cli.run(["probe", "--only", "nothing"], env) == 2
+    assert "unknown section 'nothing'" in capsys.readouterr().err
+    assert cli.run(["doctor", "--json"], env) == 0
+    assert json.loads(capsys.readouterr().out)["schema"] == 1
+    assert cli.run(["doctor", "--verbose"], env) == 0
+    assert capsys.readouterr().out.startswith("Platform:\n")
+    env["BIGSCREEN_PROBE_FACTS"] = str(tmp_path / "none.json")
+    assert cli.run(["doctor", "--json"], env) == 2
+    assert "none.json" in capsys.readouterr().err

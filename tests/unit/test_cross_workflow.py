@@ -18,3 +18,9 @@ def test_no_workflow_runs_a_setup_script_of_a_component_release():
     """Those of released tags add the KDE neon archive (docs/updates.md, Compatibility checks)."""
     for name, text in WORKFLOWS.items():
         assert not re.search(r"\.cross/|\bci/setup\.sh", text), name
+
+
+def test_every_set_builds_the_commits_the_plan_looked_up():
+    text = WORKFLOWS["cross.yml"]
+    assert "compatibility.py --resolve" in text
+    assert "BIGSCREEN_CROSS_COMMITS=${{ matrix.commits }}" in text

@@ -202,17 +202,27 @@ class Stored(Backend):
         return done and not failed
 
     def _settled(self, services: list[Spec]) -> list[str]:
-        """The services that failed while being watched for a moment; longer while one is only about
-        to run, because it may be on its way to failing."""
+        """The services that do not stay up. Each is watched until it has been the same for a moment:
+        one that keeps ending is up in between, too."""
         begun = time.monotonic()
-        while services:
+        last: dict[str, str] = {}
+        since: dict[str, float] = {}
+        fell: set[str] = set()
+        while True:
             time.sleep(0.1)
-            states = {spec.service: self._state(spec) for spec in services}
-            failed = [name for name, now in states.items() if now == "failed"]
-            passed = time.monotonic() - begun
-            if failed or passed >= self.settle + (STARTING if "activating" in states.values() else 0):
+            for spec in services:
+                name, now = spec.service, self._state(spec)
+                if now != last.get(name):
+                    if last.get(name) == "active":
+                        fell.add(name)
+                    last[name], since[name] = now, time.monotonic()
+            failed = [name for name, now in last.items() if now == "failed"]
+            at = time.monotonic()
+            moving = [n for n, now in last.items() if now == "activating" or at - since[n] < self.settle]
+            if failed or not moving:
                 return failed
-        return []
+            if at - begun >= self.settle + STARTING:
+                return [name for name in moving if name in fell]
 
     def _drop(self, spec: Spec) -> None:
         if spec.schedule is None:

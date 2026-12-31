@@ -65,8 +65,10 @@ class Native(Stored):
         return self._write(spec, self.store.enabled(spec.service))
 
     def _state(self, spec: Spec) -> str:
+        # Looked at first: one that waited then may have begun, and ended, before the manager answers.
+        waiting = self._waiting(spec).exists()
         found = self._raw_state(spec)
-        if found == "active" and self._waiting(spec).exists():
+        if found == "active" and waiting:
             # `run` has not become the service yet: it waits for the session, or is about to.
             return "activating" if session.handed_over(self.runtime) else "inactive"
         return found

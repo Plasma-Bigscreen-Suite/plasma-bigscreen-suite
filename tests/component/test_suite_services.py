@@ -16,6 +16,7 @@ from bigscreen_suite.components import BY_KEY
 from bigscreen_suite.context import Context
 from bigscreen_suite.services import session as sessions_module
 from bigscreen_suite.services import spec as specs
+from bigscreen_suite.services import stored
 from bigscreen_suite.services.stored import Stored
 from tests.component.suite_support import television
 from tests.fixtures import platforms, releases, sessions
@@ -362,6 +363,35 @@ def test_a_release_with_other_services(tv, name):
     assert run(tv, "service", "restart", "plasma-glance.service") == 0
     assert tv.ctx.services.unit("plasma-glance-helper.service").missing
     assert sessions.until(lambda: units(tv, "plasma-glance") == ("active", True))
+
+
+def test_a_service_is_watched_until_it_stays_the_same(tv, monkeypatch):
+    tv.on("xdg-supervisor")
+    backend, spec = tv.ctx.services, specs.suite(tv.ctx.paths.program)
+    monkeypatch.setattr(stored, "STARTING", 0.6)
+
+    def watched(*states: str) -> list[str]:
+        """`states` one after the other, the last two for ever."""
+        left = list(states)
+        monkeypatch.setattr(backend, "_state", lambda _: (left.append(left[-2]), left.pop(0))[1])
+        return backend._settled([spec])
+
+    assert watched("active", "active") == []
+    assert watched("inactive", "inactive") == [], "no session yet"
+    assert watched("activating", "active", "activating", "failed", "failed") == [spec.service]
+    assert watched("activating", "activating") == [], "slow, but it never ended"
+    assert watched("active", "activating") == [spec.service], "up whenever one looks, never for long"
+
+
+def test_a_release_with_a_job_and_no_service(tv):
+    tv.on("xdg-supervisor")
+    assert run(tv, "install", "--only", "glance") == 0
+    path = BY_KEY["glance"].data(tv.ctx.paths) / "services.json"
+    said = json.loads(path.read_text())
+    said["services"] = [service for service in said["services"] if "schedule" in service]
+    path.write_text(json.dumps(said))
+    assert tv.ctx.services.adopt(BY_KEY["glance"], True)
+    assert units(tv, "plasma-glance") == ("inactive", True)
 
 
 @pytest.mark.parametrize("name", OTHERS)

@@ -16,7 +16,7 @@ import pytest
 
 from bigscreen_suite import probe, services, state
 from bigscreen_suite.paths import Paths
-from bigscreen_suite.services import control, logs, runner, running, session, supervisor
+from bigscreen_suite.services import control, logs, runner, running, session, supervisor, xdg
 from bigscreen_suite.services import spec as specs
 from bigscreen_suite.services.base import Backend
 from bigscreen_suite.services.native import Native
@@ -845,3 +845,14 @@ def test_what_a_stored_backend_must_have(tmp_path):
     for name in ("_written", "_begin", "_finish"):
         with pytest.raises(NotImplementedError):
             getattr(Stored(ctx), name)()
+
+
+def test_a_supervisor_gets_time_to_end(tmp_path, monkeypatch):
+    environ = {"HOME": str(tmp_path), "XDG_RUNTIME_DIR": str(tmp_path)}
+    ctx = SimpleNamespace(paths=Paths.from_environment(environ), system=SimpleNamespace(environ=environ))
+    backend, asked = xdg.Xdg(ctx), []
+    answers = iter([{"ok": True}, {"ok": True}, {"ok": True}, None])
+    monkeypatch.setattr(backend, "ask", lambda do: (asked.append(do), next(answers))[1])
+    monkeypatch.setattr(xdg.time, "sleep", lambda seconds: None)
+    backend._finish()
+    assert asked == ["quit", "status", "status", "status"]

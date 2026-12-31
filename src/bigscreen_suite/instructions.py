@@ -72,14 +72,15 @@ FAMILIES = {form.family for form in FORMS.values() if form.family} | {"deb", "de
 
 
 def check(known: Mapping, wanted: Iterable[str]) -> None:
-    """CapabilitiesError unless every capability in `wanted` is there with a name in every family.
+    """CapabilitiesError unless every capability in `wanted` is there, with a name in every family
+    or the word that the family has none.
     For the health check: `Guide` makes do without."""
     capabilities = known["capabilities"]
     for name in wanted:
         if name not in capabilities:
             raise CapabilitiesError(f"{name}: no such capability")
     for name, entry in capabilities.items():
-        lacking = sorted(FAMILIES - set(entry["packages"]))
+        lacking = sorted(FAMILIES - {*entry["packages"], *entry.get("absent", ())})
         if lacking:
             raise CapabilitiesError(f"{name}: no package name for {', '.join(lacking)}")
 
@@ -166,6 +167,12 @@ class Guide:
         )
         return list(dict.fromkeys(names)), checked
 
+    def _notes(self, capabilities: Iterable[str]) -> list[str]:
+        """What this family's packages of these need to be of use: "name: remark"."""
+        entries = [self._entry(name) for name in capabilities]
+        noted = [entry for entry in entries if self.family in entry.get("notes", {})]
+        return [f"{e['packages'][self.family]}: {e['notes'][self.family]}" for e in noted]
+
     def missing(self, capabilities: Iterable[str]) -> list[str]:
         """What is needed, for a system whose packages nobody has named here."""
         lines = ["install these with your system's package manager, or build them from source:"]
@@ -184,16 +191,18 @@ class Guide:
             names = [name if self.image else f"nixpkgs#{name}" for name in names]
         remark = "" if checked else f"    {UNCHECKED}"
         if self.image:
-            return [IMAGES[self.image], f"  {' '.join(names)}{remark}"]
+            return [IMAGES[self.image], f"  {' '.join(names)}{remark}", *self._notes(capabilities)]
         assert self.form is not None
         lines = [self._command(self.form, self.form.install, " ".join(names)) + remark]
+        lines += self._notes(capabilities)
         return [*lines, "then restart the computer"] if self.form.reboot else lines
 
     def package(self, capability: str) -> str:
         """The one package that has `capability`, in a sentence: "install the cec-utils package"."""
         if self._named([capability]):
             (name,), checked = self._names([capability])
-            return f"install the {name} package" + ("" if checked else f" {UNCHECKED}")
+            notes = "".join(f" ({note.removeprefix(f'{name}: ')})" for note in self._notes([capability]))
+            return f"install the {name} package{notes}" + ("" if checked else f" {UNCHECKED}")
         entry = self._entry(capability)
         return f"install {entry['title']}: {entry['source']}"
 
@@ -233,7 +242,8 @@ def remedy(guide: Guide, wanted: Mapping, component: str = "") -> list[str]:
     """A requirement's remedy (docs/contracts.md, section 16) as lines to print."""
     kind = wanted["kind"]
     if kind == "package":
-        return guide.packages(wanted["capabilities"])
+        lines = guide.packages(wanted["capabilities"])
+        return [*wanted.get("first", []), *lines, *wanted.get("then", [])]
     if kind == "build":
         lines = guide.packages(wanted["capabilities"])
         return [*lines, f"then install {component} again: it is built here from source"]

@@ -9,6 +9,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import typing
 from contextlib import redirect_stderr
 from pathlib import Path
 
@@ -559,6 +560,21 @@ def test_the_systems_own_package_manager_stays_known(tree):
     assert named() == ("source", "apt")
 
 
+def test_what_this_systems_python_still_has(tree):
+    """Read from its own standard library: not from the version, and not from another Python's."""
+
+    def found():
+        return facts(tree, "python")["python"]["typing"]["no_type_check_decorator"]
+
+    platforms.python(tree, "3.15", GLIBC)
+    tree.file("/usr/lib/python3.14/typing.py", "def no_type_check_decorator(decorator): ...\n")
+    assert (found()["value"], found()["confidence"]) == (False, "exact")
+    tree.file("/usr/lib/python3.15/typing.py", "x = 1\ndef no_type_check_decorator(decorator): ...\n")
+    assert found()["value"] is True
+    tree.remove("/usr/lib/python3.15/typing.py")
+    assert found()["value"] is None
+
+
 def test_debians_own_package_names(tree):
     tree.tools("/usr/bin", "apt")
     tree.file("/var/lib/dpkg/status", "Package: libkf6coreaddons6\n")
@@ -636,6 +652,8 @@ def test_this_computer():
     assert report["context"]["root_override"] is None
     assert not [e for e in report["context"]["errors"] if "Error: " in e]
     assert probe.value(report["facts"], "python.version") == sys.version.split()[0]
+    has = hasattr(typing, "no_type_check_decorator")
+    assert probe.value(report["facts"], "python.typing.no_type_check_decorator") is has
 
 
 def test_musl_says_its_version_itself(tmp_path, monkeypatch):

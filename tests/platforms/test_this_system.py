@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import platform
+import resource
 import shutil
 import stat
 import subprocess
@@ -59,6 +60,9 @@ def loader_misses_something(path: str) -> bool:
 def test_this_systems_own_programs_fit_this_system():
     """No false alarm: nothing speaks against any program the system itself installed, unless its loader
     does too (Arch Linux ships programs whose library is an optional package)."""
+    # One look at everything: the probe keeps each library it has read open, over a thousand here.
+    most = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+    resource.setrlimit(resource.RLIMIT_NOFILE, (min(most, 1 << 16), most))
     host = probe.Host(os.environ)
     programs = [p for p in sorted(Path("/usr/bin").iterdir()) if p.is_file() and os.access(p, os.R_OK)]
     elf = [p for p in programs if p.open("rb").read(4) == b"\x7fELF" and p.stat().st_mode & stat.S_IXUSR]

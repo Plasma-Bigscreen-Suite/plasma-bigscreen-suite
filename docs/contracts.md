@@ -1421,7 +1421,8 @@ under the names systemd has (`plasma-glance.service`, `plasma-glance-update.time
 backend, systemd too. Exit status: 0 done (`status`: active), 1 not done, 2 a wrong command line, 3
 (`status`) not active, 4 (`status`, `auto-update`) not installed. `enable`, `start` and `restart` read
 the component's `services.json` again first, so an updater replaces it, restarts, asks for the status
-until it is 0 or some seconds have passed, and goes back to the release before when it is not.
+until it has been 0 for some seconds on end, and goes back to the release before when that does not
+come. Once 0 is not enough: a program that keeps ending is active for a moment at each new start.
 
 **What the suite keeps**, on every backend but systemd: `~/.local/share/bigscreen-suite/services/`
 (a description per service, and `settings.json` with what is enabled), `state/log/<name>.log` (what a

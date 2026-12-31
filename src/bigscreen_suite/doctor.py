@@ -18,6 +18,7 @@ from .context import Context, runtime_qt
 from .findings import PROBLEM, WARNING, Findings
 from .paths import TIMER
 from .services import Nothing
+from .services.base import WAITING
 from .versions import VERSION
 
 
@@ -67,7 +68,7 @@ def _service(ctx: Context, component: Component, found: Findings) -> str:
             kind="command",
             fix=[restart],
         )
-    elif active != "active":
+    elif active not in ("active", WAITING):
         found.add(
             WARNING,
             component.repo,
@@ -275,16 +276,17 @@ def _backend(ctx: Context, found: Findings) -> None:
         return
     now = services.find(ctx)
     if now.name != ctx.services.name:
+        move = services.move_command(now)
         found.add(
             WARNING,
             "bigscreen-suite",
-            f"its services were installed for {ctx.services.name} and this system now has {now.name}; ",
-            "run: bigscreen-suite install",
+            f"its services were installed for {ctx.services.name} and from here {now.name} would run ",
+            f"them; when the system changed, run: {move}",
             code="service.backend-changed",
             found=now.name,
             wanted=ctx.services.name,
             kind="command",
-            fix=["bigscreen-suite install"],
+            fix=[move],
         )
 
 

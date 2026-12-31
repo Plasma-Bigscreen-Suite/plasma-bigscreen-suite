@@ -16,11 +16,12 @@ from pathlib import Path
 
 from .. import probe, state
 from . import session
+from .base import WAITING
 from .spec import Restart, Spec
 from .stored import Stored, quoted
 
 TIMERS = "bigscreen-suite-timers"
-WAITING = "waiting-"  # a file of this name and the service's: it waits for the session
+MARK = "waiting-"  # a file of this name and the service's: `run` has not become the service yet
 
 
 class Native(Stored):
@@ -70,12 +71,12 @@ class Native(Stored):
         found = self._raw_state(spec)
         if found == "active" and waiting:
             # `run` has not become the service yet: it waits for the session, or is about to.
-            return "activating" if session.handed_over(self.runtime) else "inactive"
+            return WAITING if spec.session and not session.handed_over(self.runtime) else "activating"
         return found
 
     def _waiting(self, spec: Spec) -> Path:
         """There from the moment it is to be started until `run` becomes the service."""
-        return self.runtime / f"{WAITING}{spec.name}"
+        return self.runtime / f"{MARK}{spec.name}"
 
     def _starting(self, spec: Spec) -> None:
         if spec.name != TIMERS:

@@ -64,9 +64,14 @@ BUS_CLIENTS = (
 )
 
 
+# What the suite tells the components' scripts. Left in somebody's shell they would change what is
+# installed, so they are never passed on from there.
+ONLY_OURS = ("BIGSCREEN_ARTIFACT", "BIGSCREEN_SERVICE_BACKEND")
+
+
 class System:
     def __init__(self, environ: Mapping[str, str], run=subprocess.run) -> None:
-        self.environ = dict(environ)
+        self.environ = {name: value for name, value in environ.items() if name not in ONLY_OURS}
         self._run = run
 
     def _capture(self, argv: Sequence[str]) -> tuple[int, str]:

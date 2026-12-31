@@ -74,6 +74,11 @@ class Systemd(Backend):
     def created(self) -> bool:
         return (self.ctx.paths.units / SERVICE).exists()
 
+    def serves(self) -> bool:
+        """Whether a component's units are here, installed by itself or with the suite."""
+        names = (name for c in COMPONENTS for name in (c.service, c.updater, c.timer))
+        return any((self.ctx.paths.units / name).exists() for name in names)
+
     def leave(self) -> dict[str, bool]:
         """systemd may be gone already, so what was enabled is read from the links it made."""
         units, on = self.ctx.paths.units, {}

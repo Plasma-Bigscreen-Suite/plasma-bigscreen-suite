@@ -23,11 +23,16 @@ from tests.fixtures import platforms, releases, sessions
 
 ROOT = Path(__file__).resolve().parents[2]
 INIT = {
-    "xdg-supervisor": {"user_manager": "none", "autostart": True},
-    "runit-user": {"user_manager": "runit", "autostart": True},
-    "dinit-user": {"user_manager": "dinit", "autostart": True},
-    "systemd-user": {"user_manager": "systemd", "autostart": True, "timers": "systemd-timer"},
-    "none": {"user_manager": "none", "autostart": False},
+    "xdg-supervisor": {"system": "openrc", "user_manager": "none", "autostart": True},
+    "runit-user": {"system": "runit", "user_manager": "runit", "autostart": True},
+    "dinit-user": {"system": "dinit", "user_manager": "dinit", "autostart": True},
+    "systemd-user": {
+        "system": "systemd",
+        "user_manager": "systemd",
+        "autostart": True,
+        "timers": "systemd-timer",
+    },
+    "none": {"system": "sh", "user_manager": "none", "autostart": False},
 }
 OTHERS = ["xdg-supervisor", "runit-user", "dinit-user"]
 
@@ -120,6 +125,15 @@ def run(tv, *argv: str) -> int:
     fresh(tv)
     tv.lines.clear()
     return cli.run(argv, tv.ctx.system.environ, lambda environ: tv.ctx)
+
+
+def ask_again(tv, *argv: str) -> int:
+    """The same, told to go by what the system is now."""
+    tv.ctx.system.environ[services.VARIABLE] = "auto"
+    try:
+        return run(tv, *argv)
+    finally:
+        del tv.ctx.system.environ[services.VARIABLE]
 
 
 # A life on each.
@@ -217,7 +231,8 @@ def test_moving_from_one_backend_to_another(tv, before, after):
         found = json.loads(_doctor(tv))["findings"]
         assert "service.backend-changed" in {f["code"] for f in found}
     # `--only` names one; the other one is here too, and moves with it.
-    assert run(tv, "install", "--only", "glance") == 0
+    assert run(tv, "install", "--only", "glance") == 2, "not without being told to"
+    assert ask_again(tv, "install", "--only", "glance") == 0
     assert f"The services move from {before} to {after}; settings stay as they are." in tv.lines
     assert record(tv)["service_backend"] == after
     now = tv.ctx.services
@@ -244,17 +259,17 @@ def test_moving_with_releases_that_know_systemd_only(tv):
     tv.on("systemd-user")
     assert run(tv, "install", "--only", "glance") == 0
     tv.on("xdg-supervisor")
-    assert run(tv, "install", "--only", "glance") == 0
+    assert ask_again(tv, "install", "--only", "glance") == 0
     assert "plasma-glance: this release does not say how to run it without systemd" in tv.text
     assert manage.update(tv.ctx, "glance") == 1
     # An installed release newer than the tested one is not replaced by it: its installer is named.
     run(tv, "uninstall", "--only", "glance")
     tv.release("2.0.0", portable=False)
     tv.on("systemd-user")
-    assert run(tv, "install", "--only", "glance") == 0
+    assert ask_again(tv, "install", "--only", "glance") == 0
     tv.release("1.0.0")
     tv.on("xdg-supervisor")
-    assert run(tv, "install", "--only", "glance") == 1
+    assert ask_again(tv, "install", "--only", "glance") == 1
     assert "plasma-glance 2.0.0: its services have to be made again for xdg-supervisor" in tv.text
 
 
@@ -270,9 +285,138 @@ def test_a_record_without_a_backend_is_systemds(tv):
     assert json.loads(tv.text)["suite"]["service_backend"] == "systemd-user"
     tv.on("dinit-user")
     fresh(tv)
-    assert services.previous(tv.ctx).name == "systemd-user"
-    assert run(tv, "install", "--only", "glance") == 0
+    assert services.previous(tv.ctx).name == services.current(tv.ctx).name == "systemd-user"
+    assert ask_again(tv, "install", "--only", "glance") == 0
     assert not services.BACKENDS["systemd-user"](tv.ctx).created()
+
+
+# A shell that does not see what runs the services: a container that shares HOME, su, cron, ssh.
+
+
+def everything(tv) -> dict:
+    """Every file under HOME but what running services write."""
+    home, found = tv.ctx.paths.home, {}
+    for path in home.rglob("*"):
+        if path.is_symlink():
+            found[path] = path.readlink()
+        elif path.is_file() and path.parent.name not in ("log", "download"):
+            found[path] = path.read_bytes()
+    return found
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+@pytest.mark.parametrize("name", ["systemd-user", *OTHERS])
+def test_a_shell_that_does_not_see_the_manager_changes_nothing(tv, capsys, name, recorded):
+    if not recorded and name != "systemd-user":
+        return
+    tv.on(name)
+    assert run(tv, "install", "--only", "glance") == 0
+    if not recorded:  # as the release before this one left it
+        record_ = {k: v for k, v in record(tv).items() if k != "service_backend"}
+        (tv.ctx.paths.state / "install.json").write_text(json.dumps(record_))
+    assert sessions.until(lambda: not list(tv.ctx.paths.state.glob("*.tmp")))
+    before, calls = everything(tv), tv.calls()
+    for seen in ("none", "xdg-supervisor", "runit-user"):
+        if seen == name:
+            continue
+        tv.on(seen)
+        for argv in (["install"], ["install", "--only", "glance"], ["install", "--no-auto-update"]):
+            assert run(tv, *argv) == 2
+            said = capsys.readouterr().err
+            assert f"are run by {name}, but from here {seen} would run them" in said
+            assert "Nothing was changed" in said and said.endswith(
+                f"{services.VARIABLE}={'none' if seen == 'none' else 'auto'} bigscreen-suite install\n"
+            )
+        assert (everything(tv), tv.calls()) == (before, calls)
+        assert tv.ctx.services.name == name, "every other command goes on with it"
+    # `auto` does not mean nothing at all: that has to be named.
+    tv.on("none")
+    assert ask_again(tv, "install") == 2
+    assert f"{services.VARIABLE}=none" in capsys.readouterr().err
+    assert (everything(tv), tv.calls()) == (before, calls)
+    tv.ctx.system.environ[services.VARIABLE] = "none"
+    assert run(tv, "install", "--only", "glance") in (0, 1)
+    assert record(tv)["service_backend"] == "none"
+
+
+def test_components_that_were_there_before_the_suite_say_systemd(tv, capsys):
+    tv.ctx.paths.units.mkdir(parents=True)
+    (tv.ctx.paths.units / "plasma-glance.service").write_text("[Unit]\n")
+    tv.on("none")
+    before = everything(tv)
+    assert run(tv, "install", "--only", "glance") == 2
+    assert "are run by systemd-user" in capsys.readouterr().err
+    assert everything(tv) == before
+
+
+def test_the_first_install_where_systemd_does_not_answer(tv):
+    """The system is systemd's, so nothing else is chosen: its commands fail and say so."""
+    tv.on("none")
+    facts = json.loads((tv.root / "facts.json").read_text())["facts"]
+    facts["init"]["system"] = probe.fact("systemd")
+    tv.has(facts)
+    assert run(tv, "install", "--only", "glance") == 0
+    assert record(tv)["service_backend"] == "systemd-user"
+    assert tv.calls() != []
+
+
+# Nobody is logged in.
+
+
+@pytest.mark.parametrize("name", OTHERS)
+def test_an_update_while_nobody_is_logged_in_is_kept(tv, name):
+    tv.on(name)
+    assert run(tv, "install", "--only", "glance") == 0
+    tv.session.logout()
+    if name != "xdg-supervisor":
+        assert run(tv, "service", "restart", "plasma-glance.service") == 0
+    assert sessions.until(lambda: run(tv, "service", "status", "plasma-glance.service") == 0)
+    assert tv.lines == [f"plasma-glance.service: waiting, enabled ({name})"]
+    assert run(tv, "service", "status", "plasma-glance.service", "--json") == 0
+    assert json.loads(tv.text)["active"] == "waiting"
+    assert "service.not-running" not in _doctor(tv)
+    tv.release("1.1.0")
+    assert run(tv, "install", "--only", "glance") == 0
+    assert BY_KEY["glance"].installed(tv.ctx.paths) == "1.1.0"
+    assert run(tv, "service", "disable", "plasma-glance.service") == 0
+    assert run(tv, "service", "status", "plasma-glance.service") == 3, "that one is only off"
+    assert run(tv, "service", "enable", "plasma-glance.service") == 0
+    tv.session.login()
+    assert sessions.until(lambda: "plasma-glance 1.1.0 serves on wayland-2" in tv.ran())
+    assert sessions.until(lambda: units(tv, "plasma-glance")[0] == "active")
+
+
+# A supervisor that was killed.
+
+
+def _kill_the_supervisor(tv) -> None:
+    pid = state.read(tv.ctx.paths.state / "running.json")["supervisor"]["pid"]
+    os.kill(pid, signal.SIGKILL)
+    assert sessions.until(lambda: tv.ctx.services.ask("status") is None)
+
+
+def _served(tv) -> list[int]:
+    return sessions.processes(f"{BY_KEY['glance'].data(tv.ctx.paths)}/bin/serve")
+
+
+def test_what_a_killed_supervisor_left_is_ended_first(tv):
+    tv.on("xdg-supervisor")
+    program = BY_KEY["glance"].data(tv.ctx.paths) / "bin/serve"
+    assert run(tv, "install", "--only", "glance") == 0
+    # A program that keeps its own name, to be found by it.
+    program.write_text("#!/bin/sh\nwhile :; do sleep 1; done\n")
+    assert run(tv, "service", "restart", "plasma-glance.service") == 0
+    assert sessions.until(lambda: len(_served(tv)) == 1)
+    (first,) = _served(tv)
+    _kill_the_supervisor(tv)
+    assert _served(tv) == [first]
+    assert tv.ctx.services._begin() == 0
+    assert sessions.until(lambda: len(_served(tv)) == 1 and _served(tv) != [first])
+    # And when nobody starts another one, uninstall ends them.
+    _kill_the_supervisor(tv)
+    assert len(_served(tv)) == 1
+    assert run(tv, "uninstall") == 0
+    assert sessions.until(lambda: not _served(tv))
 
 
 # Choosing.
@@ -301,7 +445,7 @@ def test_where_nothing_starts_services(tv):
     assert "Nothing here starts services or nightly updates" in tv.text
     assert "service.no-backend" in _doctor(tv)
     assert run(tv, "update", "--only", "glance") == 0
-    assert "plasma-glance 1.0.0 updates for systemd" in tv.ran() or tv.ran()
+    assert "plasma-glance 1.0.0 updates for none" in tv.ran()
     backend = tv.ctx.services
     assert backend.start("plasma-glance.service") == 1
     assert backend.enable("plasma-glance.service") == 1
@@ -328,7 +472,7 @@ def test_installed_without_a_session(tv, name):
     tv.on(name)
     assert run(tv, "install", "--only", "glance") == 0
     assert "No Plasma session is running: the services start when you next log in." in tv.lines
-    assert tv.ctx.services.unit("plasma-glance.service").active == "inactive"
+    assert tv.ctx.services.unit("plasma-glance.service").active == "waiting"
     assert tv.ran() == []
     tv.session.login()
     assert sessions.until(lambda: "plasma-glance 1.0.0 serves on wayland-2" in tv.ran())

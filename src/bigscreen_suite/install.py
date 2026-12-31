@@ -88,7 +88,7 @@ def install_component(
             files = ctx.fetcher.verified(
                 ctx.releases(component.repo), pin.tag, [asset], Path(folder), {asset: pin.entry.sha256}
             )
-            fit = programs.choose(ctx, component, pin, Path(folder))
+            fit = programs.judge(ctx, component, pin, Path(folder))
         except IntegrityError as error:
             ctx.out(f"{component.repo}: refused, nothing was run: {error}")
             return "failed"
@@ -122,7 +122,7 @@ def move(ctx: Context, chosen: Selection) -> dict[str, bool] | None:
     """When an earlier installation used another service manager: stop what it runs, and choose
     every installed component, so that all of them get their services here. Returns the
     automatic-update setting of each timer it had; None when nothing moves."""
-    before = services.previous(ctx)
+    before = services.previous(ctx)  # `services.settle` has seen to it that this is meant
     if before is None or before.name == ctx.services.name:
         return None
     ctx.out(f"The services move from {before.name} to {ctx.services.name}; settings stay as they are.")
@@ -184,7 +184,7 @@ def install(
     """Install the chosen components and applications (selection.choose) and the suite; exit
     status 0, or 1 when anything failed."""
     chosen = choose(only, apps_wanted, everything)
-    ctx.services = services.find(ctx)
+    ctx.services = services.settle(ctx)
     plan(ctx, chosen, auto_update)
     with ctx.locked():
         have = selfupdate.installed(ctx)

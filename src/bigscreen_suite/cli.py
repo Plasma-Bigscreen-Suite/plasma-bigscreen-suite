@@ -123,7 +123,7 @@ def run(argv: Sequence[str], environ: Mapping[str, str], make=Context.from_envir
         if options.command == "session":
             return service.begin_session(ctx)
         return selfupdate.maintain(ctx)
-    except (UsageError, FetchError, probe.ProbeError, services.UnknownBackend) as error:
+    except (UsageError, FetchError, probe.ProbeError, services.UnknownBackend, services.NotMeant) as error:
         print(f"bigscreen-suite: {error}", file=sys.stderr)
         return 2
     except Busy as busy:

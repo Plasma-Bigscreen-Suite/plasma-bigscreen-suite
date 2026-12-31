@@ -22,13 +22,15 @@ import select
 import signal
 import socket
 import subprocess
+import sys
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from .. import state
-from . import control, logs, session
+from . import control, logs, running, session
 from .spec import Schedule, Spec
 from .store import Store
 
@@ -37,6 +39,7 @@ STOPPING = 10  # seconds between asking a program to end and ending it
 PIPEWIRE = 30  # seconds a service waits for PipeWire before it is started without
 LOOK = 5  # seconds: how soon the end of the session is noticed
 TRIM = 60
+AGAIN = 1  # seconds until the loop goes on after an error nobody expected
 OWN_LOG = "bigscreen-suite-services"  # what the supervisor itself says
 TAKE_OVER = 25  # seconds the supervisor of an earlier session gets to stop
 
@@ -103,10 +106,35 @@ class Supervisor:
         self.greeted: set[str] = set()  # jobs that ran since the session started
         self.session_at = monotonic() if not timers_only or session.handed_over(folder) else None
         self.trim_at = monotonic() + TRIM
+        self.troubles: set[str] = set()
         self.stamps = {
             name: at for name, at in state.read(records / "jobs.json").items() if isinstance(at, int | float)
         }
         self.load()
+
+    # What goes wrong around it: a full disk must not end the services.
+
+    def say(self, text: str) -> None:
+        with contextlib.suppress(OSError):
+            self.out(text)
+
+    @contextlib.contextmanager
+    def surviving(self, what: str) -> Iterator[None]:
+        """An error of the system's in the block ends the block. It is said once, and again only
+        after it was over."""
+        try:
+            yield
+        except OSError as error:
+            if what not in self.troubles:
+                self.say(f"{what} failed, and goes on: {error}")
+            self.troubles.add(what)
+        else:
+            self.troubles.discard(what)
+
+    def _note(self) -> None:
+        tasks = [*self.leaving.items(), *self.tasks.items()]
+        with self.surviving("noting what runs"):
+            running.record(self.records, {n: t.process.pid for n, t in tasks if t.process is not None})
 
     # What is to run.
 
@@ -139,7 +167,7 @@ class Supervisor:
             task.kill_at = self.monotonic() + STOPPING
 
     def _signal(self, task: Task, number: int) -> None:
-        with contextlib.suppress(ProcessLookupError):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(task.process.pid, number)
 
     # The loop's work.
@@ -158,8 +186,10 @@ class Supervisor:
             return soon
         if now >= self.trim_at:
             self.trim_at = now + TRIM
-            for name in self.tasks:
-                logs.trim(logs.path(self.records, name))
+            # Every log there is: runit and dinit run the services, and cut nothing.
+            for log in sorted((self.records / "log").glob("*.log")):
+                with self.surviving(f"cutting {log.name}"):
+                    logs.trim(log)
         for task in self.tasks.values():
             if task.spec.schedule and task.process is None and not task.wanted and self._due(task):
                 self.want(task)
@@ -188,7 +218,8 @@ class Supervisor:
 
     def _stamp(self, name: str, wall: float) -> None:
         self.stamps[name] = wall
-        state.write(self.records / "jobs.json", self.stamps)
+        with self.surviving("noting when the jobs ran"):
+            state.write(self.records / "jobs.json", self.stamps)
 
     def _ready(self, task: Task, now: float) -> bool:
         """What it starts after is there. The network cannot be waited for from here: a program
@@ -208,7 +239,10 @@ class Supervisor:
             if self.session_at is not None:
                 self.greeted.add(spec.name)
         task.starts.append(now)
-        log = logs.open_log(self.records, spec.name)
+        log = os.open(os.devnull, os.O_WRONLY)
+        with self.surviving(f"opening the log of {spec.name}"):
+            nothing, log = log, logs.open_log(self.records, spec.name)
+            os.close(nothing)
         try:
             task.process = self.spawn(
                 list(spec.program),
@@ -219,10 +253,12 @@ class Supervisor:
                 start_new_session=True,
             )
         except OSError as error:
-            os.write(log, f"cannot start {spec.program[0]}: {error}\n".encode())
+            with contextlib.suppress(OSError):
+                os.write(log, f"cannot start {spec.program[0]}: {error}\n".encode())
             self._ended(task, 127)
         else:
             task.since = self.clock()
+            self._note()
         finally:
             os.close(log)
 
@@ -230,6 +266,7 @@ class Supervisor:
         if task.process is not None and (code := task.process.poll()) is not None:
             stopped = task.kill_at is not None
             task.process = task.kill_at = None
+            self._note()
             if stopped:
                 task.last_exit = code
             else:
@@ -247,10 +284,10 @@ class Supervisor:
             task.starts.popleft()
         if rule.when == "no" or len(task.starts) >= rule.limit:
             task.wanted, task.failed = False, True
-            self.out(f"{task.spec.name}: ended with exit status {code} and is not started again")
+            self.say(f"{task.spec.name}: ended with exit status {code} and is not started again")
         else:
             task.at = now + rule.delay
-            self.out(f"{task.spec.name}: ended with exit status {code}; started again in {rule.delay:g} s")
+            self.say(f"{task.spec.name}: ended with exit status {code}; started again in {rule.delay:g} s")
 
     # Requests.
 
@@ -306,7 +343,9 @@ class Supervisor:
         before = signal.set_wakeup_fd(wake.fileno(), warn_on_full_buffer=False)
         try:
             while True:
-                rest = self.step()
+                rest = AGAIN
+                with self.surviving("the supervisor's own work"):
+                    rest = self.step()
                 if self.ending:
                     return
                 ready, _, _ = select.select([server, waker], [], [], rest)
@@ -365,12 +404,17 @@ def supervise(ctx, timers_only: bool = False) -> int:
     environ = {**ctx.system.environ, **ctx.services.environment()}
     folder = session.private(session.runtime(environ, ctx.paths.state))
     ctx.paths.state.mkdir(parents=True, exist_ok=True)
+
+    def told(text: str) -> None:
+        ctx.out(text)
+        sys.stdout.flush()  # a file keeps it back otherwise
+
     with alone(folder) as held:
         if not held:
             ctx.out("Another bigscreen-suite supervise is running and does not end.")
             return 1
         supervisor = Supervisor(
-            Store(ctx.paths), ctx.paths.state, folder, environ, machine_id(environ), timers_only, ctx.out
+            Store(ctx.paths), ctx.paths.state, folder, environ, machine_id(environ), timers_only, told
         )
 
         def finish(number, frame) -> None:
@@ -379,8 +423,10 @@ def supervise(ctx, timers_only: bool = False) -> int:
         for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             signal.signal(number, finish)
         signal.signal(signal.SIGCHLD, lambda number, frame: None)  # wakes the loop
-        server = control.listen(folder)
+        server = control.listen(folder)  # first: who asks now waits for the answer
         try:
+            for name in running.end_left(ctx.paths.state, STOPPING):
+                supervisor.say(f"{name}: an earlier supervisor was killed and left it running; ended")
             supervisor.serve(server)
         finally:
             server.close()

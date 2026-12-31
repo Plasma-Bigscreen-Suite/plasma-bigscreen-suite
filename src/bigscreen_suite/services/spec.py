@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
@@ -69,7 +70,10 @@ class Spec:
 def _numbers(at: str, raw: Mapping, names: tuple[str, ...]) -> None:
     for name in names:
         value = raw.get(name, 0)
-        if isinstance(value, bool) or not isinstance(value, int | float) or value < 0:
+        whole = name == "limit"
+        if isinstance(value, bool) or not isinstance(value, int if whole else int | float):
+            raise SpecError(f"{at}: {name} must be a {'whole ' if whole else ''}number")
+        if not 0 <= value < math.inf:
             raise SpecError(f"{at}: {name} must be a number that is not negative")
 
 

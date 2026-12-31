@@ -31,6 +31,11 @@ class UnknownBackend(ValueError):
     """BIGSCREEN_SUITE_SERVICE_BACKEND names none of them; exit status 2."""
 
 
+class NotMeant(ValueError):
+    """`install` would take the services from what runs them, and nobody asked for it; exit
+    status 2, with nothing changed."""
+
+
 def choose(facts: Mapping) -> str:
     """The backend for a system with these facts: the first that is there."""
     manager = probe.value(facts, "init.user_manager")
@@ -38,6 +43,8 @@ def choose(facts: Mapping) -> str:
         # None: this is a systemd system and its user manager does not answer from here. Nothing
         # else may take over from it, so its commands fail and say so.
         return Systemd.name
+    if probe.value(facts, "init.system") == "systemd":
+        return Systemd.name  # the same, seen from a shell without systemctl or beside a runsvdir
     if manager == "dinit":
         return Dinit.name
     if manager == "runit" and probe.value(facts, "init.service_dir"):
@@ -67,8 +74,32 @@ def find(ctx) -> Backend:
 
 def current(ctx) -> Backend:
     """The backend the installation uses: the recorded one, else what `find` says."""
-    name = _record(ctx).get("service_backend")
-    return BACKENDS[name](ctx) if name in BACKENDS else find(ctx)
+    return previous(ctx) or find(ctx)
+
+
+def move_command(now: Backend) -> str:
+    """The command that moves an installation to `now`."""
+    word = Nothing.name if now.name == Nothing.name else "auto"
+    return f"{VARIABLE}={word} bigscreen-suite install"
+
+
+def settle(ctx) -> Backend:
+    """The backend for `install`: what an installation has stays, whatever this shell sees. A
+    container that shares HOME, su, cron and ssh may not see the service manager that runs it, and
+    leaving that one deletes its units. So it is left only when the owner says so now, and for no
+    services at all only by that name. Leaving `none` takes nothing away."""
+    before, now = previous(ctx), find(ctx)
+    if before is None or before.name in (now.name, Nothing.name):
+        return now
+    said = ctx.system.environ.get(VARIABLE, "")
+    if said == now.name or (said == "auto" and now.name != Nothing.name):
+        return now
+    raise NotMeant(
+        f"the services of this installation are run by {before.name}, but from here {now.name} would "
+        "run them. Nothing was changed. When this shell only does not see it (a container, su, cron, "
+        "ssh), run this again from a terminal in your session; when the system did change: "
+        f"{move_command(now)}"
+    )
 
 
 def previous(ctx) -> Backend | None:
@@ -78,7 +109,7 @@ def previous(ctx) -> Backend | None:
     if name in BACKENDS:
         return BACKENDS[name](ctx)
     systemd = Systemd(ctx)
-    return systemd if systemd.created() else None
+    return systemd if systemd.created() or systemd.serves() else None
 
 
 def remove_all(ctx) -> None:
@@ -95,6 +126,7 @@ __all__ = [
     "BACKENDS",
     "VARIABLE",
     "Backend",
+    "NotMeant",
     "Nothing",
     "Stored",
     "Systemd",
@@ -103,6 +135,8 @@ __all__ = [
     "choose",
     "current",
     "find",
+    "move_command",
     "previous",
     "remove_all",
+    "settle",
 ]

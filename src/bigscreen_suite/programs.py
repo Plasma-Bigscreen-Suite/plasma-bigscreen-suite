@@ -15,7 +15,7 @@ from pathlib import Path
 from . import probe
 from .components import Component
 from .context import Context
-from .fetch import IntegrityError
+from .fetch import FetchError, IntegrityError
 from .versions import Repository
 
 MANIFEST = "artifacts.json"
@@ -68,6 +68,20 @@ def unpack(archive: Path, folder: Path) -> None:
             tar.extractall(folder, filter="data")
     except (tarfile.TarError, OSError, EOFError) as error:
         raise IntegrityError(f"{archive.name} cannot be unpacked: {error}") from None
+
+
+def judge(ctx: Context, component: Component, pin: Repository, folder: Path) -> Fit:
+    """`choose`, but an error in it that says nothing about the release is kept for `advice.faults`
+    and leaves the choice to the installer, as before the suite made one."""
+    refused = None
+    with ctx.guarded():
+        try:
+            return choose(ctx, component, pin, folder)
+        except (FetchError, IntegrityError) as error:
+            refused = error
+    if refused is not None:
+        raise refused
+    return Fit()
 
 
 def choose(ctx: Context, component: Component, pin: Repository, folder: Path) -> Fit:

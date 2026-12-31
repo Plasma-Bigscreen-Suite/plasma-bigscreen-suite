@@ -14,6 +14,8 @@ if TYPE_CHECKING:
 
 SETTING = "BIGSCREEN_SERVICE_BACKEND"  # what a component's own scripts are told
 MISSING = Unit("not-found", "inactive", "")
+# Enabled and as it should be, with nobody logged in: it starts with the next session. Not a failure.
+WAITING = "waiting"
 SHIPPED = "services.json"  # what a component's installer leaves in its data folder
 
 

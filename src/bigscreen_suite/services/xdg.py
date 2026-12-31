@@ -5,7 +5,8 @@ from __future__ import annotations
 import subprocess
 import time
 
-from . import session
+from . import running, session, supervisor
+from .base import WAITING
 from .spec import Spec
 from .stored import Stored
 
@@ -16,6 +17,9 @@ class Xdg(Stored):
     patience = 10.0  # seconds a supervisor gets to answer after it was started
 
     def _state(self, spec: Spec) -> str:
+        alone = self.ask("status") is None and not session.of_desktop(self.ctx)
+        if alone and self.store.enabled(spec.service):
+            return WAITING  # the next login starts the supervisor, and that the service
         return self._job(spec)
 
     def _tell(self, do: str, spec: Spec) -> int:
@@ -69,6 +73,10 @@ class Xdg(Stored):
 
     def _finish(self) -> None:
         if self.ask("quit") is None:
+            # One that was killed may have left its services running.
+            with supervisor.alone(session.private(self.runtime), 1) as held:
+                if held:
+                    running.end_left(self.ctx.paths.state, supervisor.STOPPING)
             return
         until = time.monotonic() + self.patience * 2
         while self.ask("status") is not None and time.monotonic() < until:

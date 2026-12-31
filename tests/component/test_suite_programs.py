@@ -6,6 +6,8 @@ import json
 import pytest
 
 from bigscreen_suite import install, probe, state
+from bigscreen_suite.context import Context
+from bigscreen_suite.system import System
 from tests.component.suite_support import television
 from tests.fixtures import platforms
 from tests.fixtures import programs as made
@@ -293,3 +295,41 @@ def test_a_system_that_cannot_be_read_takes_nothing_ready_made(tv, release_serve
     give(release_server, made.program())
     tv.on("neon", lambda tree: tree.file("/usr/bin/python3.12", ""))
     assert glance(tv)["from"] == "build"
+
+
+@pytest.mark.parametrize("enforced", ["", "1"])
+def test_a_program_that_does_not_fit_is_never_run(tv, release_server, enforced):
+    """Whether BIGSCREEN_SUITE_ENFORCE is set makes no difference to it."""
+    tv.ctx.system.environ["BIGSCREEN_SUITE_ENFORCE"] = enforced
+    give(release_server, made.program(machine=ARM))
+    glance(tv)
+    ((_, args, _),) = tv.told
+    assert "--from-source" in args
+
+
+def test_a_check_that_goes_wrong_leaves_it_to_the_installer(tv, release_server, monkeypatch):
+    """As before there was one: what cannot be judged is no reason not to install."""
+    made.publish(release_server)
+
+    def surprise(*about):
+        raise RuntimeError("a library folder nobody thought of")
+
+    monkeypatch.setattr("bigscreen_suite.programs.choose", surprise)
+    assert glance(tv) == {}
+    ((_, args, _),) = tv.told
+    assert "--from-source" not in args
+    assert "RuntimeError: a library folder nobody thought of" in tv.text
+
+
+def test_what_only_the_suite_may_say_does_not_come_from_a_shell(tmp_path, release_server):
+    stray = {"BIGSCREEN_ARTIFACT": "/tmp/any.tar.gz", "BIGSCREEN_SERVICE_BACKEND": "runit-user"}
+    system = System({"PATH": "/usr/bin:/bin", "KEPT": "1", **stray})
+    script, out = tmp_path / "x.sh", tmp_path / "out"
+    script.write_text(f"env >{out}\n")
+    assert system.script(script, []) == 0
+    said = out.read_text()
+    assert "KEPT=1" in said and not any(name in said for name in stray)
+    assert system.script(script, [], {"BIGSCREEN_ARTIFACT": "/checked"}) == 0
+    assert "BIGSCREEN_ARTIFACT=/checked" in out.read_text()
+    ctx = Context.from_environment({"HOME": str(tmp_path), **stray})
+    assert not set(stray) & set(ctx.system.environ)

@@ -3,11 +3,12 @@ service starts after, sends its output to the service's log, and becomes the ser
 
 from __future__ import annotations
 
+import contextlib
 import os
 import time
 
 from . import logs, session
-from .native import WAITING
+from .native import MARK
 from .store import Store
 from .supervisor import PIPEWIRE
 
@@ -21,7 +22,7 @@ def run(ctx, name: str, execute=os.execvpe, sleep=time.sleep) -> int:
     told = ctx.services.environment()
     environ = {**ctx.system.environ, **told}
     folder = session.private(session.runtime(environ, ctx.paths.state))
-    waiting = folder / f"{WAITING}{name}"
+    waiting = folder / f"{MARK}{name}"
     waiting.touch()  # here already, but after a login
     if spec.session:
         while not (handed := session.handed_over(folder)):
@@ -36,5 +37,6 @@ def run(ctx, name: str, execute=os.execvpe, sleep=time.sleep) -> int:
     try:
         execute(spec.program[0], list(spec.program), {**environ, **spec.environment})
     except OSError as error:
-        os.write(log, f"cannot start {spec.program[0]}: {error}\n".encode())
+        with contextlib.suppress(OSError):
+            os.write(log, f"cannot start {spec.program[0]}: {error}\n".encode())
     return 127

@@ -6,14 +6,15 @@ from __future__ import annotations
 import json
 
 from ..components import UsageError
+from .base import WAITING
 from .native import Native, Runit
 
 VERBS = ("enable", "disable", "start", "stop", "restart", "status", "auto-update")
 
 
 def command(ctx, verb: str, name: str, value: str | None, as_json: bool) -> int:
-    """Exit status 0 done (for `status`: it is active), 1 not done, 3 (`status`) not active, 4 it is
-    not installed. 3 and 4 are what systemctl says too."""
+    """Exit status 0 done (for `status`: it is active, or waits for somebody to log in), 1 not done,
+    3 (`status`) not active, 4 it is not installed. 3 and 4 are what systemctl says too."""
     backend = ctx.services
     if value is not None and verb != "auto-update":
         raise UsageError(f"{verb} takes no {value}")
@@ -43,7 +44,7 @@ def command(ctx, verb: str, name: str, value: str | None, as_json: bool) -> int:
         ctx.out(f"{name}: {unit.active}, {unit.file or 'started by its timer'} ({backend.name})")
     if unit.missing:
         return 4
-    return 0 if unit.active == "active" else 3
+    return 0 if unit.active in ("active", WAITING) else 3
 
 
 def begin_session(ctx) -> int:

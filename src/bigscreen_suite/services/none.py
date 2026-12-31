@@ -33,7 +33,7 @@ class Nothing(Backend):
         job = self._job(name)
         if job is None:
             return 1
-        environ = {**self.ctx.system.environ, **job.environment}
+        environ = {**self.ctx.system.environ, **self.environment(), **job.environment}
         try:
             return subprocess.run(job.program, env=environ, stdin=subprocess.DEVNULL).returncode
         except OSError as error:

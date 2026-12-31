@@ -5,6 +5,7 @@ import json
 import os
 import signal
 import socket
+import subprocess
 import threading
 import time
 from datetime import datetime
@@ -15,7 +16,7 @@ import pytest
 
 from bigscreen_suite import probe, services, state
 from bigscreen_suite.paths import Paths
-from bigscreen_suite.services import control, logs, runner, session, supervisor
+from bigscreen_suite.services import control, logs, runner, running, session, supervisor
 from bigscreen_suite.services import spec as specs
 from bigscreen_suite.services.base import Backend
 from bigscreen_suite.services.native import Native
@@ -42,6 +43,13 @@ HOUR = 3600
         ({"user_manager": "runit", "service_dir": None, "autostart": True}, "xdg-supervisor"),
         ({"user_manager": "none", "autostart": True}, "xdg-supervisor"),
         ({"user_manager": "none", "autostart": False}, "none"),
+        # systemd's own system, seen from a shell its user manager does not answer.
+        ({"system": "systemd", "user_manager": "none", "autostart": True}, "systemd-user"),
+        ({"system": "systemd", "user_manager": "none", "autostart": False}, "systemd-user"),
+        (
+            {"system": "systemd", "user_manager": "runit", "service_dir": "/home/tv/service"},
+            "systemd-user",
+        ),
     ],
 )
 def test_the_facts_choose_the_backend(init, name):
@@ -120,6 +128,9 @@ def test_a_description_is_read_and_written():
         {"restart": {"when": "sometimes"}},
         {"restart": {"delay": -1}},
         {"restart": {"limit": True}},
+        {"restart": {"limit": 2.5}},
+        {"restart": {"delay": float("nan")}},
+        {"restart": {"within": float("inf")}},
         {"after": ["breakfast"]},
         {"after": "session"},
         {"schedule": {"at": "25:00"}},
@@ -173,6 +184,28 @@ def test_the_store(paths):
     assert not store.enabled("x.service")
     store.remove()
     assert not store.folder.exists()
+
+
+def test_a_log_that_cannot_be_kept_is_cut_all_the_same(tmp_path, monkeypatch):
+    log = tmp_path / "x.log"
+    log.write_bytes(b"x" * 20)
+
+    def full(source, target):
+        target.write_bytes(b"x")
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(logs.shutil, "copyfile", full)
+    logs.trim(log, 10)
+    assert log.read_bytes() == b""
+    assert not (tmp_path / "x.log.1").exists(), "half of it would take the room"
+
+
+def test_a_service_starts_without_its_log(tmp_path, monkeypatch):
+    def full(*about):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(logs, "open_log", full)
+    assert logs.attach(tmp_path, "x") == 2
 
 
 def test_a_log_is_cut(tmp_path):
@@ -508,15 +541,143 @@ def test_it_ends_with_the_session(world):
     assert world.signals == [signal.SIGTERM]
 
 
-def test_logs_are_cut_while_it_runs(world, monkeypatch):
+@pytest.mark.parametrize("timers_only", [False, True])
+def test_logs_are_cut_while_it_runs(world, timers_only):
+    """Also those of the services runit or dinit runs, and its own."""
     world.add(Spec("x", ("/x",)))
-    cut = []
-    monkeypatch.setattr(supervisor.logs, "trim", lambda path, *a: cut.append(path.name))
+    one = world.supervisor(timers_only)
+    folder = world.folder / "state/log"
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in ("x", supervisor.OWN_LOG):
+        (folder / f"{name}.log").write_bytes(b"x" * (logs.LIMIT + 1))
+    world.run(one, supervisor.TRIM + 1)
+    for name in ("x", supervisor.OWN_LOG):
+        assert (folder / f"{name}.log").stat().st_size == 0
+        assert (folder / f"{name}.log.1").stat().st_size == logs.LIMIT + 1
+
+
+def test_a_full_disk_ends_nothing(world, monkeypatch):
+    full = OSError(28, "No space left on device")
+
+    def fails(*about, **more):
+        raise full
+
+    world.add(Spec("x", ("/x",), restart=Restart("always", 1, 100, 60)))
+    world.add(job())
+    (world.folder / "state/log").mkdir(parents=True)
+    (world.folder / "state/log/old.log").touch()
+    with monkeypatch.context() as broken:
+        broken.setattr(state, "write", fails)
+        broken.setattr(logs, "open_log", fails)
+        broken.setattr(logs, "trim", fails)
+        one = world.supervisor()
+        world.run(one, 130)
+        world.started[0][1].code = 1
+        world.run(one, 5)
+    assert world.names() == ["/x", "/job", "/x"], "the job once, and the service again"
+    assert one.tasks["x"].active == "active" and not one.ending
+    troubles = [line for line in world.said if "No space left on device" in line]
+    assert len(troubles) == len(set(troubles)) >= 3, "each said once"
+    # Said again when it comes back after it was over.
+    world.run(one, supervisor.TRIM + 1)
+    monkeypatch.setattr(logs, "trim", fails)
+    world.said.clear()
+    world.run(one, supervisor.TRIM * 3)
+    assert len(world.said) == 1
+
+
+def test_nowhere_to_say_it(world, monkeypatch):
+    world.add(Spec("x", ("/missing",), restart=Restart("on-failure", 1, 2, 60)))
     one = world.supervisor()
-    world.run(one, 1)
-    cut.clear()
-    world.run(one, supervisor.TRIM)
-    assert cut == ["x.log"]
+
+    def fails(text):
+        raise OSError(28, "No space left on device")
+
+    one.out = fails
+    world.run(one, 5)
+    assert one.tasks["x"].active == "failed"
+
+
+def test_a_step_that_fails_is_not_the_last(monkeypatch):
+    with short_folder() as folder:
+        ctx = _ctx(folder, said := [])
+        (folder / "wayland-0").touch()
+        one = Supervisor(Store(ctx.paths), folder, folder, ctx.system.environ, "m", out=said.append)
+        steps = []
+
+        def step() -> float:
+            steps.append(1)
+            if len(steps) < 3:
+                raise OSError(5, "Input/output error")
+            one.ending = True
+            return 0
+
+        one.step = step
+        monkeypatch.setattr(supervisor, "AGAIN", 0.01)
+        with control.listen(folder) as server:
+            one.serve(server)
+        assert len(steps) == 3
+        assert said == ["the supervisor's own work failed, and goes on: [Errno 5] Input/output error"]
+
+
+# What a supervisor that was killed left.
+
+
+@pytest.fixture
+def sleeper():
+    process = subprocess.Popen(["sleep", "60"], start_new_session=True)
+    yield process
+    process.kill()
+    process.wait()
+
+
+def test_only_the_recorded_program_itself_is_ended(tmp_path, sleeper, monkeypatch):
+    pid, me = sleeper.pid, running.identity(os.getpid())
+    assert running.identity(pid) and running.identity(pid) == running.identity(pid)
+    gone = {"pid": 2**22 + 1, "id": "x"}
+
+    def left(child: dict, supervisor_: dict = gone) -> list[str]:
+        state.write(tmp_path / running.FILE, {"supervisor": supervisor_, "programs": {"x": child}})
+        return running.end_left(tmp_path, 5)
+
+    assert left({"pid": pid, "id": "another boot, or another time"}) == [], "its number is another's now"
+    assert left(gone) == []
+    for damaged in ({}, {"pid": "1", "id": "x"}, {"pid": 0, "id": ""}, "x"):
+        assert left(damaged) == []
+    mine = {"pid": pid, "id": running.identity(pid)}
+    parent = {"pid": os.getppid(), "id": running.identity(os.getppid())}
+    assert left(mine, parent) == [], "its supervisor lives, elsewhere"
+    assert sleeper.poll() is None
+    threading.Thread(target=sleeper.wait, daemon=True).start()  # as process 1 would
+    assert left(mine, {"pid": os.getpid(), "id": me}) == ["x"]
+    assert sleeper.wait(5) == -signal.SIGTERM
+    assert state.read(tmp_path / running.FILE) == {}
+
+
+def test_one_that_does_not_want_to_end(tmp_path):
+    process = subprocess.Popen(
+        ["sh", "-c", "trap '' TERM; echo x; while :; do sleep 0.1; done"],
+        start_new_session=True,
+        stdout=subprocess.PIPE,
+    )
+    process.stdout.read(1)
+    entry = {"pid": process.pid, "id": running.identity(process.pid)}
+    state.write(tmp_path / running.FILE, {"programs": {"x": entry}})
+    threading.Thread(target=process.wait, daemon=True).start()
+    assert running.end_left(tmp_path, 0.3) == ["x"]
+    assert process.wait(5) == -signal.SIGKILL
+    process.stdout.close()
+
+
+def test_the_identity_from_proc(tmp_path):
+    (tmp_path / "7").mkdir()
+    (tmp_path / "7/stat").write_text("7 (a ) b) S 1 " + " ".join(str(n) for n in range(5, 60)))
+    (tmp_path / "sys/kernel/random").mkdir(parents=True)
+    (tmp_path / "sys/kernel/random/boot_id").write_text("boot\n")
+    assert running.identity(7, tmp_path) == "boot 22"
+    (tmp_path / "7/stat").write_text("7 (a) Z 1 " + " ".join(str(n) for n in range(5, 60)))
+    assert running.identity(7, tmp_path) == "", "it has ended"
+    assert running.identity(8, tmp_path) == ""
 
 
 def test_the_jobs_alone_under_runit_and_dinit(world):

@@ -1246,7 +1246,7 @@ the text. A code keeps its meaning for ever; new ones may be added:
 | `service.no-user-manager` | no user service manager the releases support answers |
 | `service.no-timers` | nothing here starts a nightly update |
 | `service.failed` | the component's service has failed |
-| `service.not-running` | the component's service is not active |
+| `service.not-running` | the component's service is not active, and does not only wait for a login (section 19) |
 | `service.no-backend` | nothing here starts services or nightly updates |
 | `service.backend-changed` | the services were installed for another service manager than this system has now |
 | `update.timer-missing` | an update timer is not installed |
@@ -1342,6 +1342,10 @@ Additive within version 1. For components with compiled programs (Glance, Ambien
   with the system from the file alone (`incompatibilities` in the probe): processor, word size, C
   library, loader, every library it names, every version it needs from them, and the version name
   of Qt's private symbols. Each reason is one of the `binary.*` codes or `qt.private-api-tag`.
+- **This is not advice.** A program that does not fit is never run, with and without
+  `BIGSCREEN_SUITE_ENFORCE`: that variable is about whether a component is installed at all (section
+  16). When the check itself cannot be made (an error in the suite, not in the release), the choice is
+  left to the installer, as it was before there was a check, and the fault is reported.
 - A compatibility layer such as gcompat never makes a program for another C library fit.
 - When nothing fits, the component is built from the release's source, here; when the tools for
   that are missing, the verdict is `blocked` with their names. Nothing is installed for it.
@@ -1375,20 +1379,29 @@ What runs the services is a backend, the first that is available:
 
 | Backend | When | Services | Jobs (nightly updates) |
 | --- | --- | --- | --- |
-| `systemd-user` | `init.user_manager` is `systemd`, or cannot be told on a systemd system | the components' unit files | their timers |
+| `systemd-user` | `init.user_manager` is `systemd`, or the system is systemd's (`init.system`) and its user manager does not answer from here | the components' unit files | their timers |
 | `dinit-user` | `dinitctl --user` answers | `~/.config/dinit.d/<name>`, enabled with `dinitctl` | the suite's supervisor, as a service |
 | `runit-user` | a `runsvdir` of this user runs and its folder is known (`init.service_dir`) | a folder in the suite's `services/runit/`, linked into that folder | the suite's supervisor, as a service |
 | `xdg-supervisor` | there is a Plasma session to start it from (`init.autostart`) | the suite's supervisor | the suite's supervisor |
 | `none` | nothing of these | started by the person | `bigscreen-suite update` |
 
 `BIGSCREEN_SUITE_SERVICE_BACKEND` names one instead, and is remembered; `auto` takes it back. The
-backend is recorded in `install.json` as `service_backend`; without the record it is systemd's. Only
-`install` moves from one to another: it stops and removes what the old one had, installs every
-installed component's services for the new one, and carries each update timer's on or off over.
-Settings and pairing data are not touched. `doctor` reports `service.backend-changed` until then.
+backend is recorded in `install.json` as `service_backend`; without the record it is systemd's when
+the suite's or a component's units are there.
+
+**What an installation has, stays**, whatever the shell sees that a command runs in: a container that
+shares HOME, `su`, cron and ssh may not see the service manager that runs the services. When `install`
+would choose another backend than the recorded one it ends with exit status 2 and changes nothing.
+The owner moves an installation by saying so in that command: `BIGSCREEN_SUITE_SERVICE_BACKEND=auto`,
+or the backend's name; to `none` only by its name. Only from `none`, where there is nothing to lose,
+it moves by itself. Moving stops and removes what the old one had, installs every installed
+component's services for the new one, and carries each update timer's on or off over. Settings and
+pairing data are not touched. `doctor` reports `service.backend-changed` with the command.
 
 **For components.** On any backend but systemd a component's installer, uninstaller, services and
-updater run with `BIGSCREEN_SERVICE_BACKEND=<backend>`; on systemd it is not set. An installer that
+updater run with `BIGSCREEN_SERVICE_BACKEND=<backend>`; on systemd it is not set. That variable and
+`BIGSCREEN_ARTIFACT` come from the suite only: one in the caller's environment is not passed on. An
+installer that
 sees it writes no unit file and calls no `systemctl`. It leaves `services.json` in its data folder
 (`~/.local/share/<component>/`):
 
@@ -1413,16 +1426,23 @@ sees it writes no unit file and calls no `systemctl`. It leaves `services.json` 
   also runs `after_session` seconds after each start of the session.
 
 The suite starts the services when the installer has ended, and the install fails when one does not
-stay up. Whatever a script did with `systemctl --user`, it does with
+stay up: each is watched until it has been the same for 3 seconds, 13 at most. One that ends later
+than that after each start is not noticed by `install`; when it reaches its `limit` it is `failed`,
+and `doctor` says so. Whatever a script did with `systemctl --user`, it does with
 
 `bigscreen-suite service enable|disable|start|stop|restart|status|auto-update NAME [on|off] [--json]`
 
 under the names systemd has (`plasma-glance.service`, `plasma-glance-update.timer`). It works on every
-backend, systemd too. Exit status: 0 done (`status`: active), 1 not done, 2 a wrong command line, 3
-(`status`) not active, 4 (`status`, `auto-update`) not installed. `enable`, `start` and `restart` read
+backend, systemd too. Exit status: 0 done (`status`: `active` or `waiting`), 1 not done, 2 a wrong
+command line, 3 (`status`) not active, 4 (`status`, `auto-update`) not installed. `enable`, `start` and `restart` read
 the component's `services.json` again first, so an updater replaces it, restarts, asks for the status
 until it has been 0 for some seconds on end, and goes back to the release before when that does not
 come. Once 0 is not enough: a program that keeps ending is active for a moment at each new start.
+
+`waiting` is a service that is enabled and starts at the next login, because nobody is logged in now.
+**It is not a failure**, so its status is 0 and an updater keeps the new release; `--json` tells it
+from `active`. Whether that release stays up can only be seen after the login. `failed` and `inactive`
+(stopped, or not enabled) are 3. systemd has no such state; there everything is as it always was.
 
 **What the suite keeps**, on every backend but systemd: `~/.local/share/bigscreen-suite/services/`
 (a description per service, and `settings.json` with what is enabled), `state/log/<name>.log` (what a
@@ -1435,6 +1455,13 @@ session: when the Wayland socket is gone, or on SIGTERM; every program gets SIGT
 later, SIGKILL, with everything it started. Commands reach it over a Unix socket only the user can
 open, in `$XDG_RUNTIME_DIR/bigscreen-suite/`. A second one takes over from the first. A new release of
 the suite is used by the jobs at once and by the supervisor from the next login.
+
+- A full disk or a folder it cannot write ends neither it nor a service: it says what failed, once, in
+  its own log, and goes on. When there is no room to keep the lines of a log that is cut, they are lost.
+- What it runs is noted in `state/running.json`: each program's number, when it began and in which boot.
+  When a supervisor was killed, the next one, and `uninstall`, first end the programs that are still
+  exactly those, and only then start any. A number that another process has by now is left alone.
+- It cuts every log in `state/log/`, with `--timers` those of runit's and dinit's services too.
 
 **runit and dinit** start before the session and outlive it. A service that starts after the session
 waits until the autostart has handed the session's variables over (`$XDG_RUNTIME_DIR/bigscreen-suite/

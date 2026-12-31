@@ -56,7 +56,7 @@ Options go after `sh -s --`; the same can be given as variables, for example in 
 | `--only bridge,glance` | `BIGSCREEN_SUITE_ONLY=bridge,glance` | exactly these and nothing else, of `bridge`, `remote`, `glance`, `ambient`, `assist` and the applications |
 | `--no-auto-update` | `BIGSCREEN_SUITE_NO_AUTO_UPDATE=1` | every automatic update off: each component's, the suite's, and the suite's updates of applications |
 | | `BIGSCREEN_SUITE_ENFORCE=1` | refuse what this system cannot run instead of only saying so (see [Other systems](#other-systems)) |
-| | `BIGSCREEN_SUITE_SERVICE_BACKEND=xdg-supervisor` | what runs the services, instead of what the suite finds (see [Without systemd](#without-systemd)); remembered, `auto` takes it back |
+| | `BIGSCREEN_SUITE_SERVICE_BACKEND=xdg-supervisor` | what runs the services, instead of what the suite finds (see [Without systemd](#without-systemd)); remembered, `auto` takes it back. An installation is moved to another only when this is set |
 | | `BIGSCREEN_SUITE_VERSION=v1.2.3` | that release of the suite (and so its tested set) instead of the latest |
 
 Exactly what is chosen:
@@ -232,9 +232,16 @@ bigscreen-suite service auto-update plasma-glance-update.timer off
 tail -n 50 ~/.local/share/bigscreen-suite/state/log/plasma-glance.log
 ```
 
-After changing the system's service manager run `bigscreen-suite install` once: it moves every
-installed component over and keeps your settings, pairings and which updates are off. `doctor` reminds
-you.
+An installation stays with what runs its services, also when `install` is run where that cannot be
+seen (a container that shares your home folder, `su`, cron, ssh): it then stops with a message and
+changes nothing. After really changing the system's service manager run
+
+```sh
+BIGSCREEN_SUITE_SERVICE_BACKEND=auto bigscreen-suite install
+```
+
+once: it moves every installed component over and keeps your settings, pairings and which updates are
+off. `doctor` reminds you.
 
 ## KDE Bigscreen UI
 

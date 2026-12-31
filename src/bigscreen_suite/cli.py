@@ -6,9 +6,10 @@ import argparse
 import os
 import sys
 from collections.abc import Mapping, Sequence
+from importlib import resources
 from pathlib import Path
 
-from . import __version__, doctor, install, manage, selfupdate, status, versions
+from . import __version__, advice, doctor, install, manage, probe, selfupdate, status, versions
 from .apps import APPS
 from .components import COMPONENTS, UsageError
 from .context import Context
@@ -39,7 +40,13 @@ def _parser() -> argparse.ArgumentParser:
     one = commands.add_parser("update", help="ask each component's own updater, and the suite's, to run now")
     one.add_argument("--only", **only)
 
-    commands.add_parser("doctor", help="look for known problems and say how to fix them")
+    one = commands.add_parser("doctor", help="look for known problems and say how to fix them")
+    one.add_argument("--json", action="store_true", help="the findings, and what each component can do here")
+    one.add_argument("--verbose", action="store_true", help="begin with what this system is")
+
+    one = commands.add_parser("probe", help="what this system has, as facts; changes nothing")
+    one.add_argument("--json", action="store_true")
+    one.add_argument("--only", metavar="a,b", help=f"only these sections: {', '.join(probe.SECTIONS)}")
 
     one = commands.add_parser("uninstall", help="remove the components (settings are kept) and the suite")
     one.add_argument("--only", **only)
@@ -53,8 +60,12 @@ def run(argv: Sequence[str], environ: Mapping[str, str], make=Context.from_envir
     options = _parser().parse_args(argv)
     if options.command == "health":
         versions.packaged()
+        advice.check(resources.files(__package__) / "data")
         print(__version__)
         return 0
+    if options.command == "probe":
+        flags = ["--json"] * options.json + ([f"--only={options.only}"] if options.only else [])
+        return probe.main(flags, environ)
     if os.getuid() == 0:
         print(ROOT_REFUSED, file=sys.stderr)
         return 2
@@ -75,11 +86,11 @@ def run(argv: Sequence[str], environ: Mapping[str, str], make=Context.from_envir
         if options.command == "update":
             return manage.update(ctx, options.only)
         if options.command == "doctor":
-            return doctor.doctor(ctx)
+            return doctor.doctor(ctx, options.json, options.verbose)
         if options.command == "uninstall":
             return manage.uninstall(ctx, options.only)
         return selfupdate.maintain(ctx)
-    except (UsageError, FetchError) as error:
+    except (UsageError, FetchError, probe.ProbeError) as error:
         print(f"bigscreen-suite: {error}", file=sys.stderr)
         return 2
     except Busy as busy:

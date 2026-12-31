@@ -46,7 +46,8 @@ def _save(ctx: Context, result: str, **extra) -> None:
 
 
 def healthy(ctx: Context, program: Path, version: str) -> bool:
-    """Whether `program health` answers with `version` (it loads every module and the tested set)."""
+    """Whether `program health` answers with `version` . It loads every module, the tested set
+    and what the release knows about systems."""
     out = ctx.system.output([ctx.python, str(program), "health"])
     return out is not None and out.strip() == version
 

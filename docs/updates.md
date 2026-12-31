@@ -120,6 +120,14 @@ supply refs to test selected release tags or branches. Each job logs the full re
 uses a separate test/coverage artifact ID. Inputs are strictly parsed as repository=ref in Python,
 never executed as shell commands. None of these jobs installs into a real television or session.
 
+The jobs build and run the pinned sources in a Fedora 45 container, pinned by digest, that the
+suite prepares itself (`tests/cross/support/setup-fedora.sh`), with Python 3.12 like the
+television. They never run the setup scripts of the component releases: those need the KDE neon
+archive, and an outage there must not stop pull requests, releases or proposals. Lint checks that
+nothing but the `KDE neon (live)` workflow uses neon's servers (`forbid-hosts` in `ci.yml`). That
+workflow runs the same tests on the tested set with the live neon packages, the television's own,
+once a day; nothing waits for it, and it says whether the archive or the tests failed.
+
 This covers the real Bridge, Remote, Glance, Ambient and Assist peers on isolated buses. It does
 not claim every possible subset, Home Assistant version or independently updated Flatpak runtime
 is tested. Applications in versions.toml remain installation pins, not cross-tested media players.

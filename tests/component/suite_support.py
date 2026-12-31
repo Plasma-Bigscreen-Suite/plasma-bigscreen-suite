@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -9,7 +10,7 @@ from bigscreen_suite import fetch, versions
 from bigscreen_suite.context import Context
 from bigscreen_suite.paths import Paths
 from bigscreen_suite.system import System
-from tests.fixtures import releases
+from tests.fixtures import platforms, releases
 
 
 @dataclass
@@ -22,6 +23,16 @@ class Television:
     @property
     def text(self) -> str:
         return "\n".join(self.lines)
+
+    def runs_on(self, name: str) -> None:
+        """Make it another system: the facts of one of tests.fixtures.platforms."""
+        self.has(platforms.look(name)["facts"])
+
+    def has(self, facts: dict) -> None:
+        path = self.root / "facts.json"
+        path.write_text(json.dumps({"schema": 1, "facts": facts}))
+        self.ctx.system.environ["BIGSCREEN_PROBE_FACTS"] = str(path)
+        self.ctx._facts = None
 
     def calls(self) -> list[str]:
         return releases.calls(self.env)

@@ -14,7 +14,6 @@ exit status and every other line exactly as on a television whose screens do not
 
 from __future__ import annotations
 
-import platform
 import subprocess
 import sys
 from pathlib import Path
@@ -28,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SUITE = "plasma-bigscreen-suite"
 LINE = "curl -fsSL {url}/{org}/{repo}/releases/latest/download/get.sh | sh"
 BOTH = "bigscreen-bridge,bigscreen-remote"
-TRIPLET = {"x86_64": "x86_64-linux-gnu", "aarch64": "aarch64-linux-gnu"}.get(platform.machine(), "")
+TRIPLET = "x86_64-linux-gnu"  # the television's (tests/fixtures/facts/neon.json), whatever runs this
 
 
 @pytest.fixture(scope="module")

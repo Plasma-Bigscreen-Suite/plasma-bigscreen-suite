@@ -84,7 +84,10 @@ main() {
         echo "$program is not listed in SHA256SUMS; nothing was installed." >&2
         exit 1
     }
-    (cd "$work" && sha256sum -c --quiet wanted) || {
+    # Compared here, not with sha256sum -c: its options differ between systems.
+    read -r wanted _ <"$work/wanted"
+    found=$(sha256sum <"$work/$program")
+    [ "${found%% *}" = "$wanted" ] || {
         echo "$program does not match SHA256SUMS; nothing was installed." >&2
         exit 1
     }

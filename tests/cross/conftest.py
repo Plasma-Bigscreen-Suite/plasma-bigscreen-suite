@@ -2,11 +2,13 @@
 
 Run: `python -m pytest tests/cross`. It needs network access (git clone), the build tools of the
 components (cmake, a C++ compiler, Qt 6 and LayerShellQt development files), `python3-venv` and
-`dbus-daemon`. Without `dbus-daemon` everything here is skipped.
+`dbus-daemon`; support/setup-fedora.sh installs them in CI's container. Without `dbus-daemon`
+everything here is skipped, except in CI, where it fails.
 """
 
 from __future__ import annotations
 
+import os
 import shutil
 
 import pytest
@@ -31,6 +33,8 @@ BUILT: dict = {}
 @pytest.fixture(scope="session")
 def dbus_daemon():
     if shutil.which("dbus-daemon") is None:
+        if os.environ.get("CI"):
+            pytest.fail("needs dbus-daemon")
         pytest.skip("needs dbus-daemon")
 
 

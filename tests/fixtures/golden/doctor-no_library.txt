@@ -1,0 +1,10 @@
+warning: bigscreen-ui: Bridge Status and Remote Settings will not open: KDE Bigscreen UI (org.kde.bigscreen.ui) is not installed (looked in <ROOT>/home/.local/share/bigscreen-suite/bigscreen-ui/lib/x86_64-linux-gnu/qml and <ROOT>/lib/qt6/qml). The services are not affected. Install your distribution's bigscreen-ui package if it has one (KDE neon's user edition has none); otherwise build the tested commit ef7d939 (https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/blob/main/docs/install.md#kde-bigscreen-ui):
+    sudo apt install cmake g++ git gettext kf6-extra-cmake-modules qt6-base-dev qt6-declarative-dev kf6-kirigami-dev kf6-ki18n-dev kf6-kcolorscheme-dev kf6-kcoreaddons-dev
+    git clone https://github.com/KDE/bigscreen-ui.git bigscreen-ui && git -C bigscreen-ui checkout ef7d939b8de6485ae2a64a7bce21182cd7991df6
+    for the whole system (root):
+      cmake -S bigscreen-ui -B bigscreen-ui/build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX=/usr -DKDE_INSTALL_USE_QT_SYS_PATHS=ON
+      cmake --build bigscreen-ui/build -j4 && sudo cmake --install bigscreen-ui/build
+    or for this user only, without root:
+      cmake -S bigscreen-ui -B bigscreen-ui/build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX="<ROOT>/home/.local/share/bigscreen-suite/bigscreen-ui" -DKDE_INSTALL_USE_QT_SYS_PATHS=OFF -DCMAKE_SKIP_INSTALL_RPATH=ON
+      cmake --build bigscreen-ui/build -j4 && cmake --install bigscreen-ui/build
+      printf 'commit=ef7d939b8de6485ae2a64a7bce21182cd7991df6\nqt=%s\n' "$(qtpaths6 --query QT_VERSION)" > "<ROOT>/home/.local/share/bigscreen-suite/bigscreen-ui/lib/x86_64-linux-gnu/qml/org/kde/bigscreen/ui/BUILD-INFO"

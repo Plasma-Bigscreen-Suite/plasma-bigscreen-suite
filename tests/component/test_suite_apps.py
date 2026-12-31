@@ -8,7 +8,8 @@ from pathlib import Path
 
 from bigscreen_suite import apps, doctor, flatpak, install, manage, selfupdate, state, status, versions
 from bigscreen_suite.apps import BY_KEY as APP
-from bigscreen_suite.components import BY_KEY, UINPUT_RULE
+from bigscreen_suite.components import BY_KEY
+from bigscreen_suite.instructions import UINPUT_RULE
 from tests.component.suite_support import television
 from tests.fixtures import releases
 from tests.fixtures.releases import FLIMMER, STREMIO, flatpak_calls, flatpak_state

@@ -12,7 +12,8 @@ bigscreen-contract check glance --launch "build/bin/plasma-glance-service" --jun
 ```
 
 Pin a release tag (`@vX.Y.Z`) instead of `@main` once this repository has released one. The kit
-needs Python 3.12 or newer, `dbus-daemon` (Debian and Ubuntu package `dbus-daemon`) and Linux.
+needs Python 3.12 to 3.14 (`dbus-next` cannot be imported on 3.15), `dbus-daemon` (Debian and
+Ubuntu package `dbus-daemon`) and Linux.
 
 What `check` does, in this order:
 
@@ -463,3 +464,21 @@ person who talks to the television. What the assistant's model makes of a reques
   is a first look at the real panel; until now the card was only seen in pictures drawn without a screen.
 
 Neither of these two has been run yet.
+
+## Other systems
+
+`tests/fixtures/platforms.py` builds small file trees that stand for whole systems (KDE neon, Fedora,
+Alpine, a system without systemd, NixOS, a KDE built into `/opt/kde`, and one nobody has heard of);
+the probe reads them under `BIGSCREEN_PROBE_ROOT`. The probe itself never runs a program found there;
+the tests' `Asked` lets the trees' own tools answer. `tests/fixtures/facts/neon.json` is its report on
+the neon tree, the television every other installer test runs on; after a change to the probe, record
+it again and read the difference:
+
+```sh
+RECORD_FACTS=1 python -m pytest tests/unit/test_probe_platforms.py
+```
+
+`.github/workflows/platforms.yml` runs `tests/platforms` in Fedora, Alpine and Ubuntu containers, and
+in a Fedora one without `os-release`: the probe on the real packages, every package name of
+`capabilities.toml` the image can look up, and the piped `get.sh` with that system's own `sh` and
+`sha256sum`. It keeps each report as an artifact. It has no desktop session, sound or devices.

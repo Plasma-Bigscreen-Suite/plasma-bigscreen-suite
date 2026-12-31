@@ -33,11 +33,16 @@ if not (folder / name).exists():
 
 
 def running() -> bool:
+    pid = state.get(name)
     try:
-        os.kill(state.get(name) or -1 << 30, 0)
+        os.kill(pid or -1 << 30, 0)
     except (ProcessLookupError, OverflowError):
         return False
-    return True
+    # Where process 1 collects nobody's children, as in a job's container, what ended is still listed.
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z"
+    except OSError:
+        return True
 
 
 def start() -> None:

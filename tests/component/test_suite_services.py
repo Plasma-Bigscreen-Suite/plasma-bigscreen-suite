@@ -16,7 +16,7 @@ from bigscreen_suite.components import BY_KEY
 from bigscreen_suite.context import Context
 from bigscreen_suite.services import session as sessions_module
 from bigscreen_suite.services import spec as specs
-from bigscreen_suite.services import stored
+from bigscreen_suite.services import stored, supervisor
 from bigscreen_suite.services.stored import Stored
 from tests.component.suite_support import television
 from tests.fixtures import platforms, releases, sessions
@@ -412,6 +412,14 @@ def test_what_a_killed_supervisor_left_is_ended_first(tv):
     assert _served(tv) == [first]
     assert tv.ctx.services._begin() == 0
     assert sessions.until(lambda: len(_served(tv)) == 1 and _served(tv) != [first])
+    # One that holds the lock and does not answer is left to end them itself.
+    backend = tv.ctx.services
+    _kill_the_supervisor(tv)
+    with supervisor.alone(backend.runtime):
+        backend._finish()
+        assert len(_served(tv)) == 1
+    assert backend._begin() == 0
+    assert sessions.until(lambda: tv.ctx.services.ask("status") is not None and len(_served(tv)) == 1)
     # And when nobody starts another one, uninstall ends them.
     _kill_the_supervisor(tv)
     assert len(_served(tv)) == 1

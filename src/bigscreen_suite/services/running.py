@@ -23,7 +23,7 @@ FILE = "running.json"
 
 def identity(pid: int, proc: Path = Path("/proc")) -> str:
     """The same for one process as long as it runs, and for no other; "" when none has the number."""
-    if (proc / "self").exists() or proc != Path("/proc"):
+    if (proc / "self").exists():
         try:
             # After the name, which may hold anything: the state, and as the 20th when it began.
             words = (proc / str(pid) / "stat").read_text(errors="replace").rpartition(")")[2].split()
@@ -32,9 +32,12 @@ def identity(pid: int, proc: Path = Path("/proc")) -> str:
             return ""
         return "" if words[0] in "ZX" else f"{boot} {words[19]}"
     # A system without /proc, such as a BSD.
-    done = subprocess.run(
-        ["ps", "-o", "stat=,lstart=", "-p", str(pid)], capture_output=True, text=True, check=False
-    )
+    try:
+        done = subprocess.run(
+            ["ps", "-o", "stat=,lstart=", "-p", str(pid)], capture_output=True, text=True, check=False
+        )
+    except OSError:
+        return ""
     status, _, began = done.stdout.strip().partition(" ")
     return "" if status.startswith("Z") else began.strip()
 

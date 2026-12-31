@@ -425,8 +425,9 @@ def supervise(ctx, timers_only: bool = False) -> int:
         signal.signal(signal.SIGCHLD, lambda number, frame: None)  # wakes the loop
         server = control.listen(folder)  # first: who asks now waits for the answer
         try:
-            for name in running.end_left(ctx.paths.state, STOPPING):
-                supervisor.say(f"{name}: an earlier supervisor was killed and left it running; ended")
+            with supervisor.surviving("ending what an earlier supervisor left"):
+                for name in running.end_left(ctx.paths.state, STOPPING):
+                    supervisor.say(f"{name}: an earlier supervisor was killed and left it running; ended")
             supervisor.serve(server)
         finally:
             server.close()

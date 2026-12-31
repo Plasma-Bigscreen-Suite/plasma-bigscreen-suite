@@ -670,7 +670,8 @@ def test_one_that_does_not_want_to_end(tmp_path):
 
 
 def test_the_identity_from_proc(tmp_path):
-    (tmp_path / "7").mkdir()
+    for name in ("7", "self"):
+        (tmp_path / name).mkdir()
     (tmp_path / "7/stat").write_text("7 (a ) b) S 1 " + " ".join(str(n) for n in range(5, 60)))
     (tmp_path / "sys/kernel/random").mkdir(parents=True)
     (tmp_path / "sys/kernel/random/boot_id").write_text("boot\n")
@@ -678,6 +679,20 @@ def test_the_identity_from_proc(tmp_path):
     (tmp_path / "7/stat").write_text("7 (a) Z 1 " + " ".join(str(n) for n in range(5, 60)))
     assert running.identity(7, tmp_path) == "", "it has ended"
     assert running.identity(8, tmp_path) == ""
+
+
+def test_the_identity_without_proc(tmp_path, monkeypatch):
+    said = "Ss   Thu Dec 31 10:00:00 2026\n"
+    monkeypatch.setattr(running.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=said))
+    assert running.identity(7, tmp_path) == "Thu Dec 31 10:00:00 2026"
+    said = "Z    Thu Dec 31 10:00:00 2026\n"
+    assert running.identity(7, tmp_path) == ""
+
+    def missing(*about, **more):
+        raise FileNotFoundError("ps")
+
+    monkeypatch.setattr(running.subprocess, "run", missing)
+    assert running.identity(7, tmp_path) == ""
 
 
 def test_the_jobs_alone_under_runit_and_dinit(world):
@@ -728,7 +743,7 @@ def _ctx(folder: Path, said: list[str]):
     )
 
 
-def test_the_command_serves_until_it_is_told_to_end(monkeypatch):
+def test_the_command_serves_until_it_is_told_to_end(monkeypatch, sleeper):
     handlers, wakers = {}, []
     monkeypatch.setattr(logs.os, "dup2", lambda fd, stream: None)
     monkeypatch.setattr(supervisor.signal, "signal", lambda n, f: handlers.update({n: f}))
@@ -737,6 +752,9 @@ def test_the_command_serves_until_it_is_told_to_end(monkeypatch):
         ctx, said, codes = _ctx(folder, said := []), said, []
         (folder / "wayland-0").touch()
         runtime = folder / "bigscreen-suite"
+        left = {"pid": sleeper.pid, "id": running.identity(sleeper.pid)}
+        state.write(ctx.paths.state / running.FILE, {"programs": {"x": left}})
+        threading.Thread(target=sleeper.wait, daemon=True).start()
         for end in (lambda: control.ask(runtime, "quit"), lambda: handlers[signal.SIGTERM](15, None)):
             thread = threading.Thread(target=lambda: codes.append(supervisor.supervise(ctx)))
             thread.start()
@@ -747,6 +765,7 @@ def test_the_command_serves_until_it_is_told_to_end(monkeypatch):
             end()
             thread.join(30)
         assert codes == [0, 0]
+        assert said == ["x: an earlier supervisor was killed and left it running; ended"]
         assert not (runtime / "supervisor.sock").exists()
         monkeypatch.setattr(supervisor, "alone", lambda folder: _held())
         assert supervisor.supervise(ctx) == 1

@@ -119,6 +119,9 @@ def relogin(tv: Television) -> None:
         tv.run(command)
     elif BACKEND == "xdg-supervisor":
         assert sessions.until(lambda: not tv.programs()), "the services end with the session"
+    if BACKEND != "systemd-user":
+        assert sessions.until(lambda: set(tv.rows("service").values()) == {"waiting"}, 30, 1)
+        tv.run("bigscreen-suite service status plasma-glance.service")  # 0: it is no failure
     before = len(tv.ran())
     tv.session.login()
     assert sessions.until(tv.all_active, 60, 1), "the services are back"

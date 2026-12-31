@@ -47,8 +47,6 @@ jobs:
         exit 1
       setup: python3 tests/platforms/run.py setup "${{ matrix.id }}"
       integration: python3 tests/platforms/run.py test "${{ matrix.id }}"
-      # A skipped or lost life of an installation is a failure, not a pass.
-      expected-integration: |
-        ${{ matrix.method != 'python' && 'test_the_whole_life_of_services_that_run' || '' }}
-        ${{ matrix.method != 'python' && 'test_no_automatic_updates_from_the_start' || '' }}
+      # The report fails when this file, a whole life of an installation, left no results.
+      expected-integration: ${{ matrix.method == 'python' && 'tests.component.test_suite_services' || 'tests.integration.test_services' }}
       artifacts: probe-report/*

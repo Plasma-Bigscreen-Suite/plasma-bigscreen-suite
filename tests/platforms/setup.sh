@@ -21,7 +21,8 @@ install() {
     elif command -v pacman >/dev/null; then
         pacman -Syu --noconfirm --needed curl openssl dbus flatpak "$@"
     elif command -v zypper >/dev/null; then
-        zypper --non-interactive install --no-recommends curl openssl dbus-1-daemon flatpak shadow \
+        # "-NAME" removes: the image has busybox's version of what a package needs.
+        zypper --non-interactive install --no-recommends -- curl openssl dbus-1-daemon flatpak shadow \
             util-linux "$@"
     else
         apt-get update -qq &&
@@ -42,7 +43,7 @@ else
     adduser -D tv
 fi
 python3 -m venv /opt/venv
-/opt/venv/bin/pip install --quiet -e ".[kit]" "pytest-asyncio>=0.24" "pytest-cov>=7"
+/opt/venv/bin/pip install --quiet -e ".[kit]" "pytest-asyncio>=0.24" "pytest-cov>=7" "pytest-xdist>=3"
 chown -R tv .
 
 if [ -n "$without_os_release" ]; then

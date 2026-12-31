@@ -51,14 +51,21 @@ def test_the_report_has_no_errors_and_says_what_the_image_is(report):
     assert {path: probe.value(report["facts"], path) for path in EXPECT} == EXPECT
 
 
+def loader_misses_something(path: str) -> bool:
+    done = subprocess.run(["ldd", path], capture_output=True, text=True)
+    return "not found" in done.stdout + done.stderr
+
+
 def test_this_systems_own_programs_fit_this_system():
-    """No false alarm: nothing speaks against any program the system itself installed."""
+    """No false alarm: nothing speaks against any program the system itself installed, unless its loader
+    does too (Arch Linux ships programs whose library is an optional package)."""
     host = probe.Host(os.environ)
     programs = [p for p in sorted(Path("/usr/bin").iterdir()) if p.is_file() and os.access(p, os.R_OK)]
     elf = [p for p in programs if p.open("rb").read(4) == b"\x7fELF" and p.stat().st_mode & stat.S_IXUSR]
     assert len(elf) > 5
     wrong = {str(p): found for p in elf if (found := probe.incompatibilities(host, str(p)))}
-    assert wrong == {}
+    print(f"not to be started here: {wrong}")
+    assert {path: found for path, found in wrong.items() if not loader_misses_something(path)} == {}
 
 
 def test_the_real_releases_programs_are_judged_as_the_loader_does(tmp_path):

@@ -126,9 +126,14 @@ def test_every_target_has_what_its_job_needs(entry):
     assert command[-1] == "--junitxml=/results/integration.xml"
     for name in entry["tests"]:
         assert name.startswith("-") or list(ROOT.glob(name)), name
+    # The file platform-legs.yml expects results of.
+    services = {"python": "component/test_suite_services", "container": "integration/test_services"}
+    files = [
+        str(path.relative_to(ROOT)) for name in entry["tests"] if name[0] != "-" for path in ROOT.glob(name)
+    ]
+    wanted = f"tests/{services[entry['method']]}.py"
+    assert any(wanted == file or wanted.startswith(f"{file}/") for file in files)
     if entry["method"] == "container":
-        # The two names platform-legs.yml expects results of.
-        assert {"tests/integration/test_services.py", "tests/integration"} & set(entry["tests"])
         assert json.loads(run.environment(entry)["PLATFORM_EXPECT"]) == entry["expect"]
 
 
@@ -208,3 +213,12 @@ def test_the_outage_drill_only_cuts_neon_off_and_never_for_a_pull_request():
     assert hosts == [entry for entry in forbidden if "/" not in entry]
     assert "neon.kde.org" not in text.split("blackhole-hosts: |\n")[0]
     assert "blackhole-hosts: ${{ inputs.blackhole-hosts }}" in WORKFLOWS["cross.yml"]
+
+
+def test_the_results_a_platform_must_have_are_named_by_file():
+    """As the report counts them; a test's own name would never be found."""
+    line = re.search(r"expected-integration: (.*)", WORKFLOWS["platform-legs.yml"])[1]
+    names = re.findall(r"'(tests\.[\w.]+)'", line)
+    assert len(names) == 2
+    for name in names:
+        assert (ROOT / f"{name.replace('.', '/')}.py").is_file(), name

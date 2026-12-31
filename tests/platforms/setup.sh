@@ -1,21 +1,40 @@
 #!/bin/sh
-# Prepare a container for the platform tests, as root: a real Plasma Bigscreen where the system
-# packages one, what the tests themselves need, and the person `tv` they run as.
+# Prepare a container for the platform tests, as root: the packages it is given (a real Plasma
+# Bigscreen, where the system has one), what the tests themselves need, and the person `tv` they
+# run as.
 #
-#   setup.sh [--without-os-release]
+#   setup.sh [--without-os-release] [PACKAGE...]
 set -eu
 
-if command -v dnf >/dev/null; then
-    dnf install -y --setopt=install_weak_deps=False util-linux curl openssl dbus-daemon \
-        plasma-bigscreen qt6-qtbase-devel qt6-qtdeclarative layer-shell-qt kf6-kirigami flatpak
-elif command -v apk >/dev/null; then
-    # busybox stays what sh, sha256sum, grep and mktemp are.
-    apk add --no-cache curl openssl dbus plasma-bigscreen qt6-qtbase-dev qt6-qtdeclarative \
-        layer-shell-qt kirigami flatpak
-    apk update
-else
-    apt-get install -y --no-install-recommends curl openssl dbus-daemon python3-venv flatpak
+without_os_release=
+if [ "${1:-}" = --without-os-release ]; then
+    without_os_release=1
+    shift
 fi
+
+install() {
+    if command -v dnf >/dev/null; then
+        dnf install -y --setopt=install_weak_deps=False util-linux curl openssl dbus-daemon flatpak "$@"
+    elif command -v apk >/dev/null; then
+        # busybox stays what sh, sha256sum, grep and mktemp are.
+        apk add --no-cache curl openssl dbus flatpak "$@" && apk update
+    elif command -v pacman >/dev/null; then
+        pacman -Syu --noconfirm --needed curl openssl dbus flatpak "$@"
+    elif command -v zypper >/dev/null; then
+        zypper --non-interactive install --no-recommends curl openssl dbus-1-daemon flatpak shadow \
+            util-linux "$@"
+    else
+        apt-get update -qq &&
+            apt-get install -y --no-install-recommends curl openssl dbus-daemon python3-venv flatpak "$@"
+    fi
+}
+
+# A mirror can lack for a while what its index already lists, so try again.
+for attempt in 1 2 3 4; do
+    install "$@" && break
+    [ "$attempt" != 4 ] || exit 1
+    sleep 20
+done
 
 if command -v useradd >/dev/null; then
     useradd --create-home tv
@@ -26,6 +45,6 @@ python3 -m venv /opt/venv
 /opt/venv/bin/pip install --quiet -e ".[kit]" "pytest-asyncio>=0.24" "pytest-cov>=7"
 chown -R tv .
 
-if [ "${1:-}" = --without-os-release ]; then
+if [ -n "$without_os_release" ]; then
     rm -f /etc/os-release /usr/lib/os-release
 fi

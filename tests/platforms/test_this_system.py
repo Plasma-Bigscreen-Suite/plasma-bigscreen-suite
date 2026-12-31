@@ -1,14 +1,15 @@
 """The probe and the released installer on a real system, without a desktop session: run in a
-container by .github/workflows/platforms.yml, never by a bare `pytest`.
+container by .github/workflows/platform-legs.yml, never by a bare `pytest`.
 
-PLATFORM_EXPECT is a JSON object {fact path: value} the workflow gives for the image, and
-PLATFORM_FAMILY its family of package names; PROBE_REPORT is the file the probe's report is kept in.
+run.py gives what matrix.json says of the system: PLATFORM_EXPECT is a JSON object {fact path: value}
+and PLATFORM_FAMILY its family of package names; PROBE_REPORT is the file the probe's report is kept in.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import platform
 import shutil
 import stat
 import subprocess
@@ -74,6 +75,9 @@ def test_the_real_releases_programs_are_judged_as_the_loader_does(tmp_path):
         if EXPECT["libc.kind"] == "musl":
             assert set(fit.codes) == {"binary.libc-mismatch"}
             continue
+        if platform.machine() != "x86_64":
+            assert set(fit.codes) == {"binary.machine-mismatch"}
+            continue
         for path in (p for p in (folder / "unpacked-0").rglob("*") if p.is_file() and not p.is_symlink()):
             if path.open("rb").read(4) != b"\x7fELF":
                 continue
@@ -86,7 +90,7 @@ def test_the_real_releases_programs_are_judged_as_the_loader_does(tmp_path):
             said = probe.incompatibilities(host, str(path))
             print(f"  {path.name}: probe {said}, loader {lacks}")
             assert bool(said) == bool(lacks)
-    assert seen or EXPECT["libc.kind"] == "musl"
+    assert seen or EXPECT["libc.kind"] == "musl" or platform.machine() != "x86_64"
 
 
 def test_a_verdict_and_instructions_for_every_component(report):

@@ -243,10 +243,27 @@ it again and read the difference:
 RECORD_FACTS=1 python -m pytest tests/unit/test_probe_platforms.py
 ```
 
-`.github/workflows/platforms.yml` runs `tests/platforms` in Fedora, Alpine and Ubuntu containers, and
-in a Fedora one without `os-release`: the probe on the real packages, every package name of
+`tests/platforms` runs in Fedora, Alpine and Ubuntu containers, in a Fedora one without `os-release`,
+and in turn on more systems (next section): the probe on the real packages, every package name of
 `capabilities.toml` the image can look up, and the piped `get.sh` with that system's own `sh` and
-`sha256sum`. It keeps each report as an artifact. It has no desktop session, sound or devices.
+`sha256sum`. Each report is kept as an artifact. There is no desktop session, sound or device.
+
+## Which systems a change is tested on
+
+`tests/platforms/matrix.json` lists the systems, with what each needs and what is expected of it, and
+those that cannot be tested in CI, with the reason. `tests/platforms/run.py` prepares and tests one.
+
+- **A pull request** is tested on the systems its changed files can matter to. The job `plan` of
+  `ci.yml` works them out from `.github/ci-plan.toml`, and its summary says which file asked for which
+  system. Documentation needs none. A file the rules do not know, and a change of the rules, the
+  matrix or a workflow, need all ten of `tiers.pr`. The plan also decides whether the cross-repository
+  tests run: nothing in them uses the installer. All other jobs always run, and the required report
+  fails when a planned system failed, was skipped or left no results.
+- **A push to `main`** always runs the cross-repository tests before it releases.
+- **Every night** `platforms.yml` takes up to four systems, the longest untested first, so that each
+  passes at least every two weeks; its summary lists the last test of each. One of them now, on any
+  branch: `gh workflow run platforms.yml --ref <branch> -f target=fedora-rawhide`.
+- **Once a month** `neon-outage.yml` runs the cross-repository tests with KDE neon's servers cut off.
 
 ## Services
 
@@ -261,7 +278,7 @@ in a Fedora one without `os-release`: the probe on the real packages, every pack
 - `tests/component/test_suite_programs.py`: which released program is used, with small ELF files.
 - `tests/integration/test_services.py`: install, install again, log out and in, a nightly update, an
   upgrade, a failed one that is undone, `status`, `doctor` and `uninstall`. By itself it uses the
-  supervisor; `platforms.yml` runs the same test under the real managers through
+  supervisor; the platform tests run it under the real managers too, through
   `tests/platforms/services.sh`: systemd in Fedora, the supervisor in Alpine, Ubuntu and a Fedora
   without `os-release`, runit in Void and dinit in Chimera. In them the session is a socket and the
   autostart entry's command line: there is no Plasma, no real login and no screen.

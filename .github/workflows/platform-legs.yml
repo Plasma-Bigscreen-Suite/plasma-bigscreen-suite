@@ -1,0 +1,54 @@
+# The tests of tests/platforms/matrix.json on the systems it is given, one job each. Called by ci.yml
+# for those a pull request's plan asks for, and by platforms.yml for those whose turn it is.
+#
+# No system here has a Plasma session: a socket and the autostart entry's command line stand in for
+# the login. The probe's report of a container is kept as the artifact files-<id>-integration.
+name: Platform legs
+
+on:
+  workflow_call:
+    inputs:
+      matrix:
+        description: The targets, as the matrix output of the shared change-plan or rotation action.
+        type: string
+        required: true
+    outputs:
+      test-levels:
+        description: The test levels this run reported (for report.yml).
+        value: ${{ jobs.legs.outputs.test-levels }}
+
+permissions: {}
+
+jobs:
+  legs:
+    name: ${{ matrix.id }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(inputs.matrix) }}
+    permissions:
+      contents: read
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+    with:
+      name: ${{ matrix.id }}
+      runs-on: ${{ matrix.runs-on }}
+      container: ${{ matrix.image }}
+      # A mirror can lack for a while what its index already lists, so try again.
+      bootstrap: |
+        for attempt in 1 2 3 4; do
+          if command -v dnf; then dnf install -y --setopt=install_weak_deps=False git python3 bash && exit 0
+          elif command -v apk; then apk add --no-cache git python3 bash && exit 0
+          elif command -v pacman; then pacman -Syu --noconfirm --needed git python bash && exit 0
+          elif command -v zypper; then
+            zypper --non-interactive install --no-recommends git-core python3 bash tar gzip && exit 0
+          else apt-get update -qq && apt-get install -y --no-install-recommends ca-certificates git python3 && exit 0
+          fi
+          sleep 20
+        done
+        exit 1
+      setup: python3 tests/platforms/run.py setup "${{ matrix.id }}"
+      integration: python3 tests/platforms/run.py test "${{ matrix.id }}"
+      # A skipped or lost life of an installation is a failure, not a pass.
+      expected-integration: |
+        ${{ matrix.method != 'python' && 'test_the_whole_life_of_services_that_run' || '' }}
+        ${{ matrix.method != 'python' && 'test_no_automatic_updates_from_the_start' || '' }}
+      artifacts: probe-report/*

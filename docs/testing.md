@@ -247,3 +247,21 @@ RECORD_FACTS=1 python -m pytest tests/unit/test_probe_platforms.py
 in a Fedora one without `os-release`: the probe on the real packages, every package name of
 `capabilities.toml` the image can look up, and the piped `get.sh` with that system's own `sh` and
 `sha256sum`. It keeps each report as an artifact. It has no desktop session, sound or devices.
+
+## Services
+
+- `tests/component/test_suite_neon_golden.py` runs whole lives of an installation on the television's
+  facts and compares every file, every line and every `systemctl` call with
+  `tests/fixtures/golden/neon-*.json`. Those were recorded with the release before there was anything
+  but systemd: **never record them with the change under test**. A change that is meant to be seen on
+  systemd records them in a commit of its own.
+- `tests/unit/test_suite_services.py`: the supervisor with the test's own clock and programs.
+- `tests/component/test_suite_services.py`: each backend through the commands, with real processes.
+  `tests/fixtures/managers` stands in for `sv` and `dinitctl`; it starts services for real.
+- `tests/component/test_suite_programs.py`: which released program is used, with small ELF files.
+- `tests/integration/test_services.py`: install, install again, log out and in, a nightly update, an
+  upgrade, a failed one that is undone, `status`, `doctor` and `uninstall`. By itself it uses the
+  supervisor; `platforms.yml` runs the same test under the real managers through
+  `tests/platforms/services.sh`: systemd in Fedora, the supervisor in Alpine, Ubuntu and a Fedora
+  without `os-release`, runit in Void and dinit in Chimera. In them the session is a socket and the
+  autostart entry's command line: there is no Plasma, no real login and no screen.

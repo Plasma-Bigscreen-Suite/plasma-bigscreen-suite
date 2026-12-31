@@ -28,12 +28,27 @@
       {
        "id": "timer",
        "code": "service.no-timers",
-       "fact": "init.timers",
-       "is": "systemd-timer",
-       "why": "they are started by a systemd user timer, and no systemd user manager answers",
+       "any": [
+        {
+         "fact": "init.timers",
+         "is": "systemd-timer"
+        },
+        {
+         "fact": "init.user_manager",
+         "in": [
+          "dinit",
+          "runit"
+         ]
+        },
+        {
+         "fact": "init.autostart",
+         "is": true
+        }
+       ],
+       "why": "nothing here starts them: no user service manager answers, and there is no Plasma session to start them from",
        "remedy": {
         "kind": "text",
-        "text": "Releases so far need systemd for this."
+        "text": "Run it from a scheduler of your own, as the television's user."
        }
       }
      ]
@@ -468,7 +483,10 @@
       }
      ]
     }
-   ]
+   ],
+   "runtime": {
+    "binary": true
+   }
   },
   {
    "schema": 1,
@@ -598,7 +616,10 @@
       }
      ]
     }
-   ]
+   ],
+   "runtime": {
+    "binary": true
+   }
   },
   {
    "schema": 1,
@@ -759,7 +780,10 @@
       }
      ]
     }
-   ]
+   ],
+   "runtime": {
+    "binary": true
+   }
   },
   {
    "schema": 1,

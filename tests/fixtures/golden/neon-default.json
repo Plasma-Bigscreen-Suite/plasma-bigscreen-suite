@@ -1,0 +1,1597 @@
+[
+ {
+  "command": [
+   "install"
+  ],
+  "code": 0,
+  "printed": [
+   "Plasma Bigscreen Suite 1.0.0: installing for tv, without root.",
+   "  bigscreen-bridge 1.0.0: its own install.sh, checked against SHA256SUMS first",
+   "  bigscreen-remote 1.0.0: its own get.sh, checked against SHA256SUMS first",
+   "  plasma-glance 1.0.0: its own get.sh, checked against SHA256SUMS first",
+   "  plasma-ambient 1.0.0: its own get.sh, checked against SHA256SUMS first",
+   "  plasma-assist 1.0.0: its own get.sh, checked against SHA256SUMS first",
+   "  the suite's command in <ROOT>/home/.local/share/bigscreen-suite, and bigscreen-suite-update.timer",
+   "Automatic updates: on (each component's own nightly update, and the suite's).",
+   "bigscreen-bridge 1.0.0: running its install.sh --version 1.0.0",
+   "bigscreen-remote 1.0.0: running its get.sh",
+   "plasma-glance 1.0.0: running its get.sh",
+   "plasma-ambient 1.0.0: running its get.sh",
+   "plasma-assist 1.0.0: running its get.sh",
+   "",
+   "bigscreen-bridge: installed",
+   "bigscreen-remote: installed",
+   "plasma-glance: installed",
+   "plasma-ambient: installed",
+   "plasma-assist: installed",
+   "",
+   "Next:",
+   "  1. On the television, open Remote Settings, Glance Settings, Ambient Settings, Assist Settings from the application list and check them.",
+   "  2. In Home Assistant: HACS > Custom repositories, add",
+   "     https://github.com/Plasma-Bigscreen-Suite/ha-bigscreen-bridge (type Integration), install",
+   "     Bigscreen Bridge 0.7.0 and restart Home Assistant. Then add it under",
+   "     Settings > Devices & services and type the pairing code that Bridge Status",
+   "     shows on the television.",
+   "  3. Connect Assist to Home Assistant: plasma-assist setup",
+   "See what is installed: bigscreen-suite status    Look for problems: bigscreen-suite doctor",
+   "<ROOT>/home/.local/bin is not on PATH; add it: export PATH=\"<ROOT>/home/.local/bin:$PATH\""
+  ],
+  "systemctl": [
+   "--user daemon-reload",
+   "--user enable --now bigscreen-bridge.service",
+   "--user enable --now bigscreen-bridge-update.timer",
+   "--user daemon-reload",
+   "--user enable --now bigscreen-remote.service",
+   "--user enable --now bigscreen-remote-update.timer",
+   "--user daemon-reload",
+   "--user enable --now plasma-glance.service",
+   "--user enable --now plasma-glance-update.timer",
+   "--user daemon-reload",
+   "--user enable --now plasma-ambient.service",
+   "--user enable --now plasma-ambient-update.timer",
+   "--user daemon-reload",
+   "--user enable --now plasma-assist.service",
+   "--user enable --now plasma-assist-update.timer",
+   "--user daemon-reload",
+   "--user enable --now bigscreen-suite-update.timer"
+  ],
+  "files": {
+   ".config": "folder 755",
+   ".config/bigscreen-bridge": "folder 700",
+   ".config/bigscreen-bridge/config.json": [
+    "600",
+    "{\"token\": \"x\", \"update\": {\"auto\": true}}\n"
+   ],
+   ".config/systemd": "folder 755",
+   ".config/systemd/user": "folder 755",
+   ".config/systemd/user/bigscreen-bridge-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-bridge-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-bridge.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-suite-update.service": [
+    "644",
+    "[Unit]\nDescription=Plasma Bigscreen Suite: update the suite's command and check the components' update timers\nStartLimitIntervalSec=2h\nStartLimitBurst=6\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/env python3 <ROOT>/home/.local/share/bigscreen-suite/current/bigscreen-suite.pyz maintain\n# Exit 75 (another bigscreen-suite command was running) and failures are tried again later.\nRestart=on-failure\nRestartSec=10min\n"
+   ],
+   ".config/systemd/user/bigscreen-suite-update.timer": [
+    "644",
+    "[Unit]\nDescription=Plasma Bigscreen Suite: update the suite's command and check the components' update timers\n\n[Timer]\nOnCalendar=*-*-* 05:20:00\nRandomizedDelaySec=30min\n# A night missed while the television was off or asleep runs at the next start or wake-up.\nPersistent=true\n# Every start of the session (boot or login) too, so an update that had to wait is done then.\nOnStartupSec=2min\n\n[Install]\nWantedBy=timers.target\n"
+   ],
+   ".config/systemd/user/plasma-ambient-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-ambient-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-ambient.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-glance-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-glance-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-glance.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".local": "folder 755",
+   ".local/share": "folder 755",
+   ".local/share/bigscreen-bridge": "folder 755",
+   ".local/share/bigscreen-bridge/releases": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/Main.qml": [
+    "644",
+    "import QtQuick\nimport QtQuick.Window\n"
+   ],
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/components": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/components/Card.qml": [
+    "644",
+    "import QtQuick\nimport org.kde.bigscreen as Bigscreen\n"
+   ],
+   ".local/share/bigscreen-bridge/venv": "-> <ROOT>/home/.local/share/bigscreen-bridge/venvs/1.0.0-20261206000000-1",
+   ".local/share/bigscreen-bridge/venvs": "folder 755",
+   ".local/share/bigscreen-bridge/venvs/1.0.0-20261206000000-1": "folder 755",
+   ".local/share/bigscreen-remote": "folder 755",
+   ".local/share/bigscreen-remote/ui": "folder 755",
+   ".local/share/bigscreen-remote/ui/Main.qml": [
+    "644",
+    "import QtQuick\nimport QtQuick.Window\n"
+   ],
+   ".local/share/bigscreen-remote/ui/components": "folder 755",
+   ".local/share/bigscreen-remote/ui/components/Card.qml": [
+    "644",
+    "import QtQuick\nimport org.kde.bigscreen as Bigscreen\n"
+   ],
+   ".local/share/bigscreen-remote/uninstall.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=bigscreen-remote\nversion=1.0.0\necho \"$repo $version args=$* pin=${BIGSCREEN_REMOTE_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/bigscreen-remote/venv": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12/site-packages": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12/site-packages/bigscreen_remote-1.0.0.dist-info": "folder 755",
+   ".local/share/bigscreen-suite": "folder 755",
+   ".local/share/bigscreen-suite/download": "folder 755",
+   ".local/share/bigscreen-suite/state": "folder 755",
+   ".local/share/bigscreen-suite/state/install.json": [
+    "600",
+    "{\n  \"apps\": [],\n  \"at\": \"<TIME>\",\n  \"auto_update\": true,\n  \"results\": {\n    \"bigscreen-bridge\": \"installed\",\n    \"bigscreen-remote\": \"installed\",\n    \"plasma-ambient\": \"installed\",\n    \"plasma-assist\": \"installed\",\n    \"plasma-glance\": \"installed\"\n  },\n  \"suite\": \"1.0.0\"\n}\n"
+   ],
+   ".local/share/bigscreen-suite/state/lock": [
+    "600",
+    ""
+   ],
+   ".local/share/plasma-ambient": "folder 755",
+   ".local/share/plasma-ambient/current": "-> <ROOT>/home/.local/share/plasma-ambient/releases/1.0.0",
+   ".local/share/plasma-ambient/releases": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share/plasma-ambient": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share/plasma-ambient/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-ambient\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_AMBIENT_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/plasma-assist": "folder 755",
+   ".local/share/plasma-assist/current": "-> <ROOT>/home/.local/share/plasma-assist/releases/1.0.0",
+   ".local/share/plasma-assist/releases": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist/packaging": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist/packaging/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-assist\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_ASSIST_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/plasma-glance": "folder 755",
+   ".local/share/plasma-glance/current": "-> <ROOT>/home/.local/share/plasma-glance/releases/1.0.0",
+   ".local/share/plasma-glance/releases": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0/share/plasma-glance": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0/share/plasma-glance/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-glance\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_GLANCE_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ]
+  }
+ },
+ {
+  "command": [
+   "install"
+  ],
+  "code": 0,
+  "printed": [
+   "Plasma Bigscreen Suite 1.0.0: installing for tv, without root.",
+   "  bigscreen-bridge 1.0.0: its own install.sh, checked against SHA256SUMS first",
+   "  bigscreen-remote 1.0.0: its own get.sh, checked against SHA256SUMS first",
+   "  plasma-glance 1.0.0: its own get.sh, checked against SHA256SUMS first",
+   "  plasma-ambient 1.0.0: its own get.sh, checked against SHA256SUMS first",
+   "  plasma-assist 1.0.0: its own get.sh, checked against SHA256SUMS first",
+   "  the suite's command in <ROOT>/home/.local/share/bigscreen-suite, and bigscreen-suite-update.timer",
+   "Automatic updates: on (each component's own nightly update, and the suite's).",
+   "bigscreen-bridge 1.0.0 is already installed; left as it is (its own updater keeps it current).",
+   "bigscreen-remote 1.0.0 is already installed; left as it is (its own updater keeps it current).",
+   "plasma-glance 1.0.0 is already installed; left as it is (its own updater keeps it current).",
+   "plasma-ambient 1.0.0 is already installed; left as it is (its own updater keeps it current).",
+   "plasma-assist 1.0.0 is already installed; left as it is (its own updater keeps it current).",
+   "",
+   "bigscreen-bridge: kept",
+   "bigscreen-remote: kept",
+   "plasma-glance: kept",
+   "plasma-ambient: kept",
+   "plasma-assist: kept",
+   "",
+   "Next:",
+   "  1. On the television, open Remote Settings, Glance Settings, Ambient Settings, Assist Settings from the application list and check them.",
+   "  2. In Home Assistant: HACS > Custom repositories, add",
+   "     https://github.com/Plasma-Bigscreen-Suite/ha-bigscreen-bridge (type Integration), install",
+   "     Bigscreen Bridge 0.7.0 and restart Home Assistant. Then add it under",
+   "     Settings > Devices & services and type the pairing code that Bridge Status",
+   "     shows on the television.",
+   "  3. Connect Assist to Home Assistant: plasma-assist setup",
+   "See what is installed: bigscreen-suite status    Look for problems: bigscreen-suite doctor",
+   "<ROOT>/home/.local/bin is not on PATH; add it: export PATH=\"<ROOT>/home/.local/bin:$PATH\""
+  ],
+  "systemctl": [
+   "--user daemon-reload",
+   "--user enable --now bigscreen-suite-update.timer"
+  ],
+  "files": {
+   ".config": "folder 755",
+   ".config/bigscreen-bridge": "folder 700",
+   ".config/bigscreen-bridge/config.json": [
+    "600",
+    "{\"token\": \"x\", \"update\": {\"auto\": true}}\n"
+   ],
+   ".config/systemd": "folder 755",
+   ".config/systemd/user": "folder 755",
+   ".config/systemd/user/bigscreen-bridge-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-bridge-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-bridge.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-suite-update.service": [
+    "644",
+    "[Unit]\nDescription=Plasma Bigscreen Suite: update the suite's command and check the components' update timers\nStartLimitIntervalSec=2h\nStartLimitBurst=6\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/env python3 <ROOT>/home/.local/share/bigscreen-suite/current/bigscreen-suite.pyz maintain\n# Exit 75 (another bigscreen-suite command was running) and failures are tried again later.\nRestart=on-failure\nRestartSec=10min\n"
+   ],
+   ".config/systemd/user/bigscreen-suite-update.timer": [
+    "644",
+    "[Unit]\nDescription=Plasma Bigscreen Suite: update the suite's command and check the components' update timers\n\n[Timer]\nOnCalendar=*-*-* 05:20:00\nRandomizedDelaySec=30min\n# A night missed while the television was off or asleep runs at the next start or wake-up.\nPersistent=true\n# Every start of the session (boot or login) too, so an update that had to wait is done then.\nOnStartupSec=2min\n\n[Install]\nWantedBy=timers.target\n"
+   ],
+   ".config/systemd/user/plasma-ambient-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-ambient-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-ambient.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-glance-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-glance-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-glance.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".local": "folder 755",
+   ".local/share": "folder 755",
+   ".local/share/bigscreen-bridge": "folder 755",
+   ".local/share/bigscreen-bridge/releases": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/Main.qml": [
+    "644",
+    "import QtQuick\nimport QtQuick.Window\n"
+   ],
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/components": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/components/Card.qml": [
+    "644",
+    "import QtQuick\nimport org.kde.bigscreen as Bigscreen\n"
+   ],
+   ".local/share/bigscreen-bridge/venv": "-> <ROOT>/home/.local/share/bigscreen-bridge/venvs/1.0.0-20261206000000-1",
+   ".local/share/bigscreen-bridge/venvs": "folder 755",
+   ".local/share/bigscreen-bridge/venvs/1.0.0-20261206000000-1": "folder 755",
+   ".local/share/bigscreen-remote": "folder 755",
+   ".local/share/bigscreen-remote/ui": "folder 755",
+   ".local/share/bigscreen-remote/ui/Main.qml": [
+    "644",
+    "import QtQuick\nimport QtQuick.Window\n"
+   ],
+   ".local/share/bigscreen-remote/ui/components": "folder 755",
+   ".local/share/bigscreen-remote/ui/components/Card.qml": [
+    "644",
+    "import QtQuick\nimport org.kde.bigscreen as Bigscreen\n"
+   ],
+   ".local/share/bigscreen-remote/uninstall.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=bigscreen-remote\nversion=1.0.0\necho \"$repo $version args=$* pin=${BIGSCREEN_REMOTE_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/bigscreen-remote/venv": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12/site-packages": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12/site-packages/bigscreen_remote-1.0.0.dist-info": "folder 755",
+   ".local/share/bigscreen-suite": "folder 755",
+   ".local/share/bigscreen-suite/state": "folder 755",
+   ".local/share/bigscreen-suite/state/install.json": [
+    "600",
+    "{\n  \"apps\": [],\n  \"at\": \"<TIME>\",\n  \"auto_update\": true,\n  \"results\": {\n    \"bigscreen-bridge\": \"kept\",\n    \"bigscreen-remote\": \"kept\",\n    \"plasma-ambient\": \"kept\",\n    \"plasma-assist\": \"kept\",\n    \"plasma-glance\": \"kept\"\n  },\n  \"suite\": \"1.0.0\"\n}\n"
+   ],
+   ".local/share/bigscreen-suite/state/lock": [
+    "600",
+    ""
+   ],
+   ".local/share/plasma-ambient": "folder 755",
+   ".local/share/plasma-ambient/current": "-> <ROOT>/home/.local/share/plasma-ambient/releases/1.0.0",
+   ".local/share/plasma-ambient/releases": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share/plasma-ambient": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share/plasma-ambient/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-ambient\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_AMBIENT_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/plasma-assist": "folder 755",
+   ".local/share/plasma-assist/current": "-> <ROOT>/home/.local/share/plasma-assist/releases/1.0.0",
+   ".local/share/plasma-assist/releases": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist/packaging": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist/packaging/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-assist\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_ASSIST_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/plasma-glance": "folder 755",
+   ".local/share/plasma-glance/current": "-> <ROOT>/home/.local/share/plasma-glance/releases/1.0.0",
+   ".local/share/plasma-glance/releases": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0/share/plasma-glance": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0/share/plasma-glance/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-glance\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_GLANCE_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ]
+  }
+ },
+ {
+  "command": [
+   "status"
+  ],
+  "code": 0,
+  "printed": [
+   "Plasma Bigscreen Suite 1.0.0: updates on (bigscreen-suite-update.timer)",
+   "bigscreen-bridge 1.0.0 (tested 1.0.0): service active, updates on",
+   "bigscreen-remote 1.0.0 (tested 1.0.0): service active, updates on",
+   "plasma-glance 1.0.0 (tested 1.0.0): service active, updates on",
+   "plasma-ambient 1.0.0 (tested 1.0.0): service active, updates on",
+   "plasma-assist 1.0.0 (tested 1.0.0): service active, updates on",
+   "stremio-tv: not installed (tested release 1.0.0)",
+   "  updates: by the suite: its nightly run moves it to the release the suite has tested (checked against the pinned checksum)",
+   "couchside: not installed (tested release 0.10.0)",
+   "  updates: it updates itself (Settings > Updates) from its signed repository; flatpak update does too",
+   "vacuumtube: not installed (tested release 100.0.0)",
+   "  Flathub's VacuumTube: 2.1.1; update timer missing",
+   "  updates: Flathub updates VacuumTube; its own daily timer (vacuumtube-bridge-update) rebuilds the Bigscreen Bridge build after a new release or a Flathub update",
+   "flimmer: not installed (no release pinned)",
+   "  updates: by the suite, once upstream has a release pinned in versions.toml",
+   "  Bigscreen Bridge cannot control Flimmer: that needs code upstream has not merged (it is only on the organization's fork, which the suite does not install)",
+   "ha-bigscreen-bridge: installed in Home Assistant through HACS (tested release 0.7.0); the bridge does not report its version"
+  ],
+  "systemctl": [
+   "--user show --property=LoadState,ActiveState,UnitFileState bigscreen-bridge-update.timer",
+   "--user show --property=LoadState,ActiveState,UnitFileState bigscreen-bridge.service",
+   "--user show --property=LoadState,ActiveState,UnitFileState bigscreen-remote-update.timer",
+   "--user show --property=LoadState,ActiveState,UnitFileState bigscreen-remote.service",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-glance-update.timer",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-glance.service",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-ambient-update.timer",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-ambient.service",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-assist-update.timer",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-assist.service",
+   "--user show --property=LoadState,ActiveState,UnitFileState bigscreen-suite-update.timer",
+   "--user show --property=LoadState,ActiveState,UnitFileState vacuumtube-bridge-update.timer",
+   "busctl --user --json=short call org.bigscreen.Bridge /org/bigscreen/Bridge org.bigscreen.Bridge.Status Status"
+  ],
+  "files": {
+   ".config": "folder 755",
+   ".config/bigscreen-bridge": "folder 700",
+   ".config/bigscreen-bridge/config.json": [
+    "600",
+    "{\"token\": \"x\", \"update\": {\"auto\": true}}\n"
+   ],
+   ".config/systemd": "folder 755",
+   ".config/systemd/user": "folder 755",
+   ".config/systemd/user/bigscreen-bridge-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-bridge-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-bridge.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-suite-update.service": [
+    "644",
+    "[Unit]\nDescription=Plasma Bigscreen Suite: update the suite's command and check the components' update timers\nStartLimitIntervalSec=2h\nStartLimitBurst=6\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/env python3 <ROOT>/home/.local/share/bigscreen-suite/current/bigscreen-suite.pyz maintain\n# Exit 75 (another bigscreen-suite command was running) and failures are tried again later.\nRestart=on-failure\nRestartSec=10min\n"
+   ],
+   ".config/systemd/user/bigscreen-suite-update.timer": [
+    "644",
+    "[Unit]\nDescription=Plasma Bigscreen Suite: update the suite's command and check the components' update timers\n\n[Timer]\nOnCalendar=*-*-* 05:20:00\nRandomizedDelaySec=30min\n# A night missed while the television was off or asleep runs at the next start or wake-up.\nPersistent=true\n# Every start of the session (boot or login) too, so an update that had to wait is done then.\nOnStartupSec=2min\n\n[Install]\nWantedBy=timers.target\n"
+   ],
+   ".config/systemd/user/plasma-ambient-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-ambient-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-ambient.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-glance-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-glance-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-glance.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".local": "folder 755",
+   ".local/share": "folder 755",
+   ".local/share/bigscreen-bridge": "folder 755",
+   ".local/share/bigscreen-bridge/releases": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/Main.qml": [
+    "644",
+    "import QtQuick\nimport QtQuick.Window\n"
+   ],
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/components": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/components/Card.qml": [
+    "644",
+    "import QtQuick\nimport org.kde.bigscreen as Bigscreen\n"
+   ],
+   ".local/share/bigscreen-bridge/venv": "-> <ROOT>/home/.local/share/bigscreen-bridge/venvs/1.0.0-20261206000000-1",
+   ".local/share/bigscreen-bridge/venvs": "folder 755",
+   ".local/share/bigscreen-bridge/venvs/1.0.0-20261206000000-1": "folder 755",
+   ".local/share/bigscreen-remote": "folder 755",
+   ".local/share/bigscreen-remote/ui": "folder 755",
+   ".local/share/bigscreen-remote/ui/Main.qml": [
+    "644",
+    "import QtQuick\nimport QtQuick.Window\n"
+   ],
+   ".local/share/bigscreen-remote/ui/components": "folder 755",
+   ".local/share/bigscreen-remote/ui/components/Card.qml": [
+    "644",
+    "import QtQuick\nimport org.kde.bigscreen as Bigscreen\n"
+   ],
+   ".local/share/bigscreen-remote/uninstall.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=bigscreen-remote\nversion=1.0.0\necho \"$repo $version args=$* pin=${BIGSCREEN_REMOTE_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/bigscreen-remote/venv": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12/site-packages": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12/site-packages/bigscreen_remote-1.0.0.dist-info": "folder 755",
+   ".local/share/bigscreen-suite": "folder 755",
+   ".local/share/bigscreen-suite/state": "folder 755",
+   ".local/share/bigscreen-suite/state/install.json": [
+    "600",
+    "{\n  \"apps\": [],\n  \"at\": \"<TIME>\",\n  \"auto_update\": true,\n  \"results\": {\n    \"bigscreen-bridge\": \"kept\",\n    \"bigscreen-remote\": \"kept\",\n    \"plasma-ambient\": \"kept\",\n    \"plasma-assist\": \"kept\",\n    \"plasma-glance\": \"kept\"\n  },\n  \"suite\": \"1.0.0\"\n}\n"
+   ],
+   ".local/share/bigscreen-suite/state/lock": [
+    "600",
+    ""
+   ],
+   ".local/share/plasma-ambient": "folder 755",
+   ".local/share/plasma-ambient/current": "-> <ROOT>/home/.local/share/plasma-ambient/releases/1.0.0",
+   ".local/share/plasma-ambient/releases": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share/plasma-ambient": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share/plasma-ambient/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-ambient\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_AMBIENT_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/plasma-assist": "folder 755",
+   ".local/share/plasma-assist/current": "-> <ROOT>/home/.local/share/plasma-assist/releases/1.0.0",
+   ".local/share/plasma-assist/releases": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist/packaging": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist/packaging/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-assist\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_ASSIST_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/plasma-glance": "folder 755",
+   ".local/share/plasma-glance/current": "-> <ROOT>/home/.local/share/plasma-glance/releases/1.0.0",
+   ".local/share/plasma-glance/releases": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0/share/plasma-glance": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0/share/plasma-glance/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-glance\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_GLANCE_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ]
+  }
+ },
+ {
+  "command": [
+   "update"
+  ],
+  "code": 0,
+  "printed": [
+   "bigscreen-bridge: its own updater is running (bigscreen-bridge-update.service)",
+   "bigscreen-remote: its own updater is running (bigscreen-remote-update.service)",
+   "plasma-glance: its own updater is running (plasma-glance-update.service)",
+   "plasma-ambient: its own updater is running (plasma-ambient-update.service)",
+   "plasma-assist: its own updater is running (plasma-assist-update.service)",
+   "bigscreen-suite: its updater is running (bigscreen-suite-update.service)",
+   "What each one did: bigscreen-suite status"
+  ],
+  "systemctl": [
+   "--user show --property=LoadState,ActiveState,UnitFileState bigscreen-bridge-update.service",
+   "--user start --no-block bigscreen-bridge-update.service",
+   "--user show --property=LoadState,ActiveState,UnitFileState bigscreen-remote-update.service",
+   "--user start --no-block bigscreen-remote-update.service",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-glance-update.service",
+   "--user start --no-block plasma-glance-update.service",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-ambient-update.service",
+   "--user start --no-block plasma-ambient-update.service",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-assist-update.service",
+   "--user start --no-block plasma-assist-update.service",
+   "--user start --no-block bigscreen-suite-update.service"
+  ],
+  "files": {
+   ".config": "folder 755",
+   ".config/bigscreen-bridge": "folder 700",
+   ".config/bigscreen-bridge/config.json": [
+    "600",
+    "{\"token\": \"x\", \"update\": {\"auto\": true}}\n"
+   ],
+   ".config/systemd": "folder 755",
+   ".config/systemd/user": "folder 755",
+   ".config/systemd/user/bigscreen-bridge-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-bridge-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-bridge.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-suite-update.service": [
+    "644",
+    "[Unit]\nDescription=Plasma Bigscreen Suite: update the suite's command and check the components' update timers\nStartLimitIntervalSec=2h\nStartLimitBurst=6\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/env python3 <ROOT>/home/.local/share/bigscreen-suite/current/bigscreen-suite.pyz maintain\n# Exit 75 (another bigscreen-suite command was running) and failures are tried again later.\nRestart=on-failure\nRestartSec=10min\n"
+   ],
+   ".config/systemd/user/bigscreen-suite-update.timer": [
+    "644",
+    "[Unit]\nDescription=Plasma Bigscreen Suite: update the suite's command and check the components' update timers\n\n[Timer]\nOnCalendar=*-*-* 05:20:00\nRandomizedDelaySec=30min\n# A night missed while the television was off or asleep runs at the next start or wake-up.\nPersistent=true\n# Every start of the session (boot or login) too, so an update that had to wait is done then.\nOnStartupSec=2min\n\n[Install]\nWantedBy=timers.target\n"
+   ],
+   ".config/systemd/user/plasma-ambient-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-ambient-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-ambient.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-glance-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-glance-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-glance.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".local": "folder 755",
+   ".local/share": "folder 755",
+   ".local/share/bigscreen-bridge": "folder 755",
+   ".local/share/bigscreen-bridge/releases": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/Main.qml": [
+    "644",
+    "import QtQuick\nimport QtQuick.Window\n"
+   ],
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/components": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/components/Card.qml": [
+    "644",
+    "import QtQuick\nimport org.kde.bigscreen as Bigscreen\n"
+   ],
+   ".local/share/bigscreen-bridge/venv": "-> <ROOT>/home/.local/share/bigscreen-bridge/venvs/1.0.0-20261206000000-1",
+   ".local/share/bigscreen-bridge/venvs": "folder 755",
+   ".local/share/bigscreen-bridge/venvs/1.0.0-20261206000000-1": "folder 755",
+   ".local/share/bigscreen-remote": "folder 755",
+   ".local/share/bigscreen-remote/ui": "folder 755",
+   ".local/share/bigscreen-remote/ui/Main.qml": [
+    "644",
+    "import QtQuick\nimport QtQuick.Window\n"
+   ],
+   ".local/share/bigscreen-remote/ui/components": "folder 755",
+   ".local/share/bigscreen-remote/ui/components/Card.qml": [
+    "644",
+    "import QtQuick\nimport org.kde.bigscreen as Bigscreen\n"
+   ],
+   ".local/share/bigscreen-remote/uninstall.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=bigscreen-remote\nversion=1.0.0\necho \"$repo $version args=$* pin=${BIGSCREEN_REMOTE_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/bigscreen-remote/venv": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12/site-packages": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12/site-packages/bigscreen_remote-1.0.0.dist-info": "folder 755",
+   ".local/share/bigscreen-suite": "folder 755",
+   ".local/share/bigscreen-suite/state": "folder 755",
+   ".local/share/bigscreen-suite/state/install.json": [
+    "600",
+    "{\n  \"apps\": [],\n  \"at\": \"<TIME>\",\n  \"auto_update\": true,\n  \"results\": {\n    \"bigscreen-bridge\": \"kept\",\n    \"bigscreen-remote\": \"kept\",\n    \"plasma-ambient\": \"kept\",\n    \"plasma-assist\": \"kept\",\n    \"plasma-glance\": \"kept\"\n  },\n  \"suite\": \"1.0.0\"\n}\n"
+   ],
+   ".local/share/bigscreen-suite/state/lock": [
+    "600",
+    ""
+   ],
+   ".local/share/plasma-ambient": "folder 755",
+   ".local/share/plasma-ambient/current": "-> <ROOT>/home/.local/share/plasma-ambient/releases/1.0.0",
+   ".local/share/plasma-ambient/releases": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share/plasma-ambient": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share/plasma-ambient/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-ambient\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_AMBIENT_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/plasma-assist": "folder 755",
+   ".local/share/plasma-assist/current": "-> <ROOT>/home/.local/share/plasma-assist/releases/1.0.0",
+   ".local/share/plasma-assist/releases": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist/packaging": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist/packaging/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-assist\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_ASSIST_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/plasma-glance": "folder 755",
+   ".local/share/plasma-glance/current": "-> <ROOT>/home/.local/share/plasma-glance/releases/1.0.0",
+   ".local/share/plasma-glance/releases": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0/share/plasma-glance": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0/share/plasma-glance/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-glance\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_GLANCE_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ]
+  }
+ },
+ {
+  "command": [
+   "maintain"
+  ],
+  "code": 1,
+  "printed": [
+   "bigscreen-suite: could not look for a new release: cannot download <SERVER>/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/releases/latest: Not Found",
+   "bigscreen-bridge-update.timer: on: nothing to do",
+   "bigscreen-remote-update.timer: on: nothing to do",
+   "plasma-glance-update.timer: on: nothing to do",
+   "plasma-ambient-update.timer: on: nothing to do",
+   "plasma-assist-update.timer: on: nothing to do"
+  ],
+  "systemctl": [
+   "--user show --property=LoadState,ActiveState,UnitFileState bigscreen-bridge-update.timer",
+   "--user show --property=LoadState,ActiveState,UnitFileState bigscreen-remote-update.timer",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-glance-update.timer",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-ambient-update.timer",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-assist-update.timer"
+  ],
+  "files": {
+   ".config": "folder 755",
+   ".config/bigscreen-bridge": "folder 700",
+   ".config/bigscreen-bridge/config.json": [
+    "600",
+    "{\"token\": \"x\", \"update\": {\"auto\": true}}\n"
+   ],
+   ".config/systemd": "folder 755",
+   ".config/systemd/user": "folder 755",
+   ".config/systemd/user/bigscreen-bridge-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-bridge-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-bridge.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-suite-update.service": [
+    "644",
+    "[Unit]\nDescription=Plasma Bigscreen Suite: update the suite's command and check the components' update timers\nStartLimitIntervalSec=2h\nStartLimitBurst=6\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/env python3 <ROOT>/home/.local/share/bigscreen-suite/current/bigscreen-suite.pyz maintain\n# Exit 75 (another bigscreen-suite command was running) and failures are tried again later.\nRestart=on-failure\nRestartSec=10min\n"
+   ],
+   ".config/systemd/user/bigscreen-suite-update.timer": [
+    "644",
+    "[Unit]\nDescription=Plasma Bigscreen Suite: update the suite's command and check the components' update timers\n\n[Timer]\nOnCalendar=*-*-* 05:20:00\nRandomizedDelaySec=30min\n# A night missed while the television was off or asleep runs at the next start or wake-up.\nPersistent=true\n# Every start of the session (boot or login) too, so an update that had to wait is done then.\nOnStartupSec=2min\n\n[Install]\nWantedBy=timers.target\n"
+   ],
+   ".config/systemd/user/plasma-ambient-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-ambient-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-ambient.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-glance-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-glance-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-glance.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".local": "folder 755",
+   ".local/share": "folder 755",
+   ".local/share/bigscreen-bridge": "folder 755",
+   ".local/share/bigscreen-bridge/releases": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/Main.qml": [
+    "644",
+    "import QtQuick\nimport QtQuick.Window\n"
+   ],
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/components": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/components/Card.qml": [
+    "644",
+    "import QtQuick\nimport org.kde.bigscreen as Bigscreen\n"
+   ],
+   ".local/share/bigscreen-bridge/venv": "-> <ROOT>/home/.local/share/bigscreen-bridge/venvs/1.0.0-20261206000000-1",
+   ".local/share/bigscreen-bridge/venvs": "folder 755",
+   ".local/share/bigscreen-bridge/venvs/1.0.0-20261206000000-1": "folder 755",
+   ".local/share/bigscreen-remote": "folder 755",
+   ".local/share/bigscreen-remote/ui": "folder 755",
+   ".local/share/bigscreen-remote/ui/Main.qml": [
+    "644",
+    "import QtQuick\nimport QtQuick.Window\n"
+   ],
+   ".local/share/bigscreen-remote/ui/components": "folder 755",
+   ".local/share/bigscreen-remote/ui/components/Card.qml": [
+    "644",
+    "import QtQuick\nimport org.kde.bigscreen as Bigscreen\n"
+   ],
+   ".local/share/bigscreen-remote/uninstall.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=bigscreen-remote\nversion=1.0.0\necho \"$repo $version args=$* pin=${BIGSCREEN_REMOTE_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/bigscreen-remote/venv": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12/site-packages": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12/site-packages/bigscreen_remote-1.0.0.dist-info": "folder 755",
+   ".local/share/bigscreen-suite": "folder 755",
+   ".local/share/bigscreen-suite/state": "folder 755",
+   ".local/share/bigscreen-suite/state/install.json": [
+    "600",
+    "{\n  \"apps\": [],\n  \"at\": \"<TIME>\",\n  \"auto_update\": true,\n  \"results\": {\n    \"bigscreen-bridge\": \"kept\",\n    \"bigscreen-remote\": \"kept\",\n    \"plasma-ambient\": \"kept\",\n    \"plasma-assist\": \"kept\",\n    \"plasma-glance\": \"kept\"\n  },\n  \"suite\": \"1.0.0\"\n}\n"
+   ],
+   ".local/share/bigscreen-suite/state/lock": [
+    "600",
+    ""
+   ],
+   ".local/share/bigscreen-suite/state/timers.json": [
+    "600",
+    "{\n  \"checked\": \"<TIME>\",\n  \"timers\": [\n    {\n      \"action\": \"nothing to do\",\n      \"component\": \"bigscreen-bridge\",\n      \"found\": \"on\",\n      \"timer\": \"bigscreen-bridge-update.timer\"\n    },\n    {\n      \"action\": \"nothing to do\",\n      \"component\": \"bigscreen-remote\",\n      \"found\": \"on\",\n      \"timer\": \"bigscreen-remote-update.timer\"\n    },\n    {\n      \"action\": \"nothing to do\",\n      \"component\": \"plasma-glance\",\n      \"found\": \"on\",\n      \"timer\": \"plasma-glance-update.timer\"\n    },\n    {\n      \"action\": \"nothing to do\",\n      \"component\": \"plasma-ambient\",\n      \"found\": \"on\",\n      \"timer\": \"plasma-ambient-update.timer\"\n    },\n    {\n      \"action\": \"nothing to do\",\n      \"component\": \"plasma-assist\",\n      \"found\": \"on\",\n      \"timer\": \"plasma-assist-update.timer\"\n    }\n  ]\n}\n"
+   ],
+   ".local/share/bigscreen-suite/state/update.json": [
+    "600",
+    "{\n  \"checked\": \"<TIME>\",\n  \"result\": \"could not look for a new release: cannot download <SERVER>/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/releases/latest: Not Found\"\n}\n"
+   ],
+   ".local/share/plasma-ambient": "folder 755",
+   ".local/share/plasma-ambient/current": "-> <ROOT>/home/.local/share/plasma-ambient/releases/1.0.0",
+   ".local/share/plasma-ambient/releases": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share/plasma-ambient": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share/plasma-ambient/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-ambient\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_AMBIENT_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/plasma-assist": "folder 755",
+   ".local/share/plasma-assist/current": "-> <ROOT>/home/.local/share/plasma-assist/releases/1.0.0",
+   ".local/share/plasma-assist/releases": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist/packaging": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist/packaging/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-assist\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_ASSIST_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/plasma-glance": "folder 755",
+   ".local/share/plasma-glance/current": "-> <ROOT>/home/.local/share/plasma-glance/releases/1.0.0",
+   ".local/share/plasma-glance/releases": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0/share/plasma-glance": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0/share/plasma-glance/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-glance\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_GLANCE_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ]
+  }
+ },
+ {
+  "command": [
+   "status"
+  ],
+  "code": 0,
+  "printed": [
+   "Plasma Bigscreen Suite 1.0.0: updates on (bigscreen-suite-update.timer)",
+   "  last run <TIME>: could not look for a new release: cannot download <SERVER>/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/releases/latest: Not Found",
+   "bigscreen-bridge 1.0.0 (tested 1.0.0): service active, updates on",
+   "bigscreen-remote 1.0.0 (tested 1.0.0): service active, updates on",
+   "plasma-glance 1.0.0 (tested 1.0.0): service active, updates on",
+   "plasma-ambient 1.0.0 (tested 1.0.0): service active, updates on",
+   "plasma-assist 1.0.0 (tested 1.0.0): service active, updates on",
+   "stremio-tv: not installed (tested release 1.0.0)",
+   "  updates: by the suite: its nightly run moves it to the release the suite has tested (checked against the pinned checksum)",
+   "couchside: not installed (tested release 0.10.0)",
+   "  updates: it updates itself (Settings > Updates) from its signed repository; flatpak update does too",
+   "vacuumtube: not installed (tested release 100.0.0)",
+   "  Flathub's VacuumTube: 2.1.1; update timer missing",
+   "  updates: Flathub updates VacuumTube; its own daily timer (vacuumtube-bridge-update) rebuilds the Bigscreen Bridge build after a new release or a Flathub update",
+   "flimmer: not installed (no release pinned)",
+   "  updates: by the suite, once upstream has a release pinned in versions.toml",
+   "  Bigscreen Bridge cannot control Flimmer: that needs code upstream has not merged (it is only on the organization's fork, which the suite does not install)",
+   "ha-bigscreen-bridge: installed in Home Assistant through HACS (tested release 0.7.0); the bridge does not report its version"
+  ],
+  "systemctl": [
+   "--user show --property=LoadState,ActiveState,UnitFileState bigscreen-bridge-update.timer",
+   "--user show --property=LoadState,ActiveState,UnitFileState bigscreen-bridge.service",
+   "--user show --property=LoadState,ActiveState,UnitFileState bigscreen-remote-update.timer",
+   "--user show --property=LoadState,ActiveState,UnitFileState bigscreen-remote.service",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-glance-update.timer",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-glance.service",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-ambient-update.timer",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-ambient.service",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-assist-update.timer",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-assist.service",
+   "--user show --property=LoadState,ActiveState,UnitFileState bigscreen-suite-update.timer",
+   "--user show --property=LoadState,ActiveState,UnitFileState vacuumtube-bridge-update.timer",
+   "busctl --user --json=short call org.bigscreen.Bridge /org/bigscreen/Bridge org.bigscreen.Bridge.Status Status"
+  ],
+  "files": {
+   ".config": "folder 755",
+   ".config/bigscreen-bridge": "folder 700",
+   ".config/bigscreen-bridge/config.json": [
+    "600",
+    "{\"token\": \"x\", \"update\": {\"auto\": true}}\n"
+   ],
+   ".config/systemd": "folder 755",
+   ".config/systemd/user": "folder 755",
+   ".config/systemd/user/bigscreen-bridge-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-bridge-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-bridge.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-suite-update.service": [
+    "644",
+    "[Unit]\nDescription=Plasma Bigscreen Suite: update the suite's command and check the components' update timers\nStartLimitIntervalSec=2h\nStartLimitBurst=6\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/env python3 <ROOT>/home/.local/share/bigscreen-suite/current/bigscreen-suite.pyz maintain\n# Exit 75 (another bigscreen-suite command was running) and failures are tried again later.\nRestart=on-failure\nRestartSec=10min\n"
+   ],
+   ".config/systemd/user/bigscreen-suite-update.timer": [
+    "644",
+    "[Unit]\nDescription=Plasma Bigscreen Suite: update the suite's command and check the components' update timers\n\n[Timer]\nOnCalendar=*-*-* 05:20:00\nRandomizedDelaySec=30min\n# A night missed while the television was off or asleep runs at the next start or wake-up.\nPersistent=true\n# Every start of the session (boot or login) too, so an update that had to wait is done then.\nOnStartupSec=2min\n\n[Install]\nWantedBy=timers.target\n"
+   ],
+   ".config/systemd/user/plasma-ambient-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-ambient-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-ambient.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-glance-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-glance-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-glance.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".local": "folder 755",
+   ".local/share": "folder 755",
+   ".local/share/bigscreen-bridge": "folder 755",
+   ".local/share/bigscreen-bridge/releases": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/Main.qml": [
+    "644",
+    "import QtQuick\nimport QtQuick.Window\n"
+   ],
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/components": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/components/Card.qml": [
+    "644",
+    "import QtQuick\nimport org.kde.bigscreen as Bigscreen\n"
+   ],
+   ".local/share/bigscreen-bridge/venv": "-> <ROOT>/home/.local/share/bigscreen-bridge/venvs/1.0.0-20261206000000-1",
+   ".local/share/bigscreen-bridge/venvs": "folder 755",
+   ".local/share/bigscreen-bridge/venvs/1.0.0-20261206000000-1": "folder 755",
+   ".local/share/bigscreen-remote": "folder 755",
+   ".local/share/bigscreen-remote/ui": "folder 755",
+   ".local/share/bigscreen-remote/ui/Main.qml": [
+    "644",
+    "import QtQuick\nimport QtQuick.Window\n"
+   ],
+   ".local/share/bigscreen-remote/ui/components": "folder 755",
+   ".local/share/bigscreen-remote/ui/components/Card.qml": [
+    "644",
+    "import QtQuick\nimport org.kde.bigscreen as Bigscreen\n"
+   ],
+   ".local/share/bigscreen-remote/uninstall.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=bigscreen-remote\nversion=1.0.0\necho \"$repo $version args=$* pin=${BIGSCREEN_REMOTE_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/bigscreen-remote/venv": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12/site-packages": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12/site-packages/bigscreen_remote-1.0.0.dist-info": "folder 755",
+   ".local/share/bigscreen-suite": "folder 755",
+   ".local/share/bigscreen-suite/state": "folder 755",
+   ".local/share/bigscreen-suite/state/install.json": [
+    "600",
+    "{\n  \"apps\": [],\n  \"at\": \"<TIME>\",\n  \"auto_update\": true,\n  \"results\": {\n    \"bigscreen-bridge\": \"kept\",\n    \"bigscreen-remote\": \"kept\",\n    \"plasma-ambient\": \"kept\",\n    \"plasma-assist\": \"kept\",\n    \"plasma-glance\": \"kept\"\n  },\n  \"suite\": \"1.0.0\"\n}\n"
+   ],
+   ".local/share/bigscreen-suite/state/lock": [
+    "600",
+    ""
+   ],
+   ".local/share/bigscreen-suite/state/timers.json": [
+    "600",
+    "{\n  \"checked\": \"<TIME>\",\n  \"timers\": [\n    {\n      \"action\": \"nothing to do\",\n      \"component\": \"bigscreen-bridge\",\n      \"found\": \"on\",\n      \"timer\": \"bigscreen-bridge-update.timer\"\n    },\n    {\n      \"action\": \"nothing to do\",\n      \"component\": \"bigscreen-remote\",\n      \"found\": \"on\",\n      \"timer\": \"bigscreen-remote-update.timer\"\n    },\n    {\n      \"action\": \"nothing to do\",\n      \"component\": \"plasma-glance\",\n      \"found\": \"on\",\n      \"timer\": \"plasma-glance-update.timer\"\n    },\n    {\n      \"action\": \"nothing to do\",\n      \"component\": \"plasma-ambient\",\n      \"found\": \"on\",\n      \"timer\": \"plasma-ambient-update.timer\"\n    },\n    {\n      \"action\": \"nothing to do\",\n      \"component\": \"plasma-assist\",\n      \"found\": \"on\",\n      \"timer\": \"plasma-assist-update.timer\"\n    }\n  ]\n}\n"
+   ],
+   ".local/share/bigscreen-suite/state/update.json": [
+    "600",
+    "{\n  \"checked\": \"<TIME>\",\n  \"result\": \"could not look for a new release: cannot download <SERVER>/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/releases/latest: Not Found\"\n}\n"
+   ],
+   ".local/share/plasma-ambient": "folder 755",
+   ".local/share/plasma-ambient/current": "-> <ROOT>/home/.local/share/plasma-ambient/releases/1.0.0",
+   ".local/share/plasma-ambient/releases": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share/plasma-ambient": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share/plasma-ambient/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-ambient\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_AMBIENT_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/plasma-assist": "folder 755",
+   ".local/share/plasma-assist/current": "-> <ROOT>/home/.local/share/plasma-assist/releases/1.0.0",
+   ".local/share/plasma-assist/releases": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist/packaging": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist/packaging/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-assist\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_ASSIST_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/plasma-glance": "folder 755",
+   ".local/share/plasma-glance/current": "-> <ROOT>/home/.local/share/plasma-glance/releases/1.0.0",
+   ".local/share/plasma-glance/releases": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0/share/plasma-glance": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0/share/plasma-glance/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-glance\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_GLANCE_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ]
+  }
+ },
+ {
+  "command": [
+   "doctor"
+  ],
+  "code": 1,
+  "printed": [
+   "warning: plasma-assist: its overlay is not installed: the release's overlay does not run with this television's Qt and could not be built here, so it works by voice without visuals; install cmake, g++ and the Qt 6 and LayerShellQt development packages, then run its installer again",
+   "problem: bigscreen-bridge: its status cannot be read on the session bus (org.bigscreen.Bridge); see journalctl --user -u bigscreen-bridge.service -n 50"
+  ],
+  "systemctl": [
+   "--user show --property=LoadState,ActiveState,UnitFileState bigscreen-bridge-update.timer",
+   "--user show --property=LoadState,ActiveState,UnitFileState bigscreen-bridge.service",
+   "--user show --property=LoadState,ActiveState,UnitFileState bigscreen-remote-update.timer",
+   "--user show --property=LoadState,ActiveState,UnitFileState bigscreen-remote.service",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-glance-update.timer",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-glance.service",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-ambient-update.timer",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-ambient.service",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-assist-update.timer",
+   "--user show --property=LoadState,ActiveState,UnitFileState plasma-assist.service",
+   "busctl --user --json=short call org.bigscreen.Bridge /org/bigscreen/Bridge org.bigscreen.Bridge.Status Status"
+  ],
+  "files": {
+   ".config": "folder 755",
+   ".config/bigscreen-bridge": "folder 700",
+   ".config/bigscreen-bridge/config.json": [
+    "600",
+    "{\"token\": \"x\", \"update\": {\"auto\": true}}\n"
+   ],
+   ".config/systemd": "folder 755",
+   ".config/systemd/user": "folder 755",
+   ".config/systemd/user/bigscreen-bridge-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-bridge-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-bridge.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-suite-update.service": [
+    "644",
+    "[Unit]\nDescription=Plasma Bigscreen Suite: update the suite's command and check the components' update timers\nStartLimitIntervalSec=2h\nStartLimitBurst=6\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/env python3 <ROOT>/home/.local/share/bigscreen-suite/current/bigscreen-suite.pyz maintain\n# Exit 75 (another bigscreen-suite command was running) and failures are tried again later.\nRestart=on-failure\nRestartSec=10min\n"
+   ],
+   ".config/systemd/user/bigscreen-suite-update.timer": [
+    "644",
+    "[Unit]\nDescription=Plasma Bigscreen Suite: update the suite's command and check the components' update timers\n\n[Timer]\nOnCalendar=*-*-* 05:20:00\nRandomizedDelaySec=30min\n# A night missed while the television was off or asleep runs at the next start or wake-up.\nPersistent=true\n# Every start of the session (boot or login) too, so an update that had to wait is done then.\nOnStartupSec=2min\n\n[Install]\nWantedBy=timers.target\n"
+   ],
+   ".config/systemd/user/plasma-ambient-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-ambient-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-ambient.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-glance-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-glance-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-glance.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".local": "folder 755",
+   ".local/share": "folder 755",
+   ".local/share/bigscreen-bridge": "folder 755",
+   ".local/share/bigscreen-bridge/releases": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/Main.qml": [
+    "644",
+    "import QtQuick\nimport QtQuick.Window\n"
+   ],
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/components": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/components/Card.qml": [
+    "644",
+    "import QtQuick\nimport org.kde.bigscreen as Bigscreen\n"
+   ],
+   ".local/share/bigscreen-bridge/venv": "-> <ROOT>/home/.local/share/bigscreen-bridge/venvs/1.0.0-20261206000000-1",
+   ".local/share/bigscreen-bridge/venvs": "folder 755",
+   ".local/share/bigscreen-bridge/venvs/1.0.0-20261206000000-1": "folder 755",
+   ".local/share/bigscreen-remote": "folder 755",
+   ".local/share/bigscreen-remote/ui": "folder 755",
+   ".local/share/bigscreen-remote/ui/Main.qml": [
+    "644",
+    "import QtQuick\nimport QtQuick.Window\n"
+   ],
+   ".local/share/bigscreen-remote/ui/components": "folder 755",
+   ".local/share/bigscreen-remote/ui/components/Card.qml": [
+    "644",
+    "import QtQuick\nimport org.kde.bigscreen as Bigscreen\n"
+   ],
+   ".local/share/bigscreen-remote/uninstall.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=bigscreen-remote\nversion=1.0.0\necho \"$repo $version args=$* pin=${BIGSCREEN_REMOTE_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/bigscreen-remote/venv": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12/site-packages": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12/site-packages/bigscreen_remote-1.0.0.dist-info": "folder 755",
+   ".local/share/bigscreen-suite": "folder 755",
+   ".local/share/bigscreen-suite/state": "folder 755",
+   ".local/share/bigscreen-suite/state/install.json": [
+    "600",
+    "{\n  \"apps\": [],\n  \"at\": \"<TIME>\",\n  \"auto_update\": true,\n  \"results\": {\n    \"bigscreen-bridge\": \"kept\",\n    \"bigscreen-remote\": \"kept\",\n    \"plasma-ambient\": \"kept\",\n    \"plasma-assist\": \"kept\",\n    \"plasma-glance\": \"kept\"\n  },\n  \"suite\": \"1.0.0\"\n}\n"
+   ],
+   ".local/share/bigscreen-suite/state/lock": [
+    "600",
+    ""
+   ],
+   ".local/share/bigscreen-suite/state/timers.json": [
+    "600",
+    "{\n  \"checked\": \"<TIME>\",\n  \"timers\": [\n    {\n      \"action\": \"nothing to do\",\n      \"component\": \"bigscreen-bridge\",\n      \"found\": \"on\",\n      \"timer\": \"bigscreen-bridge-update.timer\"\n    },\n    {\n      \"action\": \"nothing to do\",\n      \"component\": \"bigscreen-remote\",\n      \"found\": \"on\",\n      \"timer\": \"bigscreen-remote-update.timer\"\n    },\n    {\n      \"action\": \"nothing to do\",\n      \"component\": \"plasma-glance\",\n      \"found\": \"on\",\n      \"timer\": \"plasma-glance-update.timer\"\n    },\n    {\n      \"action\": \"nothing to do\",\n      \"component\": \"plasma-ambient\",\n      \"found\": \"on\",\n      \"timer\": \"plasma-ambient-update.timer\"\n    },\n    {\n      \"action\": \"nothing to do\",\n      \"component\": \"plasma-assist\",\n      \"found\": \"on\",\n      \"timer\": \"plasma-assist-update.timer\"\n    }\n  ]\n}\n"
+   ],
+   ".local/share/bigscreen-suite/state/update.json": [
+    "600",
+    "{\n  \"checked\": \"<TIME>\",\n  \"result\": \"could not look for a new release: cannot download <SERVER>/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/releases/latest: Not Found\"\n}\n"
+   ],
+   ".local/share/plasma-ambient": "folder 755",
+   ".local/share/plasma-ambient/current": "-> <ROOT>/home/.local/share/plasma-ambient/releases/1.0.0",
+   ".local/share/plasma-ambient/releases": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share/plasma-ambient": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share/plasma-ambient/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-ambient\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_AMBIENT_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/plasma-assist": "folder 755",
+   ".local/share/plasma-assist/current": "-> <ROOT>/home/.local/share/plasma-assist/releases/1.0.0",
+   ".local/share/plasma-assist/releases": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist/packaging": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist/packaging/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-assist\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_ASSIST_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/plasma-glance": "folder 755",
+   ".local/share/plasma-glance/current": "-> <ROOT>/home/.local/share/plasma-glance/releases/1.0.0",
+   ".local/share/plasma-glance/releases": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0/share/plasma-glance": "folder 755",
+   ".local/share/plasma-glance/releases/1.0.0/share/plasma-glance/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-glance\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_GLANCE_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ]
+  }
+ },
+ {
+  "command": [
+   "uninstall",
+   "--only",
+   "glance"
+  ],
+  "code": 0,
+  "printed": [
+   "plasma-glance: removed",
+   "Settings in ~/.config (and the applications' data in ~/.var/app) were kept."
+  ],
+  "systemctl": [
+   "--user disable --now plasma-glance.service plasma-glance-update.timer"
+  ],
+  "files": {
+   ".config": "folder 755",
+   ".config/bigscreen-bridge": "folder 700",
+   ".config/bigscreen-bridge/config.json": [
+    "600",
+    "{\"token\": \"x\", \"update\": {\"auto\": true}}\n"
+   ],
+   ".config/systemd": "folder 755",
+   ".config/systemd/user": "folder 755",
+   ".config/systemd/user/bigscreen-bridge-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-bridge-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-bridge.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-remote.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-suite-update.service": [
+    "644",
+    "[Unit]\nDescription=Plasma Bigscreen Suite: update the suite's command and check the components' update timers\nStartLimitIntervalSec=2h\nStartLimitBurst=6\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/env python3 <ROOT>/home/.local/share/bigscreen-suite/current/bigscreen-suite.pyz maintain\n# Exit 75 (another bigscreen-suite command was running) and failures are tried again later.\nRestart=on-failure\nRestartSec=10min\n"
+   ],
+   ".config/systemd/user/bigscreen-suite-update.timer": [
+    "644",
+    "[Unit]\nDescription=Plasma Bigscreen Suite: update the suite's command and check the components' update timers\n\n[Timer]\nOnCalendar=*-*-* 05:20:00\nRandomizedDelaySec=30min\n# A night missed while the television was off or asleep runs at the next start or wake-up.\nPersistent=true\n# Every start of the session (boot or login) too, so an update that had to wait is done then.\nOnStartupSec=2min\n\n[Install]\nWantedBy=timers.target\n"
+   ],
+   ".config/systemd/user/plasma-ambient-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-ambient-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-ambient.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/plasma-assist.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".local": "folder 755",
+   ".local/share": "folder 755",
+   ".local/share/bigscreen-bridge": "folder 755",
+   ".local/share/bigscreen-bridge/releases": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/Main.qml": [
+    "644",
+    "import QtQuick\nimport QtQuick.Window\n"
+   ],
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/components": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/components/Card.qml": [
+    "644",
+    "import QtQuick\nimport org.kde.bigscreen as Bigscreen\n"
+   ],
+   ".local/share/bigscreen-bridge/venv": "-> <ROOT>/home/.local/share/bigscreen-bridge/venvs/1.0.0-20261206000000-1",
+   ".local/share/bigscreen-bridge/venvs": "folder 755",
+   ".local/share/bigscreen-bridge/venvs/1.0.0-20261206000000-1": "folder 755",
+   ".local/share/bigscreen-remote": "folder 755",
+   ".local/share/bigscreen-remote/ui": "folder 755",
+   ".local/share/bigscreen-remote/ui/Main.qml": [
+    "644",
+    "import QtQuick\nimport QtQuick.Window\n"
+   ],
+   ".local/share/bigscreen-remote/ui/components": "folder 755",
+   ".local/share/bigscreen-remote/ui/components/Card.qml": [
+    "644",
+    "import QtQuick\nimport org.kde.bigscreen as Bigscreen\n"
+   ],
+   ".local/share/bigscreen-remote/uninstall.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=bigscreen-remote\nversion=1.0.0\necho \"$repo $version args=$* pin=${BIGSCREEN_REMOTE_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/bigscreen-remote/venv": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12/site-packages": "folder 755",
+   ".local/share/bigscreen-remote/venv/lib/python3.12/site-packages/bigscreen_remote-1.0.0.dist-info": "folder 755",
+   ".local/share/bigscreen-suite": "folder 755",
+   ".local/share/bigscreen-suite/state": "folder 755",
+   ".local/share/bigscreen-suite/state/install.json": [
+    "600",
+    "{\n  \"apps\": [],\n  \"at\": \"<TIME>\",\n  \"auto_update\": true,\n  \"results\": {\n    \"bigscreen-bridge\": \"kept\",\n    \"bigscreen-remote\": \"kept\",\n    \"plasma-ambient\": \"kept\",\n    \"plasma-assist\": \"kept\",\n    \"plasma-glance\": \"kept\"\n  },\n  \"suite\": \"1.0.0\"\n}\n"
+   ],
+   ".local/share/bigscreen-suite/state/lock": [
+    "600",
+    ""
+   ],
+   ".local/share/bigscreen-suite/state/timers.json": [
+    "600",
+    "{\n  \"checked\": \"<TIME>\",\n  \"timers\": [\n    {\n      \"action\": \"nothing to do\",\n      \"component\": \"bigscreen-bridge\",\n      \"found\": \"on\",\n      \"timer\": \"bigscreen-bridge-update.timer\"\n    },\n    {\n      \"action\": \"nothing to do\",\n      \"component\": \"bigscreen-remote\",\n      \"found\": \"on\",\n      \"timer\": \"bigscreen-remote-update.timer\"\n    },\n    {\n      \"action\": \"nothing to do\",\n      \"component\": \"plasma-glance\",\n      \"found\": \"on\",\n      \"timer\": \"plasma-glance-update.timer\"\n    },\n    {\n      \"action\": \"nothing to do\",\n      \"component\": \"plasma-ambient\",\n      \"found\": \"on\",\n      \"timer\": \"plasma-ambient-update.timer\"\n    },\n    {\n      \"action\": \"nothing to do\",\n      \"component\": \"plasma-assist\",\n      \"found\": \"on\",\n      \"timer\": \"plasma-assist-update.timer\"\n    }\n  ]\n}\n"
+   ],
+   ".local/share/bigscreen-suite/state/update.json": [
+    "600",
+    "{\n  \"checked\": \"<TIME>\",\n  \"result\": \"could not look for a new release: cannot download <SERVER>/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/releases/latest: Not Found\"\n}\n"
+   ],
+   ".local/share/plasma-ambient": "folder 755",
+   ".local/share/plasma-ambient/current": "-> <ROOT>/home/.local/share/plasma-ambient/releases/1.0.0",
+   ".local/share/plasma-ambient/releases": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share/plasma-ambient": "folder 755",
+   ".local/share/plasma-ambient/releases/1.0.0/share/plasma-ambient/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-ambient\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_AMBIENT_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ],
+   ".local/share/plasma-assist": "folder 755",
+   ".local/share/plasma-assist/current": "-> <ROOT>/home/.local/share/plasma-assist/releases/1.0.0",
+   ".local/share/plasma-assist/releases": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist/packaging": "folder 755",
+   ".local/share/plasma-assist/releases/1.0.0/share/plasma-assist/packaging/install.sh": [
+    "644",
+    "#!/bin/sh\nset -eu\nrepo=plasma-assist\nversion=1.0.0\necho \"$repo $version args=$* pin=${PLASMA_ASSIST_VERSION:-}\" >>\"$STUB_SYSTEMD/installs.log\"\n[ \"${FAKE_FAIL:-}\" != \"$repo\" ] || { echo \"$repo: the fake installer fails as asked\" >&2; exit 4; }\nauto=1\nfor arg in \"$@\"; do\n    [ \"$arg\" != --no-auto-update ] || auto=0\ndone\nunits=${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user\ndata=${XDG_DATA_HOME:-$HOME/.local/share}/$repo\n[ \"$repo\" != bigscreen-bridge ] || data=$HOME/.local/share/$repo\nuninstall=0\ncase \" $* \" in\n    *\" --uninstall \"*) uninstall=1 ;;\nesac\n[ \"$(basename \"$0\")\" != uninstall.sh ] || uninstall=1\ncase $uninstall in\n    1)\n        systemctl --user disable --now \"$repo.service\" \"$repo-update.timer\"\n        rm -f \"$units/$repo.service\" \"$units/$repo-update.service\" \"$units/$repo-update.timer\"\n        rm -rf \"$data\"\n        exit 0\n        ;;\nesac\nif [ \"$repo\" = bigscreen-bridge ]; then\n    config=$HOME/.config/$repo\n    mkdir -p \"$data/venvs/$version-20261206000000-1\" \"$config\"\n    ln -sfn \"$data/venvs/$version-20261206000000-1\" \"$data/venv\"\n    chmod 700 \"$config\"\n    on=false\n    [ $auto = 0 ] || on=true\n    printf '{\"token\": \"x\", \"update\": {\"auto\": %s}}\\n' \"$on\" >\"$config/config.json\"\n    chmod 600 \"$config/config.json\"\n    screen=$data/releases/$version/bigscreen-status\nelif [ \"$repo\" = bigscreen-remote ]; then\n    mkdir -p \"$data/venv/lib/python3.12/site-packages/bigscreen_remote-$version.dist-info\"\n    cp \"$0\" \"$data/uninstall.sh\"\n    screen=$data/ui\nelse\n    share=$data/releases/$version/share/$repo\n    [ \"$repo\" != plasma-assist ] || share=$share/packaging\n    mkdir -p \"$share\"\n    cp \"$0\" \"$share/install.sh\"\n    ln -sfn \"$data/releases/$version\" \"$data/current\"\nfi\nif [ -n \"${screen:-}\" ]; then\n    rm -rf \"$screen\"\n    mkdir -p \"$screen/components\"\n    printf 'import QtQuick\\nimport QtQuick.Window\\n' >\"$screen/Main.qml\"\n    case \",${FAKE_SCREEN_IMPORTS:-},\" in\n        *\",$repo,\"*) printf 'import QtQuick\\nimport org.kde.bigscreen.ui as BigscreenUI\\n' ;;\n        *) printf 'import QtQuick\\nimport org.kde.bigscreen as Bigscreen\\n' ;;\n    esac >\"$screen/components/Card.qml\"\nfi\nmkdir -p \"$units\"\nfor unit in \"$repo.service\" \"$repo-update.service\" \"$repo-update.timer\"; do\n    echo \"[Unit]\" >\"$units/$unit\"\ndone\nsystemctl --user daemon-reload\nsystemctl --user enable --now \"$repo.service\"\nif [ $auto = 1 ]; then\n    systemctl --user enable --now \"$repo-update.timer\"\nelse\n    systemctl --user disable --now \"$repo-update.timer\"\nfi\n"
+   ]
+  }
+ },
+ {
+  "command": [
+   "uninstall"
+  ],
+  "code": 0,
+  "printed": [
+   "plasma-assist: removed",
+   "plasma-ambient: removed",
+   "bigscreen-remote: removed",
+   "bigscreen-bridge has no uninstaller; to remove it: systemctl --user disable --now bigscreen-bridge.service bigscreen-bridge-update.timer, then delete <ROOT>/home/.local/share/bigscreen-bridge and its units in <ROOT>/home/.config/systemd/user",
+   "bigscreen-suite: removed (<ROOT>/home/.local/share/bigscreen-suite, bigscreen-suite-update.timer)",
+   "Settings in ~/.config (and the applications' data in ~/.var/app) were kept."
+  ],
+  "systemctl": [
+   "--user disable --now plasma-assist.service plasma-assist-update.timer",
+   "--user disable --now plasma-ambient.service plasma-ambient-update.timer",
+   "--user disable --now bigscreen-remote.service bigscreen-remote-update.timer",
+   "--user disable --now bigscreen-suite-update.timer",
+   "--user daemon-reload"
+  ],
+  "files": {
+   ".config": "folder 755",
+   ".config/bigscreen-bridge": "folder 700",
+   ".config/bigscreen-bridge/config.json": [
+    "600",
+    "{\"token\": \"x\", \"update\": {\"auto\": true}}\n"
+   ],
+   ".config/systemd": "folder 755",
+   ".config/systemd/user": "folder 755",
+   ".config/systemd/user/bigscreen-bridge-update.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-bridge-update.timer": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".config/systemd/user/bigscreen-bridge.service": [
+    "644",
+    "[Unit]\n"
+   ],
+   ".local": "folder 755",
+   ".local/share": "folder 755",
+   ".local/share/bigscreen-bridge": "folder 755",
+   ".local/share/bigscreen-bridge/releases": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/Main.qml": [
+    "644",
+    "import QtQuick\nimport QtQuick.Window\n"
+   ],
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/components": "folder 755",
+   ".local/share/bigscreen-bridge/releases/1.0.0/bigscreen-status/components/Card.qml": [
+    "644",
+    "import QtQuick\nimport org.kde.bigscreen as Bigscreen\n"
+   ],
+   ".local/share/bigscreen-bridge/venv": "-> <ROOT>/home/.local/share/bigscreen-bridge/venvs/1.0.0-20261206000000-1",
+   ".local/share/bigscreen-bridge/venvs": "folder 755",
+   ".local/share/bigscreen-bridge/venvs/1.0.0-20261206000000-1": "folder 755"
+  }
+ }
+]

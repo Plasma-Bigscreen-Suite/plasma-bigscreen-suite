@@ -250,6 +250,87 @@ else
 fi
 """
 
+# What a component's installer does once it knows of other service managers (docs/contracts.md,
+# section 19): told of one, it leaves its units out, describes its services in services.json, and
+# restarts and checks them through `bigscreen-suite service`, going back to the release before when
+# the new one does not stay up. Its services are real programs. $STUB_SYSTEMD/broken names
+# "<repo> <version>" that end at once.
+PORTABLE_REMOVE = r"""if [ $uninstall = 1 ]; then
+    [ "${FAKE_KEEP:-}" != "$repo" ] || { echo "$repo: the fake uninstaller fails as asked" >&2; exit 5; }
+fi
+if [ -n "${BIGSCREEN_SERVICE_BACKEND:-}" ] && [ $uninstall = 1 ]; then
+    rm -rf "$data"
+    exit 0
+fi
+"""
+PORTABLE = r"""control() {
+    if [ -n "${BIGSCREEN_SERVICE_BACKEND:-}" ]; then
+        "$HOME/.local/bin/bigscreen-suite" service "$@" "$repo.service"
+    else
+        systemctl --user "$@" "$repo.service"
+    fi
+}
+mkdir -p "$data/bin"
+rm -rf "$data/before"
+if [ -e "$data/version" ]; then
+    mkdir "$data/before"
+    cp -R "$data/bin" "$data/version" "$data/before"
+fi
+echo "$version" >"$data/version"
+cat >"$data/bin/serve" <<END
+#!/bin/sh
+echo "$repo $version serves on \${WAYLAND_DISPLAY:-no display}" >>"$STUB_SYSTEMD/ran.log"
+if grep -qx "$repo $version" "$STUB_SYSTEMD/broken" 2>/dev/null; then exit 3; fi
+exec sleep 86400
+END
+cat >"$data/bin/update" <<END
+#!/bin/sh
+echo "$repo $version updates for \${BIGSCREEN_SERVICE_BACKEND:-systemd}" >>"$STUB_SYSTEMD/ran.log"
+END
+chmod 755 "$data/bin/serve" "$data/bin/update"
+if [ -n "${BIGSCREEN_SERVICE_BACKEND:-}" ]; then
+    cat >"$data/services.json" <<END
+{"schema": 1, "services": [
+  {"name": "$repo", "description": "$repo $version", "program": ["$data/bin/serve"],
+   "restart": {"when": "on-failure", "delay": 0.1, "limit": 3, "within": 30}, "after": ["session"]},
+  {"name": "$repo-update", "description": "$repo: update", "program": ["$data/bin/update"],
+   "restart": {"when": "no"}, "schedule": {"at": "04:40", "spread": 1800, "after_session": 120}}
+]}
+END
+else
+    mkdir -p "$units"
+    cat >"$units/$repo.service" <<END
+[Unit]
+StartLimitBurst=3
+StartLimitIntervalSec=30
+[Service]
+ExecStart=$data/bin/serve
+Restart=on-failure
+RestartSec=0.1
+[Install]
+WantedBy=default.target
+END
+    printf '[Service]\nType=oneshot\nExecStart=%s\n' "$data/bin/update" >"$units/$repo-update.service"
+    printf '[Timer]\nOnCalendar=04:40\n[Install]\nWantedBy=timers.target\n' >"$units/$repo-update.timer"
+    systemctl --user daemon-reload
+    systemctl --user enable --now "$repo.service"
+    verb=enable
+    [ $auto = 1 ] || verb=disable
+    systemctl --user $verb --now "$repo-update.timer"
+fi
+[ -e "$data/before" ] || exit 0
+control restart
+sleep 1.5
+if [ -n "${BIGSCREEN_SERVICE_BACKEND:-}" ]; then control status; else control is-active; fi && exit 0
+before=$(cat "$data/before/version")
+echo "$repo $version does not stay up; back to $before" >&2
+cp -R "$data/before/bin" "$data/before/version" "$data"
+[ ! -L "$data/current" ] || ln -sfn "$data/releases/$before" "$data/current"
+[ -n "${BIGSCREEN_SERVICE_BACKEND:-}" ] || systemctl --user reset-failed "$repo.service"
+control restart
+exit 6
+"""
+
 ENTRY = {
     "bigscreen-bridge": ("install.sh", 'args = ["--version", "{version}"]', "BIGSCREEN_PIN"),
     "plasma-glance": ("get.sh", 'env = { PLASMA_GLANCE_VERSION = "v{version}" }', "PLASMA_GLANCE_VERSION"),
@@ -263,17 +344,22 @@ ENTRY = {
 }
 
 
-def installer(repo: str, version: str) -> bytes:
+def installer(repo: str, version: str, portable: bool = False) -> bytes:
     pin = ENTRY[repo][2]
-    text = INSTALLER.replace("@REPO@", repo).replace("@VERSION@", version).replace("@PIN@", pin)
+    text = INSTALLER
+    if portable:
+        text = text.replace("case $uninstall in\n", PORTABLE_REMOVE + "case $uninstall in\n")
+        text = text[: text.index('mkdir -p "$units"\n')] + PORTABLE
+    text = text.replace("@REPO@", repo).replace("@VERSION@", version).replace("@PIN@", pin)
     return text.encode()
 
 
-def publish_components(server: ReleaseServer, version: str = "1.0.0") -> str:
-    """Publish every component at `version`; returns the versions.toml that pins them."""
+def publish_components(server: ReleaseServer, version: str = "1.0.0", portable: bool = False) -> str:
+    """Publish every component at `version`; returns the versions.toml that pins them. `portable`:
+    releases that also run where there is no systemd."""
     lines = ["schema = 1", f'organization = "{ORGANIZATION}"', ""]
     for repo, (asset, run, _) in ENTRY.items():
-        data = installer(repo, version)
+        data = installer(repo, version, portable)
         server.publish(repo, f"v{version}", {asset: data})
         digest = hashlib.sha256(data).hexdigest()
         lines += [f"[repositories.{repo}]", f'version = "{version}"']

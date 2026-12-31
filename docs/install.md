@@ -56,6 +56,7 @@ Options go after `sh -s --`; the same can be given as variables, for example in 
 | `--only bridge,glance` | `BIGSCREEN_SUITE_ONLY=bridge,glance` | exactly these and nothing else, of `bridge`, `remote`, `glance`, `ambient`, `assist` and the applications |
 | `--no-auto-update` | `BIGSCREEN_SUITE_NO_AUTO_UPDATE=1` | every automatic update off: each component's, the suite's, and the suite's updates of applications |
 | | `BIGSCREEN_SUITE_ENFORCE=1` | refuse what this system cannot run instead of only saying so (see [Other systems](#other-systems)) |
+| | `BIGSCREEN_SUITE_SERVICE_BACKEND=xdg-supervisor` | what runs the services, instead of what the suite finds (see [Without systemd](#without-systemd)); remembered, `auto` takes it back. An installation is moved to another only when this is set |
 | | `BIGSCREEN_SUITE_VERSION=v1.2.3` | that release of the suite (and so its tested set) instead of the latest |
 
 Exactly what is chosen:
@@ -208,6 +209,39 @@ What is missing is named in the words of this system's package manager (apt, dnf
 zypper, xbps, portage, nix, rpm-ostree, bootc and transactional-update), with `sudo` or `doas`. On
 any other system you get the list of what is missing with each project's address. The commands are
 only printed.
+
+**Programs that do not fit.** Before a component's installer runs, the suite reads the compiled
+programs of its release and compares them with this system: processor, C library, every library and
+version they need. None of them is run for that. When none fits, it says why and has the component
+built here from the release's source, or names the tools that are missing for it.
+
+### Without systemd
+
+The suite uses what the system has to run services for you: systemd as always, dinit's or runit's
+user services, or a supervisor of its own that your Plasma session starts at login
+(`~/.config/autostart/bigscreen-suite-services.desktop`). Nightly updates run there too. Nothing needs
+root, and `bigscreen-suite status --json` names the one in use as `service_backend`.
+
+**The components have to know of it.** Their releases so far only bring systemd units, so on such a
+system the suite installs its own command and tells you which components cannot run yet. A component's
+release that supports it needs nothing more from you.
+
+```sh
+bigscreen-suite service status plasma-glance.service      # also start, stop, restart, enable, disable
+bigscreen-suite service auto-update plasma-glance-update.timer off
+tail -n 50 ~/.local/share/bigscreen-suite/state/log/plasma-glance.log
+```
+
+An installation stays with what runs its services, also when `install` is run where that cannot be
+seen (a container that shares your home folder, `su`, cron, ssh): it then stops with a message and
+changes nothing. After really changing the system's service manager run
+
+```sh
+BIGSCREEN_SUITE_SERVICE_BACKEND=auto bigscreen-suite install
+```
+
+once: it moves every installed component over and keeps your settings, pairings and which updates are
+off. `doctor` reminds you.
 
 ## KDE Bigscreen UI
 

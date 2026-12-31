@@ -8,14 +8,17 @@ fault of the suite and no news about the system: it is reported and refuses noth
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 
 from . import bigscreen_ui, instructions, requirements
+from .components import COMPONENTS
 from .context import Context
 from .findings import LIMITATION, PROBLEM, WARNING, Findings, block
 from .instructions import remedy
-from .probe import incompatibilities
+from .probe import PROBE_VERSION, incompatibilities, value
 from .requirements import OK, UNSURE, USABLE, Unmet, Verdict
+from .services import Stored
 
 NOT_HERE = "not supported here"
 # Said by doctor's own checks of Bigscreen Remote, in the words it has always used.
@@ -30,7 +33,64 @@ def verdict(ctx: Context, repo: str, installed: bool = False) -> Verdict:
     declaration = ctx.declarations().get(repo)
     if declaration is None:
         return Verdict(repo, OK)
-    return requirements.evaluate(declaration, ctx.facts(), installed)
+    if installed and _described(ctx, repo):
+        # What is declared is what its tested release needs; the installed one brought more.
+        kept = [item for item in declaration["requires"] if item["code"] != "service.no-user-manager"]
+        declaration = {**declaration, "requires": kept}
+    judged = requirements.evaluate(declaration, ctx.facts(), installed)
+    return dataclasses.replace(judged, plan=plan(ctx, declaration))
+
+
+def _described(ctx: Context, repo: str) -> bool:
+    """Whether the installed release says how to run it without systemd, and something here does."""
+    ours = [component for component in COMPONENTS if component.repo == repo]
+    return isinstance(ctx.services, Stored) and any(not ctx.services.needs_installer(c) for c in ours)
+
+
+# What a release has one compiled program for, unless its artifacts.json says more.
+PREBUILT = {"cpu.machine": "x86_64", "cpu.bits": 64, "libc.kind": "glibc"}
+
+
+def plan(ctx: Context, declaration) -> dict[str, str]:
+    """How it would be installed here, before a release is looked at: its files decide in the end
+    (programs.py)."""
+    binary = "none"
+    if (declaration.get("runtime") or {}).get("binary"):
+        if all(value(ctx.facts(), name) == wanted for name, wanted in PREBUILT.items()):
+            binary = "prebuilt"
+        elif can_build(ctx):
+            binary = "build"
+    return {"binary": binary, "service": ctx.services.name, "updates": ctx.services.updates}
+
+
+def can_build(ctx: Context) -> bool:
+    return all(value(ctx.facts(), f"build.{tool}") is not False for tool in ("cmake", "cxx"))
+
+
+def build_tools(ctx: Context, repo: str) -> list[str]:
+    """How to get what building `repo` here needs, from its own declaration."""
+    lines: list[str] = []
+    with ctx.guarded():
+        for item in requirements.every({repo: ctx.declarations()[repo]}):
+            if item["remedy"]["kind"] == "build":
+                lines += remedy(ctx.guide(), item["remedy"], repo)
+    return lines
+
+
+def record(ctx: Context, judged: dict[str, Verdict]) -> dict:
+    """What install.json keeps of the verdicts, and of the facts they were made from."""
+    facts: dict = {}
+    with ctx.guarded():
+        declarations = ctx.declarations()
+        names = {name for repo in judged for name in requirements.facts_of(declarations.get(repo, {}))}
+        facts = {name: value(ctx.facts(), name) for name in sorted(names)}
+    return {
+        "verdicts": {
+            repo: {"state": v.state, "unmet": [unmet.id for unmet in v.unmet], "plan": dict(v.plan)}
+            for repo, v in judged.items()
+        },
+        "probe": {"version": PROBE_VERSION, "facts": facts},
+    }
 
 
 def check(data) -> None:

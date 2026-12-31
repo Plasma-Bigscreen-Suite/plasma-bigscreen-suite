@@ -24,6 +24,12 @@ def read(path: Path) -> dict:
     return value if isinstance(value, dict) else {}
 
 
+def part(record: dict, name: str, kind: type):
+    """What a record has under `name`; an empty one when it is missing or damaged."""
+    value = record.get(name)
+    return value if isinstance(value, kind) else kind()
+
+
 def write(path: Path, value: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".tmp")

@@ -64,6 +64,9 @@ class Verdict:
     limited: tuple[Lost, ...] = ()
     steps: tuple[Unmet, ...] = ()  # what root still has to do; never part of `state`
     assumed: tuple[str, ...] = ()  # requirement ids that passed because nobody could tell
+    # How it would be installed: {"binary": "prebuilt", "build" or "none", "service" and "updates":
+    # what runs them}. "none": it has no compiled program, or none can be had here.
+    plan: Mapping = field(default_factory=dict)
 
     @property
     def usable(self) -> bool:
@@ -180,6 +183,11 @@ def _names(item: Mapping) -> list[str]:
         return [item["fact"]]
     inner = [item["not"]] if "not" in item else item.get("all") or item["any"]
     return [name for i in inner for name in _names(i)]
+
+
+def facts_of(declaration: Mapping) -> list[str]:
+    """Every fact the declaration's verdict is made from, once."""
+    return sorted({name for item in every({"": declaration}) for name in _names(item)})
 
 
 def _wanted(item: Mapping) -> str:

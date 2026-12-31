@@ -40,10 +40,19 @@ class Component:
     private_config: bool = False  # its config folder must be 0700
     build_info: str = ""  # what its prebuilt binaries need, relative to its data folder
     overlay: str = ""  # Assist's overlay binary, absent when it could not run with this Qt
+    # What makes its installer build the programs from the release's source, never touching the
+    # prebuilt ones: options for it, and variables.
+    build_args: tuple[str, ...] = ()
+    build_env: tuple[tuple[str, str], ...] = ()
     on_bridge: bool = True  # the bridge reports whether it sees it on the session bus
     # Where its settings screen's QML is installed, relative to its data folder ("{release}": the
     # installed release); "" when its screen is not one that can import KDE Bigscreen UI.
     screen: str = ""
+
+    @property
+    def compiled(self) -> bool:
+        """Whether its releases bring compiled programs."""
+        return bool(self.build_info or self.overlay)
 
     @property
     def service(self) -> str:
@@ -156,6 +165,7 @@ COMPONENTS = (
         record="update-state.json",
         uninstall=("current/share/plasma-glance/install.sh", "--uninstall"),
         build_info="current/share/plasma-glance/BUILD-INFO",
+        build_args=("--from-source",),
     ),
     Component(
         "plasma-ambient",
@@ -166,6 +176,7 @@ COMPONENTS = (
         record="update-state.json",
         uninstall=("current/share/plasma-ambient/install.sh", "--uninstall"),
         build_info="current/share/plasma-ambient/BUILD_INFO",
+        build_env=(("PLASMA_AMBIENT_FORCE_SOURCE", "1"),),
     ),
     Component(
         "plasma-assist",
@@ -178,6 +189,7 @@ COMPONENTS = (
         secrets=("credentials.json",),
         private_config=True,
         overlay="current/bin/plasma-assist-overlay",
+        build_args=("--overlay", ""),  # without an archive it builds the overlay, or goes without
     ),
 )
 BY_KEY = {c.key: c for c in COMPONENTS}

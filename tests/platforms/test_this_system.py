@@ -17,7 +17,8 @@ from pathlib import Path
 
 import pytest
 
-from bigscreen_suite import instructions, probe, requirements
+from bigscreen_suite import instructions, probe, programs, requirements
+from bigscreen_suite.components import COMPONENTS
 from bigscreen_suite.context import Context
 from tests.fixtures.releases import ORGANIZATION, ReleaseServer, installs, publish_components, television
 
@@ -57,6 +58,35 @@ def test_this_systems_own_programs_fit_this_system():
     assert len(elf) > 5
     wrong = {str(p): found for p in elf if (found := probe.incompatibilities(host, str(p)))}
     assert wrong == {}
+
+
+def test_the_real_releases_programs_are_judged_as_the_loader_does(tmp_path):
+    """The archives of the tested set, downloaded and checked, and never run: what is said of each
+    program from its file alone is what this system's own loader says when it lists its libraries."""
+    ctx = Context.from_environment({"HOME": str(tmp_path), "PATH": os.environ["PATH"]})
+    host, seen = ctx.host(), 0
+    for component in (c for c in COMPONENTS if c.compiled):
+        pin = ctx.versions.repositories[component.repo]
+        folder = tmp_path / component.repo
+        fit = programs.choose(ctx, component, pin, folder)
+        print(f"{component.repo} {pin.version}: {fit.source}: {fit.why or 'fits'}")
+        assert fit.source in (programs.PREBUILT, programs.BUILD)
+        if EXPECT["libc.kind"] == "musl":
+            assert set(fit.codes) == {"binary.libc-mismatch"}
+            continue
+        for path in (p for p in (folder / "unpacked-0").rglob("*") if p.is_file() and not p.is_symlink()):
+            if path.open("rb").read(4) != b"\x7fELF":
+                continue
+            seen += 1
+            # The loader lists and exits before any of the program runs.
+            asked = ["/lib64/ld-linux-x86-64.so.2", "--list", str(path)]
+            done = subprocess.run(asked, capture_output=True, text=True)
+            told = (done.stdout + done.stderr).splitlines()
+            lacks = [line for line in told if "not found" in line or "error while loading" in line]
+            said = probe.incompatibilities(host, str(path))
+            print(f"  {path.name}: probe {said}, loader {lacks}")
+            assert bool(said) == bool(lacks)
+    assert seen or EXPECT["libc.kind"] == "musl"
 
 
 def test_a_verdict_and_instructions_for_every_component(report):

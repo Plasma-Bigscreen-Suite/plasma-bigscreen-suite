@@ -87,6 +87,9 @@ VacuumTube's timer is turned off.
 | VacuumTube's bridge build | `systemctl --user disable --now vacuumtube-bridge-update.timer` | `... enable --now vacuumtube-bridge-update.timer` |
 | `bigscreen-suite` | `systemctl --user disable --now bigscreen-suite-update.timer` | `systemctl --user enable --now bigscreen-suite-update.timer` |
 
+Without systemd, the same timers are run by the suite ([install.md](install.md#without-systemd)):
+`bigscreen-suite service auto-update <name>-update.timer on|off` in place of the `systemctl` lines.
+
 With a component's timer off, none of its automatic runs happen (not at night, not at session
 start, not on wake, not when idle); its Update now still works. Turning the suite's timer off
 stops only the suite's own update and its look at the timers; the components keep updating.

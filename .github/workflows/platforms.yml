@@ -4,6 +4,11 @@ name: Platforms
 # verdicts, the package instructions and the released installer, in containers without a desktop
 # session. Each keeps the probe's report as the artifact files-<name>-integration.
 #
+# tests/integration/test_services.py is a whole life of an installation with services that really
+# run, under what each system has: the suite's supervisor in alpine, ubuntu, fedora and
+# no-os-release, and systemd, runit and dinit in containers of their own (tests/platforms/services.sh).
+# None has a Plasma session: a socket and the autostart entry's command line stand in for the login.
+#
 # A finding, not a gate: CI's `report` does not need it.
 on:
   pull_request:
@@ -38,10 +43,15 @@ jobs:
       integration: >-
         tests/platforms/as-tv.sh python -m pytest -p no:cacheprovider -rA tests/platforms
         tests/integration/test_install.py tests/integration/test_bigscreen_ui.py
+        tests/integration/test_services.py
         --junitxml="$CI_RESULTS_DIR/integration.xml"
+      expected-integration: |
+        test_the_whole_life_of_services_that_run
+        test_no_automatic_updates_from_the_start
       artifacts: probe-report/*
       env: |
         PROBE_REPORT=probe-report/probe.json
+        SERVICES_BACKEND=xdg-supervisor
         PLATFORM_FAMILY=rpm-fedora
         PLATFORM_EXPECT={"libc.kind":"glibc","libraries.install_libdir":"lib64","kde.bigscreen.installed":true,"kde.kf6.missing":[],"kde.layershellqt.present":true,"qt.modules.org_kde_kirigami.present":true,"packaging.primary":"dnf","packaging.system_kind":"mutable","init.user_manager":"none"}
 
@@ -65,9 +75,13 @@ jobs:
       integration: >-
         tests/platforms/as-tv.sh python -m pytest -p no:cacheprovider -rA tests/integration tests/platforms
         --junitxml="$CI_RESULTS_DIR/integration.xml"
+      expected-integration: |
+        test_the_whole_life_of_services_that_run
+        test_no_automatic_updates_from_the_start
       artifacts: probe-report/*
       env: |
         PROBE_REPORT=probe-report/probe.json
+        SERVICES_BACKEND=xdg-supervisor
         PLATFORM_FAMILY=apk
         PLATFORM_EXPECT={"libc.kind":"musl","libraries.install_libdir":"lib","kde.bigscreen.installed":true,"kde.kf6.missing":[],"kde.layershellqt.present":true,"qt.modules.org_kde_kirigami.present":true,"packaging.primary":"apk","packaging.system_kind":"mutable","init.user_manager":"none"}
 
@@ -82,12 +96,17 @@ jobs:
       setup: apt-get update -qq && sh tests/platforms/setup.sh
       integration: >-
         tests/platforms/as-tv.sh python -m pytest -p no:cacheprovider -rA tests/platforms
-        tests/integration/test_install.py
+        tests/integration/test_install.py tests/integration/test_services.py
         --junitxml="$CI_RESULTS_DIR/integration.xml"
+      expected-integration: |
+        test_the_whole_life_of_services_that_run
+        test_no_automatic_updates_from_the_start
       artifacts: probe-report/*
       env: |
         PROBE_REPORT=probe-report/probe.json
+        SERVICES_BACKEND=xdg-supervisor
         PLATFORM_FAMILY=deb-debian
+        BIGSCREEN_SUITE_SERVICE_BACKEND=xdg-supervisor
         PLATFORM_EXPECT={"libc.kind":"glibc","libc.version":"2.39","libraries.install_libdir":"lib/x86_64-linux-gnu","kde.bigscreen.installed":false,"packaging.primary":"apt","python.version":"3.12.3"}
 
   # A system that does not say what it is: the answers are Fedora's all the same.
@@ -102,10 +121,50 @@ jobs:
       setup: sh tests/platforms/setup.sh --without-os-release
       integration: >-
         tests/platforms/as-tv.sh python -m pytest -p no:cacheprovider -rA tests/platforms
-        tests/integration/test_install.py
+        tests/integration/test_install.py tests/integration/test_services.py
         --junitxml="$CI_RESULTS_DIR/integration.xml"
+      expected-integration: |
+        test_the_whole_life_of_services_that_run
+        test_no_automatic_updates_from_the_start
       artifacts: probe-report/*
       env: |
         PROBE_REPORT=probe-report/probe.json
+        SERVICES_BACKEND=xdg-supervisor
         PLATFORM_FAMILY=rpm-fedora
         PLATFORM_EXPECT={"libc.kind":"glibc","libraries.install_libdir":"lib64","kde.bigscreen.installed":true,"kde.kf6.missing":[],"kde.layershellqt.present":true,"qt.modules.org_kde_kirigami.present":true,"packaging.primary":"dnf","packaging.system_kind":"mutable","init.user_manager":"none","packaging.os_release.id":null}
+
+  # systemd --user as process 1 starts it, in Fedora.
+  systemd:
+    permissions:
+      contents: read
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@5e4d56681ee0ca025668e7a669609ad3ad1c72d6 # v1.6.1
+    with:
+      name: systemd
+      integration: sh tests/platforms/services.sh systemd "$CI_RESULTS_DIR"
+      expected-integration: |
+        test_the_whole_life_of_services_that_run
+        test_no_automatic_updates_from_the_start
+
+  # A per-user runsvdir, in Void Linux.
+  runit:
+    permissions:
+      contents: read
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@5e4d56681ee0ca025668e7a669609ad3ad1c72d6 # v1.6.1
+    with:
+      name: runit
+      integration: sh tests/platforms/services.sh runit "$CI_RESULTS_DIR"
+      expected-integration: |
+        test_the_whole_life_of_services_that_run
+        test_no_automatic_updates_from_the_start
+
+  # dinit --user, in Chimera Linux: musl and no GNU tools.
+  dinit:
+    permissions:
+      contents: read
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@5e4d56681ee0ca025668e7a669609ad3ad1c72d6 # v1.6.1
+    with:
+      name: dinit
+      integration: sh tests/platforms/services.sh dinit "$CI_RESULTS_DIR"
+      expected-integration: |
+        test_the_whole_life_of_services_that_run
+        test_no_automatic_updates_from_the_start

@@ -9,10 +9,14 @@ import sys
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from importlib import resources
+from typing import TYPE_CHECKING
 
 from . import fetch, instructions, probe, requirements, state, versions
 from .paths import Paths
 from .system import System
+
+if TYPE_CHECKING:
+    from .services import Backend
 
 SUITE_REPO = "plasma-bigscreen-suite"
 
@@ -31,6 +35,8 @@ class Context:
     data: object = field(default_factory=lambda: resources.files(__package__) / "data")
     machine: str = field(default_factory=platform.machine)
     _facts: dict | None = None
+    _init: dict | None = None
+    _services: Backend | None = None
     # What went wrong while working out what this system can do.
     faults: list[str] = field(default_factory=list)
     faults_told: int = 0
@@ -52,11 +58,32 @@ class Context:
         """This system as the probe reads it, for one question or a few asked together."""
         return probe.Host(self.system.environ, self.libdirs)
 
+    def init_facts(self) -> dict:
+        """The section that says what runs services here, for the commands that need no more."""
+        if self._facts is None and self._init is None:
+            self._init = {}  # nothing known: systemd, whose commands then fail and say so
+            with self.guarded():
+                self._init = probe.report(self.system.environ, "init", self.libdirs)["facts"]
+        return self._facts or self._init or {}
+
     def facts(self) -> dict:
         """The probe's facts, asked for once per command."""
         if self._facts is None:
             self._facts = probe.report(self.system.environ, libdirs=self.libdirs)["facts"]
         return self._facts
+
+    @property
+    def services(self) -> Backend:
+        """What runs the services here (bigscreen_suite.services)."""
+        if self._services is None:
+            from . import services
+
+            self._services = services.current(self)
+        return self._services
+
+    @services.setter
+    def services(self, backend: Backend) -> None:
+        self._services = backend
 
     def guide(self) -> instructions.Guide:
         """The package instructions in this system's words. Whatever is wrong with the facts or the

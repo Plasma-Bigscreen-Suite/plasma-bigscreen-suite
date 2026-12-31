@@ -49,6 +49,12 @@ elif verb in ("start", "restart"):
 elif verb == "stop":
     for name in rest:
         state["active"][name] = "inactive"
-elif verb != "daemon-reload":
+elif verb == "show-environment":
+    print(f"HOME={os.environ['HOME']}")
+elif verb == "is-active":
+    active = state["active"].get(rest[0], "inactive")
+    print(active)
+    sys.exit(0 if active == "active" else 3)
+elif verb not in ("daemon-reload", "reset-failed"):
     sys.exit(f"the stub does not know {verb}")
 path.write_text(json.dumps(state))

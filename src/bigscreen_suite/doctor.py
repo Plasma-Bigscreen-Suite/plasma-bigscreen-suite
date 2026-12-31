@@ -11,18 +11,20 @@ import os
 import shutil
 from pathlib import Path
 
-from . import advice, bigscreen_ui, probe, selfupdate, state
+from . import advice, bigscreen_ui, probe, selfupdate, services, state
 from .apps import APPS
 from .components import COMPONENTS, Component, remote_root_steps
 from .context import Context, runtime_qt
 from .findings import PROBLEM, WARNING, Findings
 from .paths import TIMER
+from .services import Nothing
+from .services.base import WAITING
 from .versions import VERSION
 
 
 def _timer(ctx: Context, component: Component, found: Findings) -> None:
-    timer = ctx.system.unit(component.timer)
-    enable = f"systemctl --user enable --now {component.timer}"
+    timer = ctx.services.unit(component.timer)
+    enable = ctx.services.command("enable", component.timer)
     if timer.missing:
         found.add(
             PROBLEM,
@@ -54,25 +56,26 @@ def _timer(ctx: Context, component: Component, found: Findings) -> None:
 
 def _service(ctx: Context, component: Component, found: Findings) -> str:
     service = component.service
-    active = ctx.system.unit(service).active
+    active = ctx.services.unit(service).active
+    start, restart = (ctx.services.command(verb, service) for verb in ("start", "restart"))
     if active == "failed":
         found.add(
             PROBLEM,
             component.repo,
-            f"{service} has failed; see journalctl --user -u {service} -n 50, ",
-            f"then systemctl --user restart {service}",
+            f"{service} has failed; see {ctx.services.logs(service, 50)}, ",
+            f"then {restart}",
             code="service.failed",
             kind="command",
-            fix=[f"systemctl --user restart {service}"],
+            fix=[restart],
         )
-    elif active != "active":
+    elif active not in ("active", WAITING):
         found.add(
             WARNING,
             component.repo,
-            f"{service} is {active}; start it: systemctl --user start {service}",
+            f"{service} is {active}; start it: {start}",
             code="service.not-running",
             kind="command",
-            fix=[f"systemctl --user start {service}"],
+            fix=[start],
         )
     return active
 
@@ -169,34 +172,36 @@ def _bridge(ctx: Context, running: dict[str, str], found: Findings) -> None:
             PROBLEM,
             "bigscreen-bridge",
             "its status cannot be read on the session bus (org.bigscreen.Bridge); ",
-            "see journalctl --user -u bigscreen-bridge.service -n 50",
+            f"see {ctx.services.logs('bigscreen-bridge.service', 50)}",
             code="bridge.no-answer",
         )
         return
     seen = (status.get("diagnostics") or {}).get("components")
     if not isinstance(seen, dict):
+        update = ctx.services.command("start", "bigscreen-bridge-update.service")
         found.add(
             PROBLEM,
             "bigscreen-bridge",
             "this bridge does not know the components yet; update it: ",
-            "systemctl --user start bigscreen-bridge-update.service",
+            update,
             code="bridge.too-old",
             kind="command",
-            fix=["systemctl --user start bigscreen-bridge-update.service"],
+            fix=[update],
         )
         return
     for component in COMPONENTS:
         if not component.on_bridge or component.key == "bridge" or running.get(component.repo) != "active":
             continue
         if not (seen.get(component.key) or {}).get("present"):
+            restart = ctx.services.command("restart", component.service, "bigscreen-bridge.service")
             found.add(
                 PROBLEM,
                 component.repo,
                 f"the bridge does not see it on the session bus although {component.service} runs; ",
-                f"restart both: systemctl --user restart {component.service} bigscreen-bridge.service",
+                f"restart both: {restart}",
                 code="bridge.component-unseen",
                 kind="command",
-                fix=[f"systemctl --user restart {component.service} bigscreen-bridge.service"],
+                fix=[restart],
             )
 
 
@@ -227,8 +232,11 @@ def _remote(ctx: Context, found: Findings) -> None:
 
 
 def _suite(ctx: Context, found: Findings) -> None:
-    timer = ctx.system.unit(TIMER)
-    if timer.missing:
+    timer = ctx.services.unit(TIMER)
+    enable = ctx.services.command("enable", TIMER)
+    if ctx.services.name == Nothing.name:
+        pass  # said once, in _backend
+    elif timer.missing:
         found.add(
             PROBLEM,
             "bigscreen-suite",
@@ -239,12 +247,12 @@ def _suite(ctx: Context, found: Findings) -> None:
         found.add(
             WARNING,
             "bigscreen-suite",
-            f"its own updates are off; to turn them on: systemctl --user enable --now {TIMER}",
+            f"its own updates are off; to turn them on: {enable}",
             code="update.off",
             kind="command",
-            fix=[f"systemctl --user enable --now {TIMER}"],
+            fix=[enable],
         )
-    bad = state.read(ctx.paths.state / "update.json").get("bad")
+    bad = state.part(state.read(ctx.paths.state / "update.json"), "bad", list)
     if bad:
         found.add(
             WARNING,
@@ -254,13 +262,44 @@ def _suite(ctx: Context, found: Findings) -> None:
         )
 
 
+def _backend(ctx: Context, found: Findings) -> None:
+    """Whether what the services were installed for is still what this system has."""
+    if ctx.services.name == Nothing.name:
+        found.add(
+            WARNING,
+            "bigscreen-suite",
+            "nothing here starts services or nightly updates for you: no user service manager answers and ",
+            "no Plasma session was found; start each component's program from your session, and update ",
+            "with bigscreen-suite update",
+            code="service.no-backend",
+        )
+        return
+    now = services.find(ctx)
+    if now.name != ctx.services.name:
+        move = services.move_command(now)
+        found.add(
+            WARNING,
+            "bigscreen-suite",
+            f"its services were installed for {ctx.services.name} and from here {now.name} would run ",
+            f"them; when the system changed, run: {move}",
+            code="service.backend-changed",
+            found=now.name,
+            wanted=ctx.services.name,
+            kind="command",
+            fix=[move],
+        )
+
+
 def diagnose(ctx: Context) -> Findings:
     found = Findings()
+    if selfupdate.installed(ctx) is not None:
+        _backend(ctx, found)
     running: dict[str, str] = {}
     installed = [c for c in COMPONENTS if c.installed(ctx.paths) is not None]
     for component in installed:
-        _timer(ctx, component, found)
-        running[component.repo] = _service(ctx, component, found)
+        if ctx.services.name != Nothing.name:
+            _timer(ctx, component, found)
+            running[component.repo] = _service(ctx, component, found)
         _permissions(ctx, component, found)
         _qt(ctx, component, found)
         if component.key == "remote":
@@ -312,6 +351,7 @@ def report(ctx: Context, found: Findings) -> dict:
             "limited": [lost.feature for lost in judged.limited],
             "root_steps": [step.code for step in judged.steps],
             "assumed": list(judged.assumed),
+            "plan": dict(judged.plan),
         }
     return {
         "schema": 1,

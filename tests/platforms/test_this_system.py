@@ -108,7 +108,8 @@ def test_every_package_name_exists(report):
     assert family == os.environ["PLATFORM_FAMILY"]
     if family not in CATALOGUES:
         pytest.skip(f"this image cannot look up the names of {family}")
-    names = {name: entry["packages"][family] for name, entry in known["capabilities"].items()}
+    entries = known["capabilities"].items()
+    names = {name: e["packages"][family] for name, e in entries if family not in e.get("absent", ())}
     argv = [*CATALOGUES[family], *sorted(set(names.values()))]
     done = subprocess.run(argv, capture_output=True, text=True, check=True, timeout=600)
     there = set(done.stdout.split())

@@ -209,8 +209,8 @@ def test_remedies():
         return instructions.remedy(neon, wanted, "plasma-glance")
 
     assert lines(kind="package", capabilities=["git"]) == ["sudo apt install git"]
-    more = lines(kind="package", capabilities=["git"], then=["Log in.", "Log out."])
-    assert more == ["sudo apt install git", "Log in.", "Log out."]
+    more = lines(kind="package", capabilities=["git"], first=["Or wait."], then=["Log in.", "Log out."])
+    assert more == ["Or wait.", "sudo apt install git", "Log in.", "Log out."]
     assert lines(kind="build", capabilities=["git"])[1:] == [
         "then install plasma-glance again: it is built here from source"
     ]

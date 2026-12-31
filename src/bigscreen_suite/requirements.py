@@ -105,9 +105,10 @@ def _requirement(at: str, item: Mapping) -> None:
         raise RequirementsError(f"{at}: when must be always or install")
     if (item.get("remedy") or {}).get("kind") not in REMEDIES:
         raise RequirementsError(f"{at}: remedy.kind must be one of {', '.join(REMEDIES)}")
-    then = item["remedy"].get("then", [])
-    if not isinstance(then, list) or not all(isinstance(line, str) for line in then):
-        raise RequirementsError(f"{at}: remedy.then must be lines")
+    for key in ("first", "then"):
+        lines = item["remedy"].get(key, [])
+        if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
+            raise RequirementsError(f"{at}: remedy.{key} must be lines")
     _condition(at, item)
 
 

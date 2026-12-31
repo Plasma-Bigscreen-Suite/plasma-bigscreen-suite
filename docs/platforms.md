@@ -149,13 +149,22 @@ Two things to know before trying it:
   that, and `doctor --json` reports the three as `blocked` with the code `python.no-dbus-next`, on
   any system whose `python3` lacks it (after suite 0.10.0; that release and older ones do not name it).
 
-  There are two ways out. **Wait**: a component release that no longer needs the library says so
-  itself, and the finding ends once it is installed. **Or use an older Python beside Fedora's**:
-  `sudo dnf install python3.14`, link it as `~/.local/bin/python3`, and have `~/.local/bin` first in
-  `PATH` for the whole login, because the nightly updates look for `python3` too. Then install the
-  three; uninstall Remote and Assist first if they are there, since they keep the Python environment
-  they have. The link is used by every program of that user that asks for `python3`. A container test
-  covers the library loading that way; the components themselves and their updates were not tried so.
+  **Recommended: wait** for component releases that no longer need the library. A fix for the bridge
+  is in progress. The finding ends when an installed release says itself that it does not need the
+  library, or with the suite's next release that knows it.
+
+  **Untested workaround: an older Python beside Fedora's.** Nobody has run the real components or
+  their nightly updates this way; a container test covers only that the library loads. It also
+  **changes `python3` for everything this user runs**, not only for the suite.
+
+  1. `sudo dnf install python3.14`
+  2. Link it: `ln -s /usr/bin/python3.14 ~/.local/bin/python3`. `~/.local/bin` must come first in
+     `PATH` for the whole login, because the nightly updates look for `python3` too.
+  3. Install the three. Uninstall Remote and Assist first if they are there (their settings stay),
+     since they keep the Python environment they have.
+
+  To undo it, remove the link: `rm ~/.local/bin/python3`. What was installed through the link stops
+  working then and has to be installed again.
 - **Glance has to be built on the television.** Its prebuilt program needs a private part of Qt
   under the name `Qt_6_PRIVATE_API`; Fedora's Qt calls it `Qt_6.12_PRIVATE_API`. The installer
   notices that the program does not start and builds from source, for which you need the

@@ -80,12 +80,16 @@
      "why": "its library dbus-next 0.2.3 cannot be loaded by this python3, which lacks typing.no_type_check_decorator (removed in Python 3.15)",
      "remedy": {
       "kind": "package",
+      "first": [
+       "recommended: wait for a release of it that needs no dbus-next; a fix is in progress",
+       "untested workaround: an older Python beside this one. It changes python3 for everything this user runs, and the components and their nightly updates were never tried with it:"
+      ],
       "capabilities": [
        "python-before-3.15"
       ],
       "then": [
        "then link that python as ~/.local/bin/python3, with ~/.local/bin first in PATH from the login on, and run its installer again",
-       "or wait for a release of it that needs no dbus-next: once installed, that lifts this by itself"
+       "to undo it, remove the link: rm ~/.local/bin/python3; what was installed through it stops working and has to be installed again"
       ]
      }
     },
@@ -242,12 +246,16 @@
      "why": "its library dbus-next 0.2.3 cannot be loaded by this python3, which lacks typing.no_type_check_decorator (removed in Python 3.15)",
      "remedy": {
       "kind": "package",
+      "first": [
+       "recommended: wait for a release of it that needs no dbus-next",
+       "untested workaround: an older Python beside this one. It changes python3 for everything this user runs, and the components and their nightly updates were never tried with it:"
+      ],
       "capabilities": [
        "python-before-3.15"
       ],
       "then": [
        "then link that python as ~/.local/bin/python3, with ~/.local/bin first in PATH from the login on, and uninstall it if it is there (its settings stay) and install it again",
-       "or wait for a release of it that needs no dbus-next: once installed, that lifts this by itself"
+       "to undo it, remove the link: rm ~/.local/bin/python3; what was installed through it stops working and has to be installed again"
       ]
      }
     },
@@ -680,12 +688,16 @@
      "why": "its library dbus-next 0.2.3 cannot be loaded by this python3, which lacks typing.no_type_check_decorator (removed in Python 3.15)",
      "remedy": {
       "kind": "package",
+      "first": [
+       "recommended: wait for a release of it that needs no dbus-next",
+       "untested workaround: an older Python beside this one. It changes python3 for everything this user runs, and the components and their nightly updates were never tried with it:"
+      ],
       "capabilities": [
        "python-before-3.15"
       ],
       "then": [
        "then link that python as ~/.local/bin/python3, with ~/.local/bin first in PATH from the login on, and uninstall it if it is there (its settings stay) and install it again",
-       "or wait for a release of it that needs no dbus-next: once installed, that lifts this by itself"
+       "to undo it, remove the link: rm ~/.local/bin/python3; what was installed through it stops working and has to be installed again"
       ]
      }
     },

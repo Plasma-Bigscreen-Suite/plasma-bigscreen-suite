@@ -242,7 +242,8 @@ def remedy(guide: Guide, wanted: Mapping, component: str = "") -> list[str]:
     """A requirement's remedy (docs/contracts.md, section 16) as lines to print."""
     kind = wanted["kind"]
     if kind == "package":
-        return [*guide.packages(wanted["capabilities"]), *wanted.get("then", [])]
+        lines = guide.packages(wanted["capabilities"])
+        return [*wanted.get("first", []), *lines, *wanted.get("then", [])]
     if kind == "build":
         lines = guide.packages(wanted["capabilities"])
         return [*lines, f"then install {component} again: it is built here from source"]

@@ -148,7 +148,8 @@ def test_dbus_next_is_judged_as_python_itself_does(report):
 
 @pytest.mark.skipif(not shutil.which("python3.14"), reason="no other Python was set up here")
 def test_the_remedy_for_a_too_new_python(tmp_path):
-    """What doctor says to do: the other Python, linked as this user's python3."""
+    """The workaround doctor names: the other Python, linked as this user's python3. And why undoing
+    it means installing again: an environment made through the link needs the link."""
     links = tmp_path / "bin"
     links.mkdir()
     (links / "python3").symlink_to(shutil.which("python3.14"))
@@ -161,6 +162,8 @@ def test_the_remedy_for_a_too_new_python(tmp_path):
     done = subprocess.run(["python3", str(source), "--json"], env=env, capture_output=True, check=True)
     found = json.loads(done.stdout)["facts"]
     assert probe.value(found, "python.typing.no_type_check_decorator") is True
+    (links / "python3").unlink()
+    assert not os.path.exists(python)
 
 
 def test_the_private_builds_folder_is_the_one_cmake_would_use(report):

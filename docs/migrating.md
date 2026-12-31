@@ -12,13 +12,15 @@ What to expect today ([platforms.md](platforms.md) has the details):
 
 | | Fedora KDE 45 | Nura v26.12 |
 | --- | --- | --- |
-| Bridge (Home Assistant), Remote, Assist | **do not work yet** with Fedora's Python 3.15 ([why, and what can be done](platforms.md#fedora-kde-45)) | untested |
+| Bridge (Home Assistant), Remote, Assist | **do not work yet** with Fedora's Python 3.15 ([why](platforms.md#fedora-kde-45)) | untested |
 | Glance | should work; built from source on the television | untested; must be built from source |
 | Ambient | should work | untested; must be built from source |
 | Applications (Flatpak) | untested | untested |
 
 If you need Home Assistant, the remote's extra buttons, CEC volume or the voice assistant, do not
-move to Fedora 45 yet. You can still test the rest.
+move to Fedora 45 yet: wait for releases that work with its Python (a fix for the bridge is in
+progress). You can still test the rest. There is an
+[untested workaround](platforms.md#fedora-kde-45); it changes `python3` for everything the user runs.
 
 You need a second drive (an internal one or a fast USB SSD), a USB stick for the installer, a
 keyboard, and some place other than the television to keep the backup.

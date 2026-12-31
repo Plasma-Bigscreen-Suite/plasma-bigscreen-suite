@@ -275,9 +275,15 @@ def test_a_python_dbus_next_cannot_be_loaded_by(tmp_path, release_server):
         assert "dbus-next 0.2.3" in finding["message"] and "Python 3.15" in finding["message"]
         assert finding["found"] == "python.typing.no_type_check_decorator=false"
         lines = finding["remedy"]["lines"]
-        assert lines[0] == "sudo dnf install python3.14"
-        assert "~/.local/bin/python3" in lines[1]
-        assert "or wait" in lines[-1]
+        # Waiting comes first; the older Python is a workaround, with what it does and its undoing.
+        assert lines[0].startswith("recommended: wait for a release of it that needs no dbus-next")
+        assert lines[1].startswith("untested workaround: ")
+        assert "changes python3 for everything this user runs" in lines[1]
+        assert lines[2] == "sudo dnf install python3.14"
+        assert "~/.local/bin/python3" in lines[3]
+        assert lines[4].startswith("to undo it, remove the link: rm ~/.local/bin/python3")
+        assert len(lines) == 5
+        assert finding["message"].index("recommended: ") < finding["message"].index("sudo dnf")
     states = {name: about["state"] for name, about in json.loads(tv.text)["components"].items()}
     assert {name for name, state in states.items() if state == "blocked"} == set(ON_DBUS_NEXT)
 

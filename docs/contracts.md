@@ -1195,7 +1195,8 @@ none, and is reported once as `suite.advice-failed`.
   it) or `require`. `when`: `always` (the default) or `install` (not asked once it is installed).
 - `remedy.kind`: `package` and `build` (with `capabilities`, section 17), `system-update`,
   `root-step` (with `step`; still to be done by root, so it never changes the verdict), `text`.
-  `package` may have `then`: a list of lines, what to do after the packages are there.
+  `package` may have two lists of lines: `first`, printed before the packages (a better way than
+  installing them, or a warning), and `then`, what to do after they are there.
 
 The verdict on one component, made from its declaration and the facts alone, never from another
 component's verdict:

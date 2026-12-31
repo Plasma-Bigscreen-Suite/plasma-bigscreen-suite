@@ -1600,10 +1600,10 @@ that depends on it reads the answer. No part of the suite decides by a distribut
 
 `src/bigscreen_suite/probe.py` is one file: the Python standard library only, in the syntax of
 Python 3.9, so it runs under the `python3` a system has before that one is known to be new enough.
-It is `bigscreen-suite probe [--json] [--only SECTION,...]`, and the release file
+It is `bigscreen-suite probe [--json] [--only SECTION,...] [--cache [FILE]]`, and the release file
 `bigscreen_probe.py` (section 21).
 
-- **It only reads.** No privileges, no network, nothing written, no window. Only the session bus is
+- **It only reads.** No privileges, no network, nothing written but the file of `--cache`, no window. Only the session bus is
   spoken to, to see whether it answers. It asks the system's own tools, five seconds each at most, and never runs a file that was downloaded: another
   program's needs are read from its ELF header, dynamic section and version tables.
 - **It never fails for what it finds.** A file that is missing, cut off or garbled, a tool that
@@ -1613,8 +1613,8 @@ It is `bigscreen-suite probe [--json] [--only SECTION,...]`, and the release fil
 The report (`--json`), schema 1:
 
 ```json
-{"schema": 1, "probe_version": "1.0.0", "generated": "2026-12-30T12:00:00Z",
- "context": {"root_override": null, "user": "tv", "errors": []},
+{"schema": 1, "probe_version": "1.1.0", "generated": "2026-12-30T12:00:00Z",
+ "context": {"root_override": null, "user": "tv", "errors": [], "cached": []},
  "facts": {"qt": {"runtime_version": {"value": "6.12.0", "source": "/usr/lib64/libQt6Core.so.6.12.0",
                                       "confidence": "exact", "alternatives": [], "note": ""}}}}
 ```
@@ -1648,6 +1648,14 @@ schema 1; paths may be added, and a reader treats one it does not find as `unkno
   manager Bigscreen came from (`source`: none did), `packaging.base` the one the system itself is
   made with. `/etc/os-release` is reported only for
   that; an absent or unknown one changes no verdict.
+
+- **`--cache` is for whoever asks often.** It keeps the sections that cannot change while nothing is
+  installed (all but `session`, `compositor`, `dbus`, `media`, `flatpak`, `input`, `cec`, `init`) in
+  `FILE`, by default `~/.cache/bigscreen-suite/probe.json`, readable by the user only;
+  `context.cached` names the ones taken from it. It is used only for the same start of the computer,
+  probe, environment and system files: Qt, the C library, `python3`, the Bigscreen session, the
+  package manager's database, and the folders of programs and libraries. Anything else, a damaged
+  file too, is a fresh look. `install`, `update` and `doctor` never use it.
 
 Stand-ins: `BIGSCREEN_PROBE_ROOT` (a folder read as `/`; it is data, and no program is run at all, so
 what only a tool can say is `unknown`),
@@ -1696,6 +1704,16 @@ say the same, in any case. With anything else (unset, empty, `0`, `false`, `no`,
 not named here), the default for now, verdicts are printed and change nothing: everything is
 installed and updated as before, and `doctor` keeps its exit status.
 
+**What was decided is kept.** `install` writes to `~/.local/share/bigscreen-suite/state/install.json`,
+beside what was always there: `verdicts` (for each component and application the `state`, the ids of
+the `unmet` requirements, and the `plan`), `probe` (its `version` and the values of the `facts` the
+verdicts were made from), `programs` (for each component with compiled programs the `version`, `from`:
+`prebuilt` or `build`, and the codes of the builds `refused`) and `service_backend` (section 19). A
+reader treats a key it does not find as unknown: older releases wrote none of them, and ignore them.
+
+A verdict's `plan` is how it would be installed here: `binary` (`prebuilt`, `build` or `none`),
+`service` (the backend) and `updates` (`systemd-timer`, `supervisor` or `none`).
+
 **The advice cannot break what it is about.** An error while a verdict is made or worded, enforced or
 not, refuses nothing: the install, update or uninstall goes on, and the error is reported once as
 `suite.advice-failed`. `bigscreen-suite health`, which decides whether a new release of the suite is
@@ -1713,7 +1731,9 @@ this system cannot offer; exit status 0). `doctor --verbose` begins with what th
                "wanted": "libc.kind is \"glibc\"",
                "remedy": {"kind": "text", "lines": ["..."], "needs_root": false, "restart": false}}],
  "components": {"plasma-assist": {"installed": "0.9.0", "state": "limited", "unmet": [],
-                                 "limited": ["wake-word"], "root_steps": [], "assumed": []}},
+                                 "limited": ["wake-word"], "root_steps": [], "assumed": [],
+                                 "plan": {"binary": "build", "service": "systemd-user",
+                                          "updates": "systemd-timer"}}},
  "platform": {"libc.kind": {"value": "musl", "source": "...", "confidence": "exact",
                             "alternatives": [], "note": ""}}}
 ```
@@ -1731,7 +1751,9 @@ the text. A code keeps its meaning for ever; new ones may be added:
 | `service.no-user-manager` | no user service manager the releases support answers |
 | `service.no-timers` | nothing here starts a nightly update |
 | `service.failed` | the component's service has failed |
-| `service.not-running` | the component's service is not active |
+| `service.not-running` | the component's service is not active, and does not only wait for a login (section 19) |
+| `service.no-backend` | nothing here starts services or nightly updates |
+| `service.backend-changed` | the services were installed for another service manager than this system has now |
 | `update.timer-missing` | an update timer is not installed |
 | `update.timer-disabled` | the setting says on and the timer is disabled |
 | `update.off` | automatic updates are off |
@@ -1759,6 +1781,7 @@ the text. A code keeps its meaning for ever; new ones may be added:
 | `binary.loader-missing` | the loader a program names does not exist |
 | `binary.library-missing` | a library a program names is not installed |
 | `binary.version-missing` | a library lacks a version a program needs |
+| `binary.manifest-mismatch` | a released program is not what `artifacts.json` says of it |
 | `input.uinput-denied` | `/dev/uinput` or the `input` group is still to be opened by root |
 | `cec.no-client` | `cec-client` is not installed |
 | `media.no-mixer` | neither `wpctl` nor `pactl` is installed |
@@ -1824,28 +1847,143 @@ Additive within version 1. For components with compiled programs (Glance, Ambien
   with the system from the file alone (`incompatibilities` in the probe): processor, word size, C
   library, loader, every library it names, every version it needs from them, and the version name
   of Qt's private symbols. Each reason is one of the `binary.*` codes or `qt.private-api-tag`.
+- **This is not advice.** A program that does not fit is never run, with and without
+  `BIGSCREEN_SUITE_ENFORCE`: that variable is about whether a component is installed at all (section
+  16). When the check itself cannot be made (an error in the suite, not in the release), the choice is
+  left to the installer, as it was before there was a check, and the fault is reported.
 - A compatibility layer such as gcompat never makes a program for another C library fit.
 - When nothing fits, the component is built from the release's source, here; when the tools for
   that are missing, the verdict is `blocked` with their names. Nothing is installed for it.
 
-Read by `doctor` for installed programs today; the installers follow in their own releases.
+The suite does this before it runs a component's installer. It reads `SHA256SUMS`, then
+`artifacts.json` when the release has one, takes the first build whose description fits, downloads and
+checks it, unpacks it into a private folder and reads every ELF file in it. What does not fit is
+passed over with its code; a build that fits by its description and not by its files is
+`binary.manifest-mismatch`. A wrong checksum, an archive that cannot be unpacked inside its folder, or
+an `artifacts.json` that cannot be read ends the install of that component, and nothing is run. A
+version a program needs weakly may be missing. A Qt or QML plugin must be built for this Qt's minor
+release or an older one of the same major, and for the same minor when it uses private symbols.
+
+The installer is then told:
+
+| | What it is given |
+| --- | --- |
+| a build fits, and the release has `artifacts.json` | `BIGSCREEN_ARTIFACT`, the path of the checked archive |
+| a build fits, by its old name | nothing: it fetches that name itself, as always |
+| none fits | to build from the release's source, checked by the installer against `SHA256SUMS`: Glance `--from-source`, Ambient `PLASMA_AMBIENT_FORCE_SOURCE=1`, Assist `--overlay ''` (it builds the overlay when it can, else goes without the picture) |
+
+A release that lists neither `artifacts.json` nor the old name is left to its installer. `doctor`
+compares the installed programs the same way.
 
 ## 19. Services and timers
 
-Additive within version 1; the names every later implementation uses. Releases so far use systemd
-only, and on systemd nothing changes: the same unit files under the same names.
+Additive within version 1. On systemd nothing changes: the same unit files under the same names,
+written by the same installers.
 
-A service is described once: its program and arguments, environment, restart policy (`on-failure`,
-delay, limit), what it starts after (the session, PipeWire, the network) and its D-Bus name. What
-runs it is a backend, the first that is available: `systemd-user`, `dinit-user`, `runit-user`,
-`xdg-supervisor` (started by the desktop's autostart), else `none`. A backend can `install`,
-`enable`, `disable`, `start`, `stop`, `restart` and `remove` a service, tell its `state`
-(`installed`, `enabled`, `active`: `active`, `inactive`, `failed`, `unknown`) and say where its
-messages are. A timer is a daily time with a spread, runs a missed run later, runs once after the
-session starts, and can be triggered now.
+What runs the services is a backend, the first that is available:
 
-The probe reports what there is: `init.user_manager` (`systemd`, `dinit`, `runit`, `none`),
-`init.timers` and `init.autostart`.
+| Backend | When | Services | Jobs (nightly updates) |
+| --- | --- | --- | --- |
+| `systemd-user` | `init.user_manager` is `systemd`, or the system is systemd's (`init.system`) and its user manager does not answer from here | the components' unit files | their timers |
+| `dinit-user` | `dinitctl --user` answers | `~/.config/dinit.d/<name>`, enabled with `dinitctl` | the suite's supervisor, as a service |
+| `runit-user` | a `runsvdir` of this user runs and its folder is known (`init.service_dir`) | a folder in the suite's `services/runit/`, linked into that folder | the suite's supervisor, as a service |
+| `xdg-supervisor` | there is a Plasma session to start it from (`init.autostart`) | the suite's supervisor | the suite's supervisor |
+| `none` | nothing of these | started by the person | `bigscreen-suite update` |
+
+`BIGSCREEN_SUITE_SERVICE_BACKEND` names one instead, and is remembered; `auto` takes it back. The
+backend is recorded in `install.json` as `service_backend`; without the record it is systemd's when
+the suite's or a component's units are there.
+
+**What an installation has, stays**, whatever the shell sees that a command runs in: a container that
+shares HOME, `su`, cron and ssh may not see the service manager that runs the services. When `install`
+would choose another backend than the recorded one it ends with exit status 2 and changes nothing.
+The owner moves an installation by saying so in that command: `BIGSCREEN_SUITE_SERVICE_BACKEND=auto`,
+or the backend's name; to `none` only by its name. Only from `none`, where there is nothing to lose,
+it moves by itself. Moving stops and removes what the old one had, installs every installed
+component's services for the new one, and carries each update timer's on or off over. Settings and
+pairing data are not touched. `doctor` reports `service.backend-changed` with the command.
+
+**For components.** On any backend but systemd a component's installer, uninstaller, services and
+updater run with `BIGSCREEN_SERVICE_BACKEND=<backend>`; on systemd it is not set. That variable and
+`BIGSCREEN_ARTIFACT` come from the suite only: one in the caller's environment is not passed on. An
+installer that
+sees it writes no unit file and calls no `systemctl`. It leaves `services.json` in its data folder
+(`~/.local/share/<component>/`):
+
+```json
+{"schema": 1, "services": [
+  {"name": "plasma-glance", "description": "Plasma Glance", "program": ["/absolute/path", "argument"],
+   "environment": {"NAME": "value"}, "after": ["session", "pipewire", "network"], "bus_name": "org.x",
+   "restart": {"when": "on-failure", "delay": 2, "limit": 5, "within": 60}},
+  {"name": "plasma-glance-update", "program": ["/absolute/path/of/the/updater"],
+   "restart": {"when": "no"}, "schedule": {"at": "04:40", "spread": 1800, "after_session": 120}}]}
+```
+
+- `name` is the component's, or begins with it and a dash. With a `schedule` it is a job. Everything
+  but `name` and `program` may be left out; unknown keys are ignored; a wrong value refuses the file.
+- `restart.when`: `on-failure`, `always` or `no`; after `delay` seconds, at most `limit` starts within
+  `within` seconds, then it is `failed`. runit has a pause of its own, one second. `delay` is at most
+  a day, `within` a week and `limit` a whole number up to 10000.
+- `after`: `session` waits for the graphical session, whose variables it gets, and ends or restarts
+  with it; `pipewire` waits for its socket, 30 seconds at most; `network` is only a remark, because
+  nothing without root can wait for it: the program is started again when it fails.
+- `schedule`: daily at `at` by the clock on the wall, plus this computer's own share of `spread`
+  seconds, always the same one. A time missed while the computer was off or asleep is made up for. It
+  also runs `after_session` seconds after each start of the session. `spread` and
+  `after_session` are at most a day.
+
+The suite starts the services when the installer has ended, and the install fails when one does not
+stay up, or when a folder of runit's or dinit's cannot be written, which it names with what to do.
+The same command again then starts them. Each is watched until it has been the same for 3 seconds, 13
+at most. One that ends later than that after each start is not noticed by `install`; when it reaches
+its `limit` it is `failed`, and `doctor` says so. Whatever a script did with `systemctl --user`, it
+does with
+
+`bigscreen-suite service enable|disable|start|stop|restart|status|auto-update NAME [on|off] [--json]`
+
+under the names systemd has (`plasma-glance.service`, `plasma-glance-update.timer`). It works on every
+backend, systemd too. Exit status: 0 done (`status`: `active` or `waiting`), 1 not done, 2 a wrong
+command line, 3 (`status`) not active, 4 (`status`, `auto-update`) not installed. `enable`, `start` and `restart` read
+the component's `services.json` again first, so an updater replaces it, restarts, asks for the status
+until it has been 0 for some seconds on end, and goes back to the release before when that does not
+come. Once 0 is not enough: a program that keeps ending is active for a moment at each new start.
+
+`waiting` is a service that is enabled and starts at the next login, because nobody is logged in now.
+**It is not a failure**, so its status is 0 and an updater keeps the new release; `--json` tells it
+from `active`. Whether that release stays up can only be seen after the login. `failed`, `inactive`
+(stopped, or not enabled) and `unknown` (a supervisor that runs and does not answer) are 3. systemd
+has no `waiting`; there everything is as it always was.
+
+**What the suite keeps**, on every backend but systemd: `~/.local/share/bigscreen-suite/services/`
+(a description per service, and `settings.json` with what is enabled), `state/log/<name>.log` (what a
+program printed; 1 MiB, and the one before) and `state/jobs.json`. One file outside its folder,
+`~/.config/autostart/bigscreen-suite-services.desktop`, brings everything back at the next login.
+`uninstall` removes all of it, and no file it did not make.
+
+**The supervisor**, `bigscreen-suite supervise`, is one process without threads. It ends with the
+session: when the Wayland socket is gone, or on SIGTERM; every program gets SIGTERM and, ten seconds
+later, SIGKILL, with everything it started. Commands reach it over a Unix socket only the user can
+open, in `$XDG_RUNTIME_DIR/bigscreen-suite/`. A second one takes over from the first. A new release of
+the suite is used by the jobs at once and by the supervisor from the next login.
+
+A command finds the running supervisor from any shell of the user: without `XDG_RUNTIME_DIR` it takes
+`/run/user/<uid>`, and `state/running.json` names the folder that is used. What nobody answered is not
+reported as done: when a supervisor runs and cannot be reached, or may run outside this container, the
+command says so, ends with 1 and starts no other. Only when it is certain that none runs is a stop
+done, and a restart of what is enabled left to the next login.
+
+- A full disk or a folder it cannot write ends neither it nor a service: it says what failed, once, in
+  its own log, and goes on. When there is no room to keep the lines of a log that is cut, they are lost.
+  The same holds for an error nobody expected, in one service's turn or in a request.
+- A program that even SIGKILL does not end is left after 13 seconds, and its stop or restart is 1.
+- What it runs is noted in `state/running.json`: each program's number, when it began and in which boot.
+  When a supervisor was killed, the next one, and `uninstall`, first end the programs that are still
+  exactly those, and only then start any. A number that another process has by now is left alone.
+- It cuts every log in `state/log/`, with `--timers` those of runit's and dinit's services too.
+
+**runit and dinit** start before the session and outlive it. A service that starts after the session
+waits until the autostart has handed the session's variables over (`$XDG_RUNTIME_DIR/bigscreen-suite/
+session.json`, for the user only), and is restarted in each new one; it is not stopped at logout.
 
 ## 20. The automatic-update setting
 
@@ -1854,7 +1992,9 @@ Additive within version 1. Everything that shows or changes the setting goes thr
 
 - With systemd they read and set whether the component's update timer is enabled, exactly as
   section 11 and the settings screens have it today. Nothing is stored elsewhere and nothing moves.
-- Every other backend keeps the setting in a file of its own beside its schedule.
+- Every other backend keeps the setting in the suite's `services/settings.json`.
+- From outside: `bigscreen-suite service auto-update plasma-glance-update.timer` prints `on` or `off`;
+  with `on` or `off` after it, it sets it.
 - `--no-auto-update` is `set_auto_update(false)`. The bridge keeps its own `update.auto`.
 
 ## 21. One probe, copied

@@ -178,6 +178,7 @@ def test_a_fault_in_the_advice_stops_nothing(tmp_path, release_server, files, en
     tv.ctx.data = _data(tmp_path, **files)
     # Something is missing for everything, so everything has to be worded.
     tv.has({**platforms.look("neon")["facts"], "init": {"user_manager": probe.fact("none")}})
+    tv.ctx.system.environ["BIGSCREEN_SUITE_SERVICE_BACKEND"] = "systemd-user"
     wrong = "requirements" in files and "something-new" not in files["requirements"]
     if enforced and wrong:
         refusing(tv)
@@ -308,6 +309,7 @@ def test_json_says_what_every_component_can_do(tmp_path, release_server):
         "limited": ["wake-word", "captions"],
         "root_steps": [],
         "assumed": [],
+        "plan": {"binary": "build", "service": "systemd-user", "updates": "systemd-timer"},
     }
     assert report["platform"]["libc.kind"]["value"] == "musl"
 

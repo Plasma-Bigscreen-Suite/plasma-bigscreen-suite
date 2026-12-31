@@ -64,9 +64,14 @@ BUS_CLIENTS = (
 )
 
 
+# What the suite tells the components' scripts. Left in somebody's shell they would change what is
+# installed, so they are never passed on from there.
+ONLY_OURS = ("BIGSCREEN_ARTIFACT", "BIGSCREEN_SERVICE_BACKEND")
+
+
 class System:
     def __init__(self, environ: Mapping[str, str], run=subprocess.run) -> None:
-        self.environ = dict(environ)
+        self.environ = {name: value for name, value in environ.items() if name not in ONLY_OURS}
         self._run = run
 
     def _capture(self, argv: Sequence[str]) -> tuple[int, str]:
@@ -109,6 +114,10 @@ class System:
         except (OSError, subprocess.SubprocessError) as error:
             print(f"cannot run {argv[0]}: {error}")
             return 127
+
+    def quiet(self, argv: Sequence[str]) -> int:
+        """A command's exit status, its output thrown away."""
+        return self._capture(argv)[0]
 
     def script(self, path: Path, args: Sequence[str], env: Mapping[str, str] | None = None) -> int:
         """Run a shell script with no terminal input, so nothing can stop to ask a question."""

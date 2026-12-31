@@ -181,10 +181,23 @@ from source. Stremio TV publishes an aarch64 Flatpak.
 
 ### Systems without systemd
 
-No released component runs without systemd yet: services and nightly updates are systemd user
-units. Support for runit, dinit and a fallback started by the desktop's autostart is in progress in
-[pull request 48](https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/pull/48). It is
-not in any release.
+**No released component runs without systemd yet.** Their releases bring systemd user units only. The
+suite's side is there: it can run services and nightly updates in other ways, and picks one from what
+the system has. A component can use it once its release brings a description of its services
+(`services.json`, [contracts.md](contracts.md), section 19). Until then the suite installs its own
+command there and says which components it cannot start.
+
+| What runs the services | Status | Method | Gap |
+| --- | --- | --- | --- |
+| runit, a `runsvdir` of your own | partial | [Container](https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/actions/runs/53021297675) with Void Linux and its runit | Real components, login and screen |
+| dinit user services | partial | The same with Chimera Linux and its dinit | The same |
+| The suite's own supervisor, started by the desktop's autostart | partial | The same in Alpine 3.25, Fedora 45 and Ubuntu 24.04 | The same; in Ubuntu it was named by hand, because that image has no Plasma |
+
+Each container ran a whole life with stand-in components whose services really run: install, log out
+and in, a nightly update, an upgrade, one that fails and is undone, and uninstall. A file and a
+command stood in for the login.
+
+What to expect in use is in [install.md](install.md#without-systemd).
 
 ### Everything else
 

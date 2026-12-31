@@ -62,13 +62,16 @@ src/bigscreen_suite/   the installer: get.sh runs it as bigscreen-suite-<version
   requirements.py, advice.py  what each component needs (data/requirements.json) and the verdict
   instructions.py  how to get what is missing, in this system's words (data/capabilities.toml)
   findings.py    doctor's findings and their codes
+  programs.py    which of a release's compiled programs fits, read and never run
+  services/      what runs the services: systemd, dinit, runit or the suite's supervisor
+                 (docs/contracts.md, section 19); systemd's files and calls never change unnoticed
   install.py  status.py  doctor.py  manage.py (update, uninstall)  selfupdate.py (the suite's timer)
   bigscreen_ui.py  KDE Bigscreen UI: which screens import it, where it is, the commands (only reads)
 packaging/     build_release.py (the release files), versions.py (CI: compare and move the tested set)
 tests/unit       pure logic: spec, models, registry; no bus, no process
 tests/component  private bus, launcher, adapters, every check against the fakes and the mutants
 tests/integration  the installed command line against fakes running as processes; the piped get.sh
-tests/platforms  the probe and the piped installer on real systems (platforms.yml, in containers)
+tests/platforms  the services under real managers (services.sh), the probe and the piped installer on real systems (platforms.yml, in containers)
 tests/fixtures   helper processes, the mutants, fake releases over HTTPS, stub systemctl, busctl
                  and flatpak; platforms.py: whole systems as small file trees; vacuumtube/: VacuumTube's real installer and updater of v100.0.0
 ```

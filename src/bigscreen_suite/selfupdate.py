@@ -105,7 +105,7 @@ def place(ctx: Context, source: Path, version: str) -> bool:
 def self_update(ctx: Context) -> int:
     """Move the suite's command to its latest release; exit status 0, 1 (failed) or 3 (integrity)."""
     have = installed(ctx) or __version__
-    bad = list(state.read(_record(ctx)).get("bad") or [])
+    bad = list(state.part(state.read(_record(ctx)), "bad", list))
     try:
         tag = ctx.fetcher.latest_tag(ctx.releases(SUITE_REPO))
     except FetchError as error:
@@ -149,7 +149,7 @@ def check_timers(ctx: Context) -> list[dict]:
     for component in COMPONENTS:
         if component.installed(ctx.paths) is None:
             continue
-        timer = ctx.system.unit(component.timer)
+        timer = ctx.services.unit(component.timer)
         if timer.load == "unknown":
             found, action = "unknown", "systemctl --user could not be asked"
         elif timer.missing:
@@ -159,7 +159,7 @@ def check_timers(ctx: Context) -> list[dict]:
         elif not component.automatic(ctx.paths, timer):
             found, action = "off", f"turned off in {component.settings_app}; left off"
         elif not timer.enabled:
-            ok = ctx.system.systemctl("enable", "--now", component.timer) == 0
+            ok = ctx.services.set_auto_update(component, True) == 0
             found = "enabled" if ok else "off"
             action = (
                 "its setting says on, so it was enabled"
@@ -167,7 +167,7 @@ def check_timers(ctx: Context) -> list[dict]:
                 else "its setting says on, but enabling it failed"
             )
         elif timer.active != "active":
-            ok = ctx.system.systemctl("start", component.timer) == 0
+            ok = ctx.services.start(component.timer) == 0
             found = "on" if ok else "stopped"
             action = "it was enabled but not running, so it was started" if ok else "starting it failed"
         else:

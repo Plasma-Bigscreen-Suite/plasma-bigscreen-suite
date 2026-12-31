@@ -1077,6 +1077,15 @@
     "alternatives": [],
     "note": ""
    },
+   "typing": {
+    "no_type_check_decorator": {
+     "value": true,
+     "source": "/usr/lib/python3.12/typing.py",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    }
+   },
    "modules": {
     "aiohttp": {
      "value": false,

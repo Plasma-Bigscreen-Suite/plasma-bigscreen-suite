@@ -30,8 +30,8 @@ Set `BIGSCREEN_SUITE_ENFORCE` to `1`, `true`, `yes` or `on` to have the suite re
 run. Any other value, or none, leaves it off. The full rules are in
 [contracts.md](contracts.md), sections 15 to 17.
 
-The probe checks for what it knows to look for. A component can be `ok` and still fail; see the
-Python 3.15 problem under [Fedora](#fedora-kde-45).
+The probe checks for what it knows to look for, so a component can be `ok` and still fail. What a
+test turns up is added, as the Python 3.15 problem under [Fedora](#fedora-kde-45) was.
 
 ## Ask your own system
 
@@ -145,8 +145,26 @@ Two things to know before trying it:
 - **Bridge, Remote and Assist do not work with Fedora's own Python yet.** All three use the library
   `dbus-next` 0.2.3, which
   [cannot be imported on Python 3.15](https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/actions/runs/52811239906).
-  They stay blocked until it is replaced. **The probe and `doctor --json` do not know about this**:
-  they check only that Python is 3.12 or newer, so they do not name it.
+  It needs `typing.no_type_check_decorator`, which Python 3.15 removed. The probe looks for exactly
+  that, and `doctor --json` reports the three as `blocked` with the code `python.no-dbus-next`, on
+  any system whose `python3` lacks it (after suite 0.10.0; that release and older ones do not name it).
+
+  **Recommended: wait** for component releases that no longer need the library. A fix for the bridge
+  is in progress. The finding ends when an installed release says itself that it does not need the
+  library, or with the suite's next release that knows it.
+
+  **Untested workaround: an older Python beside Fedora's.** Nobody has run the real components or
+  their nightly updates this way; a container test covers only that the library loads. It also
+  **changes `python3` for everything this user runs**, not only for the suite.
+
+  1. `sudo dnf install python3.14`
+  2. Link it: `ln -s /usr/bin/python3.14 ~/.local/bin/python3`. `~/.local/bin` must come first in
+     `PATH` for the whole login, because the nightly updates look for `python3` too.
+  3. Install the three. Uninstall Remote and Assist first if they are there (their settings stay),
+     since they keep the Python environment they have.
+
+  To undo it, remove the link: `rm ~/.local/bin/python3`. What was installed through the link stops
+  working then and has to be installed again.
 - **Glance has to be built on the television.** Its prebuilt program needs a private part of Qt
   under the name `Qt_6_PRIVATE_API`; Fedora's Qt calls it `Qt_6.12_PRIVATE_API`. The installer
   notices that the program does not start and builds from source, for which you need the

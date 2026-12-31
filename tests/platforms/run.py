@@ -4,9 +4,10 @@
     run.py test TARGET     leaves $CI_RESULTS_DIR/integration.xml
 
 Beside what the shared planner and rotation read, a target in a container has `packages` (what the
-system needs on top of setup.sh's own), `tests` (pytest's arguments), `family` and `expect` (see
-test_this_system.py), and where needed `env` and `"os-release": false`. A `service-manager` is a
-container of its own (services.sh, by the target's id). `cross` is cross.yml and never comes here.
+system needs on top of setup.sh's own; python3.14 is what doctor says to install beside a newer
+one), `tests` (pytest's arguments), `family` and `expect` (see test_this_system.py), and where needed
+`env` and `"os-release": false`. A `service-manager` is a container of its own (services.sh, by the
+target's id). `cross` is cross.yml and never comes here.
 """
 
 from __future__ import annotations

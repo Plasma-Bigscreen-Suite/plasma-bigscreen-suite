@@ -67,6 +67,7 @@ class Verdict:
     # How it would be installed: {"binary": "prebuilt", "build" or "none", "service" and "updates":
     # what runs them}. "none": it has no compiled program, or none can be had here.
     plan: Mapping = field(default_factory=dict)
+    facts: tuple[str, ...] = ()  # the facts it was made from
 
     @property
     def usable(self) -> bool:
@@ -104,6 +105,9 @@ def _requirement(at: str, item: Mapping) -> None:
         raise RequirementsError(f"{at}: when must be always or install")
     if (item.get("remedy") or {}).get("kind") not in REMEDIES:
         raise RequirementsError(f"{at}: remedy.kind must be one of {', '.join(REMEDIES)}")
+    then = item["remedy"].get("then", [])
+    if not isinstance(then, list) or not all(isinstance(line, str) for line in then):
+        raise RequirementsError(f"{at}: remedy.then must be lines")
     _condition(at, item)
 
 
@@ -234,5 +238,11 @@ def evaluate(declaration: Mapping, facts: Mapping, installed: bool = False) -> V
     if hard:
         state = UNSURE if all(u.undecided for u in hard) else BLOCKED
     return Verdict(
-        declaration["component"], state, hard, tuple(limited), steps, tuple(dict.fromkeys(assumed))
+        declaration["component"],
+        state,
+        hard,
+        tuple(limited),
+        steps,
+        tuple(dict.fromkeys(assumed)),
+        facts=tuple(facts_of(declaration)),
     )

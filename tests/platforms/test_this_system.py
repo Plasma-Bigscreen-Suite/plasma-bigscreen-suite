@@ -115,6 +115,53 @@ def test_every_package_name_exists(report):
     assert {capability: name for capability, name in names.items() if name not in there} == {}
 
 
+# The program each of these capabilities is wanted for.
+PROGRAMS = {"cec-client": "cec-client", "kscreen-doctor": "kscreen-doctor", "wireplumber": "wpctl"}
+
+
+def test_the_packages_named_bring_their_programs(report):
+    known = instructions.load((DATA / "capabilities.toml").read_text())
+    family = instructions.Guide(report["facts"], known).family
+    ask = {
+        "rpm-fedora": [*CATALOGUES["rpm-fedora"], "--whatprovides", "/usr/bin/{}"],
+        "apk": [*CATALOGUES["apk"], "cmd:{}"],
+    }.get(family)
+    if ask is None:
+        pytest.skip(f"this image cannot look up the programs of {family}")
+    for capability, program in PROGRAMS.items():
+        argv = [*ask[:-1], ask[-1].format(program)]
+        done = subprocess.run(argv, capture_output=True, text=True, check=True, timeout=600)
+        assert known["capabilities"][capability]["packages"][family] in done.stdout.split(), program
+
+
+def _loads_dbus_next(python: str) -> bool:
+    done = subprocess.run([python, "-W", "ignore", "-c", "import dbus_next.aio, dbus_next.service"])
+    return done.returncode == 0
+
+
+def test_dbus_next_is_judged_as_python_itself_does(report):
+    """The library itself, in this environment of the system's python3."""
+    said = probe.value(report["facts"], "python.typing.no_type_check_decorator")
+    assert said is _loads_dbus_next(sys.executable)
+
+
+@pytest.mark.skipif(not shutil.which("python3.14"), reason="no other Python was set up here")
+def test_the_remedy_for_a_too_new_python(tmp_path):
+    """What doctor says to do: the other Python, linked as this user's python3."""
+    links = tmp_path / "bin"
+    links.mkdir()
+    (links / "python3").symlink_to(shutil.which("python3.14"))
+    env = {**os.environ, "PATH": f"{links}:{os.environ['PATH']}"}
+    subprocess.run(["python3", "-m", "venv", str(tmp_path / "venv")], env=env, check=True)
+    python = str(tmp_path / "venv/bin/python")
+    subprocess.run([python, "-m", "pip", "install", "--quiet", "dbus-next==0.2.3"], check=True)
+    assert _loads_dbus_next(python)
+    source = ROOT / "src/bigscreen_suite/probe.py"
+    done = subprocess.run(["python3", str(source), "--json"], env=env, capture_output=True, check=True)
+    found = json.loads(done.stdout)["facts"]
+    assert probe.value(found, "python.typing.no_type_check_decorator") is True
+
+
 def test_the_private_builds_folder_is_the_one_cmake_would_use(report):
     ctx = Context.from_environment({"HOME": "/home/tv", "PATH": os.environ["PATH"]})
     assert ctx.facts()["libraries"]["install_libdir"]["value"] == EXPECT["libraries.install_libdir"]

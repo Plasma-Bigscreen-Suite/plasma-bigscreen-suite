@@ -30,8 +30,8 @@ Set `BIGSCREEN_SUITE_ENFORCE` to `1`, `true`, `yes` or `on` to have the suite re
 run. Any other value, or none, leaves it off. The full rules are in
 [contracts.md](contracts.md), sections 15 to 17.
 
-The probe checks for what it knows to look for. A component can be `ok` and still fail; see the
-Python 3.15 problem under [Fedora](#fedora-kde-45).
+The probe checks for what it knows to look for, so a component can be `ok` and still fail. What a
+test turns up is added, as the Python 3.15 problem under [Fedora](#fedora-kde-45) was.
 
 ## Ask your own system
 
@@ -145,8 +145,17 @@ Two things to know before trying it:
 - **Bridge, Remote and Assist do not work with Fedora's own Python yet.** All three use the library
   `dbus-next` 0.2.3, which
   [cannot be imported on Python 3.15](https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/actions/runs/52811239906).
-  They stay blocked until it is replaced. **The probe and `doctor --json` do not know about this**:
-  they check only that Python is 3.12 or newer, so they do not name it.
+  It needs `typing.no_type_check_decorator`, which Python 3.15 removed. The probe looks for exactly
+  that, and `doctor --json` reports the three as `blocked` with the code `python.no-dbus-next`, on
+  any system whose `python3` lacks it (after suite 0.10.0; that release and older ones do not name it).
+
+  There are two ways out. **Wait**: a component release that no longer needs the library says so
+  itself, and the finding ends once it is installed. **Or use an older Python beside Fedora's**:
+  `sudo dnf install python3.14`, link it as `~/.local/bin/python3`, and have `~/.local/bin` first in
+  `PATH` for the whole login, because the nightly updates look for `python3` too. Then install the
+  three; uninstall Remote and Assist first if they are there, since they keep the Python environment
+  they have. The link is used by every program of that user that asks for `python3`. A container test
+  covers the library loading that way; the components themselves and their updates were not tried so.
 - **Glance has to be built on the television.** Its prebuilt program needs a private part of Qt
   under the name `Qt_6_PRIVATE_API`; Fedora's Qt calls it `Qt_6.12_PRIVATE_API`. The installer
   notices that the program does not start and builds from source, for which you need the

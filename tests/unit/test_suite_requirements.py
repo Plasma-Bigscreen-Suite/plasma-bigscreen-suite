@@ -120,6 +120,8 @@ def test_conditions_are_written_out():
         ({"fact": "a", "is": 1, "when": "later"}, "when must be"),
         ({"fact": "a", "is": 1, "remedy": {"kind": "run"}}, "remedy.kind"),
         ({"fact": "a", "is": 1, "remedy": None}, "remedy.kind"),
+        ({"fact": "a", "is": 1, "remedy": {"kind": "package", "then": "x"}}, "remedy.then must be lines"),
+        ({"fact": "a", "is": 1, "remedy": {"kind": "package", "then": [1]}}, "remedy.then must be lines"),
     ],
 )
 def test_what_a_declaration_may_not_say(item, message):

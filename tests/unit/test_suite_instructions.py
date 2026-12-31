@@ -23,7 +23,8 @@ def guide(known=KNOWN, selinux="disabled", **packaging) -> instructions.Guide:
 
 def test_every_capability_has_a_name_in_every_family():
     for name, entry in KNOWN["capabilities"].items():
-        assert set(entry["packages"]) == FAMILIES, name
+        assert sorted([*entry["packages"], *entry.get("absent", [])]) == sorted(FAMILIES), name
+        assert set(entry.get("notes", {})) <= set(entry["packages"]), name
         assert entry["source"].startswith("https://"), name
         assert set(entry.get("unsure", [])) <= FAMILIES, name
     assert set(KNOWN["verified"]) <= FAMILIES
@@ -37,11 +38,17 @@ def test_every_capability_has_a_name_in_every_family():
         ({"primary": "apt", "deb_names": "deb-debian"}, ["sudo apt install cec-utils g++"]),
         ({"primary": "dnf"}, ["sudo dnf install libcec gcc-c++"]),
         ({"primary": "zypper"}, ["sudo zypper install cec-client gcc-c++"]),
-        ({"primary": "apk", "elevate": "doas"}, ["doas apk add libcec g++"]),
+        ({"primary": "apk", "elevate": "doas"}, ["doas apk add libcec-tools g++"]),
         ({"primary": "pacman"}, ["sudo pacman -S --needed libcec gcc"]),
-        ({"primary": "xbps"}, ["sudo xbps-install -S libcec gcc"]),
-        ({"primary": "xbps", "elevate": "none"}, ["as root: xbps-install -S libcec gcc"]),
-        ({"primary": "portage"}, ["sudo emerge --ask dev-libs/libcec sys-devel/gcc"]),
+        ({"primary": "xbps"}, ["sudo xbps-install -S cec-client gcc"]),
+        ({"primary": "xbps", "elevate": "none"}, ["as root: xbps-install -S cec-client gcc"]),
+        (
+            {"primary": "portage"},
+            [
+                "sudo emerge --ask dev-libs/libcec sys-devel/gcc",
+                "dev-libs/libcec: with the USE flag tools, which brings cec-client",
+            ],
+        ),
         ({"primary": "nix"}, ["nix profile install nixpkgs#libcec nixpkgs#gcc"]),
         (
             {"primary": "nix", "system_kind": "nixos"},
@@ -69,7 +76,7 @@ def test_every_capability_has_a_name_in_every_family():
             {"primary": "apk", "system_kind": "image"},
             [
                 "/usr is read-only here; add these packages to the image this system is made from:",
-                "  libcec g++",
+                "  libcec-tools g++",
             ],
         ),
     ],
@@ -77,6 +84,28 @@ def test_every_capability_has_a_name_in_every_family():
 def test_each_systems_command(packaging, lines):
     known = {**KNOWN, "verified": dict.fromkeys(FAMILIES, "2026-12-30 test")}
     assert guide(known, **packaging).packages(["cec-client", "cxx-compiler"]) == lines
+
+
+def test_a_package_that_needs_a_remark():
+    gentoo = guide(primary="portage")
+    assert gentoo.package("cec-client") == (
+        "install the dev-libs/libcec package (with the USE flag tools, which brings cec-client)"
+    )
+
+
+def test_an_older_python_beside_the_systems_own():
+    def lines(**packaging):
+        return guide(**packaging).packages(["python-before-3.15"])
+
+    assert lines(primary="dnf") == ["sudo dnf install python3.14"]
+    assert lines(primary="zypper") == ["sudo zypper install python314"]
+    assert lines(primary="apt", deb_names="deb-debian") == ["sudo apt install python3.14-venv"]
+    assert lines(primary="portage") == ["sudo emerge --ask dev-lang/python:3.14"]
+    # These have one Python 3 only: no package is named that would not help.
+    for primary in ("apk", "pacman", "xbps"):
+        assert lines(primary=primary)[1:] == [
+            "  Python 3.12, 3.13 or 3.14, beside the system's own: https://www.python.org/downloads/"
+        ]
 
 
 @pytest.mark.parametrize(
@@ -180,6 +209,8 @@ def test_remedies():
         return instructions.remedy(neon, wanted, "plasma-glance")
 
     assert lines(kind="package", capabilities=["git"]) == ["sudo apt install git"]
+    more = lines(kind="package", capabilities=["git"], then=["Log in.", "Log out."])
+    assert more == ["sudo apt install git", "Log in.", "Log out."]
     assert lines(kind="build", capabilities=["git"])[1:] == [
         "then install plasma-glance again: it is built here from source"
     ]
@@ -228,4 +259,6 @@ def test_a_name_that_is_missing_is_said_in_other_words():
         instructions.check(known, ["new"])
     with pytest.raises(instructions.CapabilitiesError, match="cmake: no package name for apk, deb-debian"):
         instructions.check(known, ["cmake"])
+    absent = sorted(FAMILIES - {"deb"})
+    instructions.check({**known, "capabilities": {"cmake": {**cmake, "absent": absent}}}, ["cmake"])
     assert instructions.FAMILIES == FAMILIES

@@ -6,7 +6,8 @@
 set -eu
 
 if command -v dnf >/dev/null; then
-    dnf install -y --setopt=install_weak_deps=False util-linux curl openssl dbus-daemon \
+    # python3.14: what doctor says to install beside a python3 that is too new.
+    dnf install -y --setopt=install_weak_deps=False util-linux curl openssl dbus-daemon python3.14 \
         plasma-bigscreen qt6-qtbase-devel qt6-qtdeclarative layer-shell-qt kf6-kirigami flatpak
 elif command -v apk >/dev/null; then
     # busybox stays what sh, sha256sum, grep and mktemp are.

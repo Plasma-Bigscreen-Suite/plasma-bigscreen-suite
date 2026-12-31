@@ -348,6 +348,8 @@ def python(tree: Tree, version: str, loader: str, path: str = "", stdlib: str = 
         tree.link("/usr/bin/python3", f"python{version}")
     for name in ("venv", "ensurepip"):
         tree.folder(f"{stdlib}/{name}")
+    gone = tuple(int(n) for n in version.split(".")) >= (3, 15)
+    tree.file(f"{stdlib}/typing.py", "" if gone else "def no_type_check_decorator(decorator):\n    pass\n")
     for header in (f"python{version}/Python.h", "stdio.h", "linux/input.h"):
         tree.file(f"/usr/include/{header}")
     tree.file(f"{stdlib}/EXTERNALLY-MANAGED")

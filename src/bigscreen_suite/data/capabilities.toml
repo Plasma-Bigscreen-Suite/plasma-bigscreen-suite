@@ -4,7 +4,9 @@
 # component can run.
 #
 # `title` and `source` are what a system without a known package manager is told. A name listed in
-# `unsure`, and every name of a family without a `verified` line, is printed with a remark.
+# `unsure`, and every name of a family without a `verified` line, is printed with a remark. A family
+# in `absent` has no such package, and is told what is missing instead; `notes` has what a family's
+# package needs to be of use.
 schema = 1
 
 # How the names of each family were checked, and when.
@@ -12,11 +14,11 @@ schema = 1
 deb = "2026-12-30 dpkg on KDE neon 24.04"
 deb-debian = "2026-12-30 api.ftp-master.debian.org, unstable"
 rpm-fedora = "2026-12-30 dnf repoquery on Fedora 45 (platforms.yml)"
-apk = "2026-12-30 apk search on Alpine 3.25 (platforms.yml)"
+apk = "2026-12-31 apk search on Alpine 3.25 (platforms.yml)"
 rpm-suse = "2026-12-30 download.opensuse.org, Tumbleweed"
 pacman = "2026-12-30 archlinux.org/packages"
-xbps = "2026-12-30 xq-api.voidlinux.org, x86_64"
-portage = "2026-12-30 packages.gentoo.org"
+xbps = "2026-12-31 xq-api.voidlinux.org, x86_64"
+portage = "2026-12-31 packages.gentoo.org"
 nix = "2026-12-30 github.com/NixOS/nixpkgs, master"
 
 [capabilities.python]
@@ -32,6 +34,18 @@ pacman = "python"
 xbps = "python3"
 portage = "dev-lang/python"
 nix = "python3"
+
+[capabilities."python-before-3.15"]
+title = "Python 3.12, 3.13 or 3.14, beside the system's own"
+source = "https://www.python.org/downloads/"
+absent = ["apk", "pacman", "xbps"]
+[capabilities."python-before-3.15".packages]
+deb = "python3.12-venv"
+deb-debian = "python3.14-venv"
+rpm-fedora = "python3.14"
+rpm-suse = "python314"
+portage = "dev-lang/python:3.14"
+nix = "python314"
 
 [capabilities.python-venv]
 title = "Python's venv module"
@@ -293,11 +307,13 @@ deb = "cec-utils"
 deb-debian = "cec-utils"
 rpm-fedora = "libcec"
 rpm-suse = "cec-client"
-apk = "libcec"
+apk = "libcec-tools"
 pacman = "libcec"
-xbps = "libcec"
+xbps = "cec-client"
 portage = "dev-libs/libcec"
 nix = "libcec"
+[capabilities.cec-client.notes]
+portage = "with the USE flag tools, which brings cec-client"
 
 [capabilities.kscreen-doctor]
 title = "kscreen-doctor, from libkscreen"

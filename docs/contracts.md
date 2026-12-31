@@ -1108,7 +1108,7 @@ It is `bigscreen-suite probe [--json] [--only SECTION,...] [--cache [FILE]]`, an
 The report (`--json`), schema 1:
 
 ```json
-{"schema": 1, "probe_version": "1.1.0", "generated": "2026-12-30T12:00:00Z",
+{"schema": 1, "probe_version": "1.2.0", "generated": "2026-12-30T12:00:00Z",
  "context": {"root_override": null, "user": "tv", "errors": [], "cached": []},
  "facts": {"qt": {"runtime_version": {"value": "6.12.0", "source": "/usr/lib64/libQt6Core.so.6.12.0",
                                       "confidence": "exact", "alternatives": [], "note": ""}}}}
@@ -1139,6 +1139,9 @@ schema 1; paths may be added, and a reader treats one it does not find as `unkno
   load: the environment's folders, then the ones the session's programs name, then the first copy in
   the loader's cache. `libraries.search_path` lists the folders; it is `derived`, because no one
   order of folders holds for every library.
+- **What Python can do, not only its number.** `python.typing.no_type_check_decorator` says whether
+  `typing` still has that function, which `dbus-next` 0.2.3 cannot be loaded without and Python 3.15
+  removed. It is asked of the `python3` that runs the probe, the one installers find first in `PATH`.
 - **`packaging.*` words instructions and decides nothing.** `packaging.primary` is the package
   manager Bigscreen came from (`source`: none did), `packaging.base` the one the system itself is
   made with. `/etc/os-release` is reported only for
@@ -1160,8 +1163,17 @@ what only a tool can say is `unknown`),
 ## 16. Requirements, verdicts and findings
 
 Additive within version 1. What a component needs is data over the probe's facts. The suite holds
-the declarations of the releases it installs (`src/bigscreen_suite/data/requirements.json`); a
-component release may later carry its own as `requirements.json`, in the same form.
+the declarations of the releases it installs (`src/bigscreen_suite/data/requirements.json`). A
+component release may bring its own, in the same form and complete: its installer leaves it as
+`requirements.json` in its data folder (`~/.local/share/<component>/`), beside `services.json`, and
+an updater that goes back to the release before puts back what that one had.
+
+**An installed release that brings a declaration is judged by it alone**, when it is the tested
+release or a newer one. So a release that no longer needs something ends the finding by leaving the
+requirement out, without a release of the suite. An older one, and one that brings none, is judged by
+the suite's, which also decides about a component that is not installed: the release that would be
+installed is the tested one. A file that cannot be read, or is about another component, counts as
+none, and is reported once as `suite.advice-failed`.
 
 ```json
 {"schema": 1, "component": "plasma-glance",
@@ -1183,6 +1195,7 @@ component release may later carry its own as `requirements.json`, in the same fo
   it) or `require`. `when`: `always` (the default) or `install` (not asked once it is installed).
 - `remedy.kind`: `package` and `build` (with `capabilities`, section 17), `system-update`,
   `root-step` (with `step`; still to be done by root, so it never changes the verdict), `text`.
+  `package` may have `then`: a list of lines, what to do after the packages are there.
 
 The verdict on one component, made from its declaration and the facts alone, never from another
 component's verdict:
@@ -1240,6 +1253,7 @@ the text. A code keeps its meaning for ever; new ones may be added:
 | --- | --- |
 | `python.too-old` | `python3` is older than the component needs |
 | `python.no-venv` | `python3 -m venv` cannot make an environment |
+| `python.no-dbus-next` | `python3` lacks something of the standard library that `dbus-next` needs |
 | `python.no-evdev` | the `evdev` module is absent and cannot be compiled |
 | `python.no-wheel` | a library a feature needs is not published for this C library or processor |
 | `dbus.no-session-bus` | the session's D-Bus does not answer |
@@ -1304,7 +1318,8 @@ the text. A code keeps its meaning for ever; new ones may be added:
 
 Additive within version 1. What a remedy asks for is a **capability**, not a package:
 
-`python`, `python-venv`, `python-headers`, `c-compiler`, `system-headers`, `cxx-compiler`, `cmake`, `git`,
+`python`, `python-before-3.15`, `python-venv`, `python-headers`, `c-compiler`, `system-headers`,
+`cxx-compiler`, `cmake`, `git`,
 `gettext`, `extra-cmake-modules`, `qt6-base-dev`, `qt6-declarative-dev`, `qt6-multimedia`,
 `qt6-multimedia-dev`, `qt6-wayland`, `qt6-wayland-dev`, `layer-shell-qt`, `layer-shell-qt-dev`,
 `qml-runner`, `cec-client`, `kscreen-doctor`, `wireplumber`, `pipewire-tools`, `flatpak`,
@@ -1315,7 +1330,9 @@ Additive within version 1. What a remedy asks for is a **capability**, not a pac
 `src/bigscreen_suite/data/capabilities.toml` (schema 1) gives each a title, the project's own
 address, and its package in each family of names: `deb` (KDE neon), `deb-debian`, `rpm-fedora`,
 `rpm-suse`, `apk`, `pacman`, `xbps`, `portage`, `nix`. `verified` says how and when a family's
-names were checked; a name that was not is printed with a remark.
+names were checked; a name that was not is printed with a remark. A family listed in `absent` has no
+such package, and gets the title and address instead; `notes` has what a family's package needs to be
+of use, such as a USE flag, and is printed after the command.
 
 - Instructions are **printed, never run**. They are in the words of the package manager that owns
   Plasma Bigscreen here (`packaging.primary`), else of the one the system is made with

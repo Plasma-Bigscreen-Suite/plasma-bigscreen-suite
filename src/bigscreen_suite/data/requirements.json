@@ -73,6 +73,23 @@
      }
     },
     {
+     "id": "dbus-next",
+     "code": "python.no-dbus-next",
+     "fact": "python.typing.no_type_check_decorator",
+     "is": true,
+     "why": "its library dbus-next 0.2.3 cannot be loaded by this python3, which lacks typing.no_type_check_decorator (removed in Python 3.15)",
+     "remedy": {
+      "kind": "package",
+      "capabilities": [
+       "python-before-3.15"
+      ],
+      "then": [
+       "then link that python as ~/.local/bin/python3, with ~/.local/bin first in PATH from the login on, and run its installer again",
+       "or wait for a release of it that needs no dbus-next: once installed, that lifts this by itself"
+      ]
+     }
+    },
+    {
      "id": "venv",
      "code": "python.no-venv",
      "fact": "python.venv",
@@ -214,6 +231,23 @@
       "kind": "package",
       "capabilities": [
        "python"
+      ]
+     }
+    },
+    {
+     "id": "dbus-next",
+     "code": "python.no-dbus-next",
+     "fact": "python.typing.no_type_check_decorator",
+     "is": true,
+     "why": "its library dbus-next 0.2.3 cannot be loaded by this python3, which lacks typing.no_type_check_decorator (removed in Python 3.15)",
+     "remedy": {
+      "kind": "package",
+      "capabilities": [
+       "python-before-3.15"
+      ],
+      "then": [
+       "then link that python as ~/.local/bin/python3, with ~/.local/bin first in PATH from the login on, and uninstall it if it is there (its settings stay) and install it again",
+       "or wait for a release of it that needs no dbus-next: once installed, that lifts this by itself"
       ]
      }
     },
@@ -635,6 +669,23 @@
       "kind": "package",
       "capabilities": [
        "python"
+      ]
+     }
+    },
+    {
+     "id": "dbus-next",
+     "code": "python.no-dbus-next",
+     "fact": "python.typing.no_type_check_decorator",
+     "is": true,
+     "why": "its library dbus-next 0.2.3 cannot be loaded by this python3, which lacks typing.no_type_check_decorator (removed in Python 3.15)",
+     "remedy": {
+      "kind": "package",
+      "capabilities": [
+       "python-before-3.15"
+      ],
+      "then": [
+       "then link that python as ~/.local/bin/python3, with ~/.local/bin first in PATH from the login on, and uninstall it if it is there (its settings stay) and install it again",
+       "or wait for a release of it that needs no dbus-next: once installed, that lifts this by itself"
       ]
      }
     },

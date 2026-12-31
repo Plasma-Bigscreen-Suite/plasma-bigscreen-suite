@@ -9,9 +9,11 @@ over and restarts those services in it.
 
 from __future__ import annotations
 
+import contextlib
+import os
 import shutil
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 
 from .. import probe, state
@@ -26,7 +28,6 @@ MARK = "waiting-"  # a file of this name and the service's: `run` has not become
 
 class Native(Stored):
     login = "session"
-    patience = 10.0
 
     def _timers(self) -> Spec:
         command = ("/usr/bin/env", "python3", str(self.ctx.paths.program), "supervise", "--timers")
@@ -63,7 +64,30 @@ class Native(Stored):
             if verb == "restart":
                 self._stop(spec)
             return self._begin_service(spec)
-        return self._write(spec, self.store.enabled(spec.service))
+        return self._put(spec, self.store.enabled(spec.service))
+
+    def _put(self, spec: Spec, always: bool = True) -> int:
+        """`_write`, and what to do when its files cannot be written."""
+        with self._saying(spec):
+            return self._write(spec, always)
+        return 1
+
+    @contextlib.contextmanager
+    def _saying(self, spec: Spec) -> Iterator[None]:
+        try:
+            yield
+        except OSError as error:
+            place = Path(error.filename2 or error.filename or self._place())
+            place = place if place == self._place() else place.parent
+            self.ctx.out(f"{spec.name}: {place} cannot be written: {error.strerror}")
+            if isinstance(error, PermissionError):
+                chown = self.ctx.guide().root(f"chown {os.getuid()}:{os.getgid()} {place}")
+                self.ctx.out(f"    make it yours: {chown}")
+            self.ctx.out("    then run the same bigscreen-suite install again")
+
+    def _place(self) -> Path:
+        """The service manager's folder for this user's services."""
+        raise NotImplementedError
 
     def _state(self, spec: Spec) -> str:
         # Looked at first: one that waited then may have begun, and ended, before the manager answers.
@@ -85,7 +109,7 @@ class Native(Stored):
 
     def _linked(self, spec: Spec, enabled: bool) -> int:
         if enabled:
-            return self._write(spec)
+            return self._put(spec)
         self._forget(spec)
         return 0
 
@@ -96,7 +120,7 @@ class Native(Stored):
     def _begin(self) -> int:
         if not self.ctx.paths.program.exists():
             return 1
-        code = self._write(self._timers())
+        code = self._put(self._timers())
         environ = session.of_desktop(self.ctx)
         if environ and not session.handed_over(self.runtime):
             session.hand_over(environ, self.runtime)
@@ -109,6 +133,7 @@ class Native(Stored):
 
     def _finish(self) -> None:
         self._forget(self._timers())
+        self._quit()  # its manager's commands may be gone already, and it would be in the next one's way
 
     def begin_session(self, environ: Mapping[str, str]) -> int:
         """What the autostart runs at login."""
@@ -134,6 +159,8 @@ class Runit(Native):
             return Path(kept.read_text(encoding="utf-8"))
         found = probe.value(self.ctx.init_facts(), "init.service_dir")
         return Path(found) if found else self.store.folder / "unwatched"
+
+    _place = _watched
 
     def _made(self) -> bool:
         return (self.store.folder / "runit").exists()
@@ -203,7 +230,8 @@ class Runit(Native):
         self._ends(spec).unlink(missing_ok=True)
         if self._ours(spec):
             self._sv("stop", spec)
-            (self._watched() / spec.name).unlink()
+            with self._saying(spec):
+                (self._watched() / spec.name).unlink()
         self._sv("exit", spec)
         shutil.rmtree(self._folder(spec), ignore_errors=True)
 
@@ -235,6 +263,8 @@ class Dinit(Native):
     def _folder(self) -> Path:
         return self.ctx.paths.config / "dinit.d"
 
+    _place = _folder
+
     def _made(self) -> bool:
         return (self._folder() / TIMERS).exists()
 
@@ -246,7 +276,7 @@ class Dinit(Native):
         return path.exists() and MADE in path.read_text(encoding="utf-8")
 
     def _changed(self, spec: Spec) -> None:
-        self._write(spec)  # its rules for starting it again are in the file
+        self._put(spec)  # its rules for starting it again are in the file
 
     def _write(self, spec: Spec, always: bool = True) -> int:
         path, rule = self._folder() / spec.name, spec.restart
@@ -279,8 +309,9 @@ class Dinit(Native):
         if self._here(spec):
             for verb in ("disable", "stop", "unload"):
                 self._dinitctl(verb, spec.name)
-            (self._folder() / "boot.d" / spec.name).unlink(missing_ok=True)
-            path.unlink()
+            with self._saying(spec):
+                (self._folder() / "boot.d" / spec.name).unlink(missing_ok=True)
+                path.unlink()
 
     def _begin_service(self, spec: Spec) -> int:
         self._starting(spec)

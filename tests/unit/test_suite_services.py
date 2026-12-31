@@ -19,7 +19,7 @@ from bigscreen_suite.paths import Paths
 from bigscreen_suite.services import control, logs, runner, running, session, supervisor, xdg
 from bigscreen_suite.services import spec as specs
 from bigscreen_suite.services.base import Backend
-from bigscreen_suite.services.native import Native
+from bigscreen_suite.services.native import Dinit, Native
 from bigscreen_suite.services.spec import Restart, Schedule, Spec, SpecError
 from bigscreen_suite.services.store import Store
 from bigscreen_suite.services.stored import Stored, exec_word, quoted
@@ -130,6 +130,12 @@ def test_a_description_is_read_and_written():
         {"restart": {"limit": True}},
         {"restart": {"limit": 2.5}},
         {"restart": {"delay": float("nan")}},
+        {"restart": {"delay": 86401}},
+        {"restart": {"within": 10**400}},
+        {"restart": {"limit": 10001}},
+        {"schedule": {"at": "04:40", "spread": 1e300}},
+        {"schedule": {"at": "04:40", "spread": 86401}},
+        {"schedule": {"at": "04:40", "after_session": 86401}},
         {"restart": {"within": float("inf")}},
         {"after": ["breakfast"]},
         {"after": "session"},
@@ -221,7 +227,7 @@ def test_a_log_is_cut(tmp_path):
 # The session.
 
 
-def test_a_session_is_there_while_its_socket_is(tmp_path):
+def test_a_session_is_there_while_its_socket_is(tmp_path, monkeypatch):
     environ = {"XDG_RUNTIME_DIR": str(tmp_path), "WAYLAND_DISPLAY": "wayland-0", "TERM": "x"}
     assert not session.alive(environ)
     (tmp_path / "wayland-0").touch()
@@ -234,6 +240,15 @@ def test_a_session_is_there_while_its_socket_is(tmp_path):
     assert session.handed_over(folder)["WAYLAND_DISPLAY"] == "wayland-0"
     (tmp_path / "wayland-0").unlink()
     assert session.handed_over(folder) == {}
+    # Without the variable, the folder every login has; and one only when it is this user's.
+    monkeypatch.setattr(session, "LOGINS", tmp_path / "logins")
+    assert session.runtime({}, tmp_path) == tmp_path / "run"
+    own = tmp_path / "logins" / str(os.getuid())
+    own.mkdir(parents=True)
+    assert session.runtime({}, tmp_path) == own / "bigscreen-suite"
+    assert session.runtime({"XDG_RUNTIME_DIR": "/x"}, tmp_path) == Path("/x/bigscreen-suite")
+    monkeypatch.setattr(session.os, "getuid", lambda: own.stat().st_uid + 1)
+    (tmp_path / "logins" / str(own.stat().st_uid + 1)).mkdir()
     assert session.runtime({}, tmp_path) == tmp_path / "run"
 
 
@@ -455,10 +470,10 @@ def test_a_night_that_was_missed_is_made_up_for(world):
 
 
 def test_a_clock_that_was_ahead_holds_nothing_back(world):
-    world.add(job(after_session=1000 * HOUR))
+    world.add(job(after_session=24 * HOUR))
     state.write(world.folder / "state/jobs.json", {"x-update": world.wall + 400 * 24 * HOUR})
     one = world.supervisor()
-    world.run(one, 24 * HOUR)
+    world.run(one, 12 * HOUR)
     assert world.names() == ["/job"]
 
 
@@ -620,6 +635,73 @@ def test_a_step_that_fails_is_not_the_last(monkeypatch):
         assert said == ["the supervisor's own work failed, and goes on: [Errno 5] Input/output error"]
 
 
+def test_no_error_is_the_loops_last(world, monkeypatch):
+    """Also one nobody thought of, and one service's is not another's."""
+    world.add(Spec("a", ("/a",)))
+    world.add(Spec("b", ("/b",)))
+    world.add(job())
+    one = world.supervisor()
+    start = one._start
+
+    def fails(task):
+        if task.spec.name == "a":
+            raise OverflowError("date value out of range")
+        start(task)
+
+    monkeypatch.setattr(one, "_start", fails)
+    world.run(one, 60)
+    assert world.names() == ["/b"] and not one.ending
+    (line,) = [line for line in world.said if "OverflowError" in line]
+    assert line == "looking after a failed, and goes on: OverflowError: date value out of range"
+
+
+def test_a_request_that_fails_is_not_the_last(monkeypatch):
+    with short_folder() as folder:
+        ctx = _ctx(folder, said := [])
+        (folder / "wayland-0").touch()
+        one = Supervisor(Store(ctx.paths), folder, folder, ctx.system.environ, "m", out=said.append)
+        answer = one.answer
+
+        def fails(request):
+            if request["do"] == "status":
+                raise RuntimeError("no")
+            return answer(request)
+
+        one.answer = fails
+        with control.listen(folder) as server:
+            thread = threading.Thread(target=one.serve, args=(server,))
+            monkeypatch.setattr(supervisor.signal, "set_wakeup_fd", lambda fd, **k: -1)
+            thread.start()
+            assert control.ask(folder, "status") == {}
+            assert control.ask(folder, "quit")["ok"]
+            thread.join(30)
+        assert said == ["answering a request failed, and goes on: RuntimeError: no"]
+
+
+def test_a_program_nobody_may_end(world, monkeypatch):
+    world.add(Spec("x", ("/x",)))
+    one = world.supervisor()
+    one.step()
+
+    def refused(pid, number):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(supervisor.os, "killpg", refused)
+    before = world.now
+    for do in ("stop", "restart"):
+        assert one.answer({"do": do, "name": "x"})["ok"] is False
+    assert world.now - before < 60 and world.names() == ["/x"]
+    assert "x does not end" in world.said[0]
+    one.end()
+
+
+def test_stamps_that_are_no_times(world):
+    world.add(job())
+    (world.folder / "state").mkdir()
+    (world.folder / "state/jobs.json").write_text('{"x-update": NaN, "y": Infinity, "z": "1", "w": 5}')
+    assert world.supervisor().stamps == {"w": 5}
+
+
 # What a supervisor that was killed left.
 
 
@@ -652,6 +734,39 @@ def test_only_the_recorded_program_itself_is_ended(tmp_path, sleeper, monkeypatc
     assert left(mine, {"pid": os.getpid(), "id": me}) == ["x"]
     assert sleeper.wait(5) == -signal.SIGTERM
     assert state.read(tmp_path / running.FILE) == {}
+
+
+def test_where_the_supervisor_is(tmp_path, monkeypatch):
+    assert running.where(tmp_path) is None and not running.away(tmp_path)
+    running.record(tmp_path, {}, tmp_path / "there")
+    assert running.where(tmp_path) == tmp_path / "there"
+    noted = state.read(tmp_path / running.FILE)["supervisor"]
+
+    def note(**about) -> None:
+        state.write(tmp_path / running.FILE, {"supervisor": {**noted, **about}})
+
+    note(id="ended")
+    assert running.where(tmp_path) is None and not running.away(tmp_path)
+    monkeypatch.setattr(running, "space", lambda: "boot pid:[2]")
+    for where, away in (
+        ("boot pid:[1]", True),
+        ("other pid:[1]", False),
+        ("boot pid:[2]", False),
+        (5, False),
+    ):
+        note(id="x", space=where)
+        assert running.away(tmp_path) is away
+    note(folder=5)
+    assert running.where(tmp_path) is None
+
+
+def test_the_space_of_numbers(tmp_path):
+    assert running.space(tmp_path) == ""
+    (tmp_path / "sys/kernel/random").mkdir(parents=True)
+    (tmp_path / "sys/kernel/random/boot_id").write_text("boot\n")
+    (tmp_path / "self/ns").mkdir(parents=True)
+    (tmp_path / "self/ns/pid").symlink_to("pid:[7]")
+    assert running.space(tmp_path) == "boot pid:[7]"
 
 
 def test_one_that_does_not_want_to_end(tmp_path):
@@ -829,6 +944,23 @@ def test_what_runit_and_dinit_start(monkeypatch):
         assert "cannot start /x" in logs.path(ctx.paths.state, "x").read_text()
 
 
+def test_a_supervisor_that_says_yes_and_stays_is_not_waited_for_for_ever(tmp_path, monkeypatch):
+    dinit, asked = Dinit(_ctx(tmp_path, [])), []
+    monkeypatch.setattr(dinit, "patience", 0.1)
+    monkeypatch.setattr(dinit, "ask", lambda do, name="": asked.append(do) or {"ok": True})
+    assert dinit._quit()
+    assert asked[0] == "quit" and asked.count("quit") == 1 and len(asked) > 2
+
+
+def test_a_full_disk_is_no_question_of_owners(tmp_path):
+    said = []
+    dinit = Dinit(_ctx(tmp_path, said))
+    with dinit._saying(Spec("x", ("/x",))):
+        raise OSError(28, "No space left on device", str(dinit._place() / "x"))
+    assert said[0] == f"x: {dinit._place()} cannot be written: No space left on device"
+    assert "chown" not in "".join(said)
+
+
 def test_what_a_stored_backend_must_have(tmp_path):
     ctx = _ctx(tmp_path, [])
     item = Spec("x", ("/x",))
@@ -842,6 +974,8 @@ def test_what_a_stored_backend_must_have(tmp_path):
             getattr(Native(ctx), name)(item)
     with pytest.raises(NotImplementedError):
         Native(ctx)._begin_service(item)
+    with pytest.raises(NotImplementedError):
+        Native(ctx)._place()
     for name in ("_written", "_begin", "_finish"):
         with pytest.raises(NotImplementedError):
             getattr(Stored(ctx), name)()

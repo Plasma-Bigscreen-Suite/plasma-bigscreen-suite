@@ -105,7 +105,7 @@ def place(ctx: Context, source: Path, version: str) -> bool:
 def self_update(ctx: Context) -> int:
     """Move the suite's command to its latest release; exit status 0, 1 (failed) or 3 (integrity)."""
     have = installed(ctx) or __version__
-    bad = list(state.read(_record(ctx)).get("bad") or [])
+    bad = list(state.part(state.read(_record(ctx)), "bad", list))
     try:
         tag = ctx.fetcher.latest_tag(ctx.releases(SUITE_REPO))
     except FetchError as error:

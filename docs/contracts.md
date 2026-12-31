@@ -1417,18 +1417,22 @@ sees it writes no unit file and calls no `systemctl`. It leaves `services.json` 
 - `name` is the component's, or begins with it and a dash. With a `schedule` it is a job. Everything
   but `name` and `program` may be left out; unknown keys are ignored; a wrong value refuses the file.
 - `restart.when`: `on-failure`, `always` or `no`; after `delay` seconds, at most `limit` starts within
-  `within` seconds, then it is `failed`. runit has a pause of its own, one second.
+  `within` seconds, then it is `failed`. runit has a pause of its own, one second. `delay` is at most
+  a day, `within` a week and `limit` a whole number up to 10000.
 - `after`: `session` waits for the graphical session, whose variables it gets, and ends or restarts
   with it; `pipewire` waits for its socket, 30 seconds at most; `network` is only a remark, because
   nothing without root can wait for it: the program is started again when it fails.
 - `schedule`: daily at `at` by the clock on the wall, plus this computer's own share of `spread`
   seconds, always the same one. A time missed while the computer was off or asleep is made up for. It
-  also runs `after_session` seconds after each start of the session.
+  also runs `after_session` seconds after each start of the session. `spread` and
+  `after_session` are at most a day.
 
 The suite starts the services when the installer has ended, and the install fails when one does not
-stay up: each is watched until it has been the same for 3 seconds, 13 at most. One that ends later
-than that after each start is not noticed by `install`; when it reaches its `limit` it is `failed`,
-and `doctor` says so. Whatever a script did with `systemctl --user`, it does with
+stay up, or when a folder of runit's or dinit's cannot be written, which it names with what to do.
+The same command again then starts them. Each is watched until it has been the same for 3 seconds, 13
+at most. One that ends later than that after each start is not noticed by `install`; when it reaches
+its `limit` it is `failed`, and `doctor` says so. Whatever a script did with `systemctl --user`, it
+does with
 
 `bigscreen-suite service enable|disable|start|stop|restart|status|auto-update NAME [on|off] [--json]`
 
@@ -1441,8 +1445,9 @@ come. Once 0 is not enough: a program that keeps ending is active for a moment a
 
 `waiting` is a service that is enabled and starts at the next login, because nobody is logged in now.
 **It is not a failure**, so its status is 0 and an updater keeps the new release; `--json` tells it
-from `active`. Whether that release stays up can only be seen after the login. `failed` and `inactive`
-(stopped, or not enabled) are 3. systemd has no such state; there everything is as it always was.
+from `active`. Whether that release stays up can only be seen after the login. `failed`, `inactive`
+(stopped, or not enabled) and `unknown` (a supervisor that runs and does not answer) are 3. systemd
+has no `waiting`; there everything is as it always was.
 
 **What the suite keeps**, on every backend but systemd: `~/.local/share/bigscreen-suite/services/`
 (a description per service, and `settings.json` with what is enabled), `state/log/<name>.log` (what a
@@ -1456,8 +1461,16 @@ later, SIGKILL, with everything it started. Commands reach it over a Unix socket
 open, in `$XDG_RUNTIME_DIR/bigscreen-suite/`. A second one takes over from the first. A new release of
 the suite is used by the jobs at once and by the supervisor from the next login.
 
+A command finds the running supervisor from any shell of the user: without `XDG_RUNTIME_DIR` it takes
+`/run/user/<uid>`, and `state/running.json` names the folder that is used. What nobody answered is not
+reported as done: when a supervisor runs and cannot be reached, or may run outside this container, the
+command says so, ends with 1 and starts no other. Only when it is certain that none runs is a stop
+done, and a restart of what is enabled left to the next login.
+
 - A full disk or a folder it cannot write ends neither it nor a service: it says what failed, once, in
   its own log, and goes on. When there is no room to keep the lines of a log that is cut, they are lost.
+  The same holds for an error nobody expected, in one service's turn or in a request.
+- A program that even SIGKILL does not end is left after 13 seconds, and its stop or restart is 1.
 - What it runs is noted in `state/running.json`: each program's number, when it began and in which boot.
   When a supervisor was killed, the next one, and `uninstall`, first end the programs that are still
   exactly those, and only then start any. A number that another process has by now is left alone.

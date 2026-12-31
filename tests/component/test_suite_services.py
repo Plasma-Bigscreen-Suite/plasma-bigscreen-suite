@@ -339,6 +339,187 @@ def test_a_shell_that_does_not_see_the_manager_changes_nothing(tv, capsys, name,
     assert record(tv)["service_backend"] == "none"
 
 
+DAMAGED = {
+    "missing": None,
+    "garbage": b"\x00\xffnot json{",
+    "empty": b"",
+    "truncated": b'{"service_backend": "systemd-us',
+    "array": b"[1, 2]",
+    "null": b'{"service_backend": null, "verdicts": null, "programs": null, "results": null, "apps": null}',
+    "lists": b'{"service_backend": ["x"], "service_backend_asked": ["none"], "verdicts": [1], "apps": {}}',
+    "objects": b'{"service_backend": {}, "service_backend_asked": {}, "verdicts": {"plasma-glance": 1}}',
+    "numbers": b'{"service_backend": 5, "service_backend_asked": 5, "verdicts": 5, "results": 5, "apps": 5}',
+    "unknown": b'{"service_backend": "upstart", "service_backend_asked": "upstart"}',
+}
+
+
+def _units(tv) -> dict[str, bytes]:
+    return {path.name: path.read_bytes() for path in tv.ctx.paths.units.iterdir() if path.is_file()}
+
+
+@pytest.mark.parametrize("seen", ["none", "xdg-supervisor"])
+@pytest.mark.parametrize("kind", DAMAGED)
+def test_a_damaged_record_ends_no_command_and_moves_nothing(tv, kind, seen):
+    tv.on("systemd-user")
+    assert run(tv, "install", "--only", "glance") == 0
+    path, damaged = tv.ctx.paths.state / "install.json", DAMAGED[kind]
+    path.unlink() if damaged is None else path.write_bytes(damaged)
+    before = _units(tv)
+    tv.on(seen)
+    for argv, codes in (
+        (["install"], {2}),
+        (["install", "--only", "glance"], {2}),
+        (["status"], {0}),
+        (["status", "--json"], {0}),
+        (["doctor"], {0, 1}),
+        (["maintain"], {0, 1}),
+        (["update", "--only", "glance"], {0}),
+        (["service", "status", "plasma-glance.service"], {0}),
+    ):
+        assert run(tv, *argv) in codes, argv
+        assert tv.ctx.services.name == "systemd-user"
+        assert _units(tv) == before
+    # Where the manager is seen, an install puts the record right.
+    tv.on("systemd-user")
+    assert run(tv, "install", "--only", "glance") == 0
+    assert record(tv)["service_backend"] == "systemd-user"
+    assert isinstance(record(tv)["verdicts"], dict) and _units(tv) == before
+
+
+@pytest.mark.parametrize("recorded", [True, False])
+@pytest.mark.parametrize("value", ["none", "xdg-supervisor", "auto", ""])
+def test_the_variable_moves_nothing_but_an_install(tv, value, recorded):
+    tv.on("systemd-user")
+    assert run(tv, "install", "--only", "glance") == 0
+    if not recorded:
+        kept = {k: v for k, v in record(tv).items() if k != "service_backend"}
+        (tv.ctx.paths.state / "install.json").write_text(json.dumps(kept))
+    before = _units(tv)
+    for seen in ("none", "xdg-supervisor"):
+        tv.on(seen)
+        tv.ctx.system.environ[services.VARIABLE] = value
+        for argv in (
+            ["status"],
+            ["maintain"],
+            ["update"],
+            ["service", "restart", "plasma-glance.service"],
+            ["service", "auto-update", "plasma-glance-update.timer", "off"],
+        ):
+            run(tv, *argv)
+            assert tv.ctx.services.name == "systemd-user", argv
+            assert _units(tv) == before, argv
+            assert record(tv).get("service_backend", "systemd-user") == "systemd-user"
+    calls = len(tv.calls())
+    assert run(tv, "uninstall") == 0
+    assert any("disable --now bigscreen-suite-update.timer" in call for call in tv.calls()[calls:])
+    assert not tv.ctx.paths.units.exists() or _units(tv) == {}
+
+
+# A shell without XDG_RUNTIME_DIR, such as one over ssh.
+
+
+def _supervisor(tv) -> int:
+    return state.read(tv.ctx.paths.state / "running.json").get("supervisor", {}).get("pid", 0)
+
+
+def test_a_shell_without_the_runtime_folder_reaches_the_supervisor(tv):
+    tv.on("xdg-supervisor")
+    assert run(tv, "install", "--only", "glance") == 0
+    first, seen = _supervisor(tv), len(tv.ran())
+    for name in ("XDG_RUNTIME_DIR", "WAYLAND_DISPLAY"):
+        del tv.ctx.system.environ[name]
+    assert run(tv, "service", "status", "plasma-glance.service") == 0
+    assert tv.lines == ["plasma-glance.service: active, enabled (xdg-supervisor)"]
+    assert run(tv, "service", "restart", "plasma-glance.service") == 0
+    assert sessions.until(lambda: len(tv.ran()) == seen + 1), "really restarted"
+    assert run(tv, "service", "stop", "plasma-glance.service") == 0
+    assert run(tv, "service", "status", "plasma-glance.service") == 3
+    assert run(tv, "service", "start", "plasma-glance.service") == 0
+    assert run(tv, "install", "--only", "glance") == 0
+    assert _supervisor(tv) == first, "and it is still the one"
+    assert run(tv, "uninstall") == 0
+    assert sessions.until(lambda: not tv.programs())
+    assert not (Path(tv.env["XDG_RUNTIME_DIR"]) / "bigscreen-suite").exists()
+
+
+def test_nothing_is_called_done_that_nobody_answered(tv):
+    tv.on("xdg-supervisor")
+    assert run(tv, "install", "--only", "glance") == 0
+    path = tv.ctx.paths.state / "running.json"
+    noted = state.read(path)
+    # Seen from a container: the supervisor of this boot has a number that means nothing here.
+    away = {**noted["supervisor"], "id": "elsewhere", "space": noted["supervisor"]["space"] + " away"}
+    for name in ("XDG_RUNTIME_DIR", "WAYLAND_DISPLAY"):
+        del tv.ctx.system.environ[name]
+    state.write(path, {**noted, "supervisor": away})
+    for verb in ("restart", "stop"):
+        assert run(tv, "service", verb, "plasma-glance.service") == 1
+        assert "cannot be reached from here" in tv.text
+    assert run(tv, "service", "status", "plasma-glance.service") == 3
+    assert tv.lines == ["plasma-glance.service: unknown, enabled (xdg-supervisor)"]
+    state.write(path, noted)
+    # It lives and does not answer: no second one is started beside it.
+    tv.ctx.services.ask = lambda do, name="": None
+    tv.ctx.system.environ["XDG_RUNTIME_DIR"] = tv.env["XDG_RUNTIME_DIR"]
+    tv.ctx.system.environ["WAYLAND_DISPLAY"] = tv.env["WAYLAND_DISPLAY"]
+    assert tv.ctx.services._begin() == 1
+    assert tv.ctx.services.restart("plasma-glance.service") == 1
+    fresh(tv)
+    assert tv.ctx.services.ask("status") is not None
+
+
+def test_a_restart_brings_a_killed_supervisor_back(tv):
+    tv.on("xdg-supervisor")
+    assert run(tv, "install", "--only", "glance") == 0
+    _kill_the_supervisor(tv)
+    assert run(tv, "service", "restart", "plasma-glance.service") == 0
+    assert sessions.until(lambda: units(tv, "plasma-glance")[0] == "active")
+    assert run(tv, "service", "disable", "plasma-glance.service") == 0
+    _kill_the_supervisor(tv)
+    assert run(tv, "service", "restart", "plasma-glance.service") == 0, "also one that is not enabled"
+    assert sessions.until(lambda: units(tv, "plasma-glance")[0] == "active")
+    # With nobody logged in: what is enabled waits, and nothing else can be said to be done.
+    _kill_the_supervisor(tv)
+    tv.session.logout()
+    assert run(tv, "service", "stop", "plasma-glance.service") == 0
+    assert sessions.until(lambda: not tv.programs()), "what it left has ended too"
+    assert run(tv, "service", "restart", "plasma-glance.service") == 1
+    assert run(tv, "service", "enable", "plasma-glance.service") == 0
+    assert run(tv, "service", "restart", "plasma-glance.service") == 0
+    assert run(tv, "service", "status", "plasma-glance.service") == 0
+    assert tv.lines == ["plasma-glance.service: waiting, enabled (xdg-supervisor)"]
+
+
+# Folders that cannot be written.
+
+
+@pytest.mark.parametrize("name", ["runit-user", "dinit-user"])
+def test_a_folder_that_cannot_be_written_is_said(tv, name):
+    tv.on(name)
+    folder = tv.root / "service" if name == "runit-user" else tv.ctx.paths.config / "dinit.d"
+    folder.mkdir(parents=True, exist_ok=True)
+    folder.chmod(0o500)
+    try:
+        assert run(tv, "install", "--only", "glance", "--no-auto-update") == 1
+        assert f"plasma-glance: {folder}" in tv.text and "Permission denied" in tv.text
+        assert f"chown {os.getuid()}:{os.getgid()} {folder}" in tv.text
+        assert "then run the same bigscreen-suite install again" in tv.text
+        assert "plasma-glance: failed" in tv.lines
+    finally:
+        folder.chmod(0o700)
+    # The same command again does what it says, and leaves the setting alone.
+    assert run(tv, "install", "--only", "glance") == 0
+    assert "plasma-glance: kept" in tv.lines
+    assert sessions.until(lambda: units(tv, "plasma-glance")[0] == "active")
+    assert not tv.ctx.services.auto_update_enabled(BY_KEY["glance"])
+    folder.chmod(0o500)
+    try:
+        assert run(tv, "uninstall") == 0
+        assert "Permission denied" in tv.text
+    finally:
+        folder.chmod(0o700)
+
+
 def test_components_that_were_there_before_the_suite_say_systemd(tv, capsys):
     tv.ctx.paths.units.mkdir(parents=True)
     (tv.ctx.paths.units / "plasma-glance.service").write_text("[Unit]\n")

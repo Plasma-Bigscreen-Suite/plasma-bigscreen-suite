@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 import re
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
@@ -67,14 +66,19 @@ class Spec:
         return {"schema": SCHEMA, **asdict(self)}
 
 
-def _numbers(at: str, raw: Mapping, names: tuple[str, ...]) -> None:
-    for name in names:
+DAY = 24 * 60 * 60
+MOST = {"delay": DAY, "limit": 10_000, "within": 7 * DAY}
+MOST_OF_SCHEDULE = {"spread": DAY, "after_session": DAY}
+
+
+def _numbers(at: str, raw: Mapping, most: Mapping[str, int]) -> None:
+    for name, limit in most.items():
         value = raw.get(name, 0)
         whole = name == "limit"
         if isinstance(value, bool) or not isinstance(value, int if whole else int | float):
             raise SpecError(f"{at}: {name} must be a {'whole ' if whole else ''}number")
-        if not 0 <= value < math.inf:
-            raise SpecError(f"{at}: {name} must be a number that is not negative")
+        if not 0 <= value <= limit:
+            raise SpecError(f"{at}: {name} must be from 0 to {limit}")
 
 
 def _text(at: str, value) -> str:
@@ -108,11 +112,11 @@ def read(raw) -> Spec:
         _text(f"{at}: {key}", value)
     if not isinstance(after, list) or not all(word in AFTER for word in after):
         raise SpecError(f"{at}: after may hold {', '.join(AFTER)}")
-    _numbers(at, restart, ("delay", "limit", "within"))
+    _numbers(at, restart, MOST)
     if restart.get("when", "no") not in RESTARTS:
         raise SpecError(f"{at}: restart.when must be one of {', '.join(RESTARTS)}")
     if schedule is not None:
-        _numbers(at, schedule, ("spread", "after_session"))
+        _numbers(at, schedule, MOST_OF_SCHEDULE)
         if not CLOCK.fullmatch(str(schedule.get("at", ""))):
             raise SpecError(f"{at}: schedule.at must be a time such as 04:40")
 

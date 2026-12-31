@@ -10,7 +10,7 @@ from pathlib import Path
 
 from ..components import COMPONENTS, Component
 from ..system import Unit
-from . import control, logs, session
+from . import control, logs, running, session
 from . import spec as specs
 from .base import MISSING, SHIPPED, Backend
 from .spec import Spec, SpecError
@@ -36,6 +36,7 @@ class Stored(Backend):
     updates = "supervisor"
     settle = SETTLE
     login = ""  # the suite's command the desktop's autostart runs
+    patience = 10.0  # seconds a supervisor gets to answer after it was started
 
     def __init__(self, ctx) -> None:
         super().__init__(ctx)
@@ -76,7 +77,18 @@ class Stored(Backend):
         return (None if spec is None or (kind == "timer" and not spec.schedule) else spec), kind == "timer"
 
     def ask(self, do: str, name: str = "") -> dict | None:
-        return control.ask(self.runtime, do, name)
+        return control.ask(running.where(self.ctx.paths.state) or self.runtime, do, name)
+
+    def _quit(self) -> bool:
+        """End the supervisor and wait until it has; False when none answers."""
+        if self.ask("quit") is None:
+            return False
+        until = time.monotonic() + self.patience * 2
+        while running.where(self.ctx.paths.state) or self.ask("status") is not None:
+            if time.monotonic() >= until:
+                break
+            time.sleep(0.1)
+        return True
 
     def _job(self, spec: Spec) -> str:
         tasks = (self.ask("status") or {}).get("tasks", {})
@@ -275,12 +287,14 @@ class Stored(Backend):
         raise NotImplementedError
 
     def remove_suite(self) -> None:
+        used = running.where(self.ctx.paths.state) or self.runtime
         for spec in self.store.specs().values():
             self._drop(spec)
         self._finish()
         self.entry.unlink(missing_ok=True)
         self.store.remove()
-        shutil.rmtree(self.runtime, ignore_errors=True)
+        for folder in {used, self.runtime}:
+            shutil.rmtree(folder, ignore_errors=True)
 
     def created(self) -> bool:
         return self.store.folder.exists() and self.entry.exists() and self._made()

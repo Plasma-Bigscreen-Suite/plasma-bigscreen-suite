@@ -7,6 +7,7 @@ desktop (runit, dinit) do not know its variables, so the desktop's autostart han
 
 from __future__ import annotations
 
+import contextlib
 import os
 from collections.abc import Mapping
 from pathlib import Path
@@ -15,14 +16,22 @@ from .. import state
 from ..paths import NAME
 
 FILE = "session.json"
+LOGINS = Path("/run/user")
 # A shell's own bookkeeping, and what would make a service believe systemd or a terminal runs it.
 NOT_HANDED_OVER = ("_", "SHLVL", "PWD", "OLDPWD", "TERM", "INVOCATION_ID", "JOURNAL_STREAM", "NOTIFY_SOCKET")
 
 
 def runtime(environ: Mapping[str, str], fallback: Path) -> Path:
-    """The folder for sockets and what must not outlive the login; in `fallback` without one."""
+    """The folder for sockets and what must not outlive the login. A shell that does not name it (over
+    ssh, from cron) finds the one every login has, as the probe does; in `fallback` without one."""
     named = environ.get("XDG_RUNTIME_DIR", "")
-    return Path(named) / NAME if named.startswith("/") else fallback / "run"
+    if named.startswith("/"):
+        return Path(named) / NAME
+    login = LOGINS / str(os.getuid())
+    with contextlib.suppress(OSError):
+        if login.is_dir() and login.stat().st_uid == os.getuid():
+            return login / NAME
+    return fallback / "run"
 
 
 def private(folder: Path) -> Path:

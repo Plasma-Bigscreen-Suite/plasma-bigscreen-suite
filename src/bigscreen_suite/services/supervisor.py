@@ -17,6 +17,7 @@ import contextlib
 import fcntl
 import hashlib
 import json
+import math
 import os
 import select
 import signal
@@ -36,6 +37,7 @@ from .store import Store
 
 ACTIVE, INACTIVE, FAILED = "active", "inactive", "failed"
 STOPPING = 10  # seconds between asking a program to end and ending it
+LEAVE = 3  # and until one that cannot be ended is left
 PIPEWIRE = 30  # seconds a service waits for PipeWire before it is started without
 LOOK = 5  # seconds: how soon the end of the session is noticed
 TRIM = 60
@@ -108,25 +110,28 @@ class Supervisor:
         self.trim_at = monotonic() + TRIM
         self.troubles: set[str] = set()
         self.stamps = {
-            name: at for name, at in state.read(records / "jobs.json").items() if isinstance(at, int | float)
+            name: at
+            for name, at in state.read(records / "jobs.json").items()
+            if isinstance(at, int | float) and math.isfinite(at)
         }
         self.load()
 
     # What goes wrong around it: a full disk must not end the services.
 
     def say(self, text: str) -> None:
-        with contextlib.suppress(OSError):
+        with contextlib.suppress(OSError, ValueError):  # ValueError: its output was closed
             self.out(text)
 
     @contextlib.contextmanager
     def surviving(self, what: str) -> Iterator[None]:
-        """An error of the system's in the block ends the block. It is said once, and again only
+        """An error in the block ends the block and nothing else. It is said once, and again only
         after it was over."""
         try:
             yield
-        except OSError as error:
+        except Exception as error:
             if what not in self.troubles:
-                self.say(f"{what} failed, and goes on: {error}")
+                kind = "" if isinstance(error, OSError) else f"{type(error).__name__}: "
+                self.say(f"{what} failed, and goes on: {kind}{error}")
             self.troubles.add(what)
         else:
             self.troubles.discard(what)
@@ -134,7 +139,9 @@ class Supervisor:
     def _note(self) -> None:
         tasks = [*self.leaving.items(), *self.tasks.items()]
         with self.surviving("noting what runs"):
-            running.record(self.records, {n: t.process.pid for n, t in tasks if t.process is not None})
+            running.record(
+                self.records, {n: t.process.pid for n, t in tasks if t.process is not None}, self.folder
+            )
 
     # What is to run.
 
@@ -190,15 +197,22 @@ class Supervisor:
             for log in sorted((self.records / "log").glob("*.log")):
                 with self.surviving(f"cutting {log.name}"):
                     logs.trim(log)
-        for task in self.tasks.values():
-            if task.spec.schedule and task.process is None and not task.wanted and self._due(task):
-                self.want(task)
-            if task.wanted and task.process is None and task.spec.name not in self.leaving:
-                if now >= task.at and self._ready(task, now):
-                    self._start(task)
-                else:
-                    soon = min(soon, max(0.05, task.at - now) if now < task.at else 0.5)
+        for name, task in self.tasks.items():
+            with self.surviving(f"looking after {name}"):
+                soon = min(soon, self._look_after(task, now))
         return soon
+
+    def _look_after(self, task: Task, now: float) -> float:
+        if task.spec.schedule and task.process is None and not task.wanted and self._due(task):
+            self.want(task)
+        if not task.wanted or task.process is not None or task.spec.name in self.leaving:
+            return LOOK
+        if now < task.at:
+            return max(0.05, task.at - now)
+        if not self._ready(task, now):
+            return 0.5
+        self._start(task)
+        return LOOK
 
     def _due(self, task: Task) -> bool:
         spec, wall = task.spec, self.clock()
@@ -228,8 +242,13 @@ class Supervisor:
             return True
         return session.pipewire(self._environment(task.spec))
 
+    def _handed_over(self) -> dict[str, str]:
+        """By a login that may have made the runtime folder after this was started."""
+        later = session.runtime(self.environ, self.records)
+        return session.handed_over(self.folder) or session.handed_over(later)
+
     def _environment(self, spec: Spec) -> dict[str, str]:
-        handed = session.handed_over(self.folder) if self.timers_only else {}
+        handed = self._handed_over() if self.timers_only else {}
         return {**self.environ, **handed, **spec.environment}
 
     def _start(self, task: Task) -> None:
@@ -305,6 +324,8 @@ class Supervisor:
             if do != "start":
                 self.halt(task)
                 self._wait(task)
+                if task.process is not None:
+                    return {"ok": False}
             if do != "stop" and task.process is None:
                 self.want(task)
                 self.step()
@@ -317,9 +338,14 @@ class Supervisor:
         }
 
     def _wait(self, *tasks: Task) -> None:
-        """Until they have ended: asked first, and made to after STOPPING seconds."""
+        """Until they have ended: asked first, and made to after STOPPING seconds. One that even that
+        does not end, because it may not be signalled or hangs in the kernel, is left."""
         left = [task for task in tasks if task.process is not None]
+        until = self.monotonic() + STOPPING + LEAVE
         while left:
+            if self.monotonic() >= until:
+                self.say(f"{', '.join(task.spec.name for task in left)} does not end; left running")
+                return
             for task in left:
                 if self.monotonic() >= task.kill_at:
                     self._signal(task, signal.SIGKILL)
@@ -352,7 +378,8 @@ class Supervisor:
                 if waker in ready:
                     waker.recv(4096)
                 if server in ready:
-                    self._serve_one(server)
+                    with self.surviving("answering a request"):
+                        self._serve_one(server)
         finally:
             signal.set_wakeup_fd(before)
             self.end()
@@ -367,9 +394,9 @@ class Supervisor:
 
 
 @contextlib.contextmanager
-def alone(folder: Path, patience: float = TAKE_OVER):
-    """Hold the supervisor's lock. One left from an earlier session is asked to end first; yields
-    False when it does not."""
+def alone(folder: Path, patience: float = TAKE_OVER, end: bool = True):
+    """Hold the supervisor's lock. One left from an earlier session is asked to end first (`end`);
+    yields False when it does not."""
     fd = os.open(folder / "supervisor.lock", os.O_RDWR | os.O_CREAT, 0o600)
     until = time.monotonic() + patience
     asked = held = False
@@ -379,7 +406,7 @@ def alone(folder: Path, patience: float = TAKE_OVER):
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 held = True
             except BlockingIOError:
-                if not asked:
+                if end and not asked:
                     asked = control.ask(folder, "quit") is not None
                 if time.monotonic() >= until:
                     break
@@ -428,6 +455,7 @@ def supervise(ctx, timers_only: bool = False) -> int:
             with supervisor.surviving("ending what an earlier supervisor left"):
                 for name in running.end_left(ctx.paths.state, STOPPING):
                     supervisor.say(f"{name}: an earlier supervisor was killed and left it running; ended")
+            supervisor._note()  # from now on every shell finds it
             supervisor.serve(server)
         finally:
             server.close()

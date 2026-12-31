@@ -81,7 +81,7 @@ def uninstall(ctx: Context, only: str | None) -> int:
     code = 0
     with ctx.locked():
         record = state.read(ctx.paths.state / "install.json")
-        ours = record.get("apps", [])
+        ours = state.part(record, "apps", list)
         chosen = choose(only) if only else Selection(choose().components, [a for a in APPS if a.key in ours])
         for app in reversed(chosen.apps):
             if app.installed(ctx) is None:

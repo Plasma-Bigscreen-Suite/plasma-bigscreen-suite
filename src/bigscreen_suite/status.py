@@ -23,7 +23,7 @@ def _updates(unit, automatic: bool) -> str:
 
 def collect(ctx: Context) -> dict:
     rows = []
-    verdicts = state.read(ctx.paths.state / "install.json").get("verdicts", {})
+    verdicts = state.part(state.read(ctx.paths.state / "install.json"), "verdicts", dict)
     for component in COMPONENTS:
         have = component.installed(ctx.paths)
         pin = ctx.versions.repositories[component.repo].version
@@ -38,7 +38,7 @@ def collect(ctx: Context) -> dict:
                 result=last.result,
                 staged=f"{last.staged} ({last.reason})" if last.staged and last.reason else last.staged,
             )
-            row["verdict"] = verdicts.get(component.repo, {}).get("state")  # at the last install
+            row["verdict"] = state.part(verdicts, component.repo, dict).get("state")  # at the last install
         rows.append(row)
     record = state.read(ctx.paths.state / "update.json")
     timer = ctx.services.unit(TIMER)

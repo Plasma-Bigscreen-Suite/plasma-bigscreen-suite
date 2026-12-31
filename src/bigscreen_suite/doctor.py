@@ -252,7 +252,7 @@ def _suite(ctx: Context, found: Findings) -> None:
             kind="command",
             fix=[enable],
         )
-    bad = state.read(ctx.paths.state / "update.json").get("bad")
+    bad = state.part(state.read(ctx.paths.state / "update.json"), "bad", list)
     if bad:
         found.add(
             WARNING,

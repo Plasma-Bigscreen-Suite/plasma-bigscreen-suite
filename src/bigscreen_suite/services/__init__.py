@@ -54,8 +54,8 @@ def choose(facts: Mapping) -> str:
 
 def asked(ctx) -> str:
     """The backend the owner named, now or at an earlier install; "" when there is none ("auto"
-    takes it back)."""
-    name = ctx.system.environ.get(VARIABLE) or _record(ctx).get("service_backend_asked", "")
+    takes it back). What the record names wrongly is as good as nothing."""
+    name = ctx.system.environ.get(VARIABLE) or _recorded(ctx, "service_backend_asked")
     if name in ("", "auto"):
         return ""
     if name not in BACKENDS:
@@ -63,8 +63,10 @@ def asked(ctx) -> str:
     return name
 
 
-def _record(ctx) -> dict:
-    return state.read(ctx.paths.state / "install.json")
+def _recorded(ctx, name: str) -> str:
+    """The backend install.json has under `name`; "" for none, and for what is no backend."""
+    value = state.part(state.read(ctx.paths.state / "install.json"), name, str)
+    return value if value in BACKENDS else ""
 
 
 def find(ctx) -> Backend:
@@ -105,8 +107,7 @@ def settle(ctx) -> Backend:
 def previous(ctx) -> Backend | None:
     """The backend that an installation here was made with; None without one. Releases before the
     record existed knew systemd only."""
-    name = _record(ctx).get("service_backend")
-    if name in BACKENDS:
+    if name := _recorded(ctx, "service_backend"):
         return BACKENDS[name](ctx)
     systemd = Systemd(ctx)
     return systemd if systemd.created() or systemd.serves() else None

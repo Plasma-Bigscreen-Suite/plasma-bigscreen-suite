@@ -42,11 +42,17 @@ def plan(ctx: Context, chosen: Selection, auto_update: bool) -> None:
 
 
 def install_component(
-    ctx: Context, component: Component, auto_update: bool, moving: bool = False, made: dict | None = None
+    ctx: Context,
+    component: Component,
+    auto_update: bool,
+    moving: bool = False,
+    made: dict | None = None,
+    again: bool = False,
 ) -> str:
     """Install one component; returns "installed", "kept", "failed", or that it waits for root
     steps or a release the suite can check. `moving`: its services were left behind with another
-    service manager. `made` is told where its compiled programs came from."""
+    service manager. `made` is told where its compiled programs came from. `again`: the last install
+    could not start its services, so that is tried once more."""
     pin = ctx.versions.repositories[component.repo]
     have = component.installed(ctx.paths)
     if have is not None and moving and not (have == pin.version and ctx.services.needs_installer(component)):
@@ -62,6 +68,8 @@ def install_component(
         ctx.out(
             f"{component.repo} {have} is already installed; left as it is (its own updater keeps it current)."
         )
+        if again and not ctx.services.needs_installer(component):
+            return "kept" if ctx.services.adopt(component, auto_update) else "failed"
         return "kept"
     if pin.entry is None:
         ctx.out(
@@ -193,10 +201,12 @@ def install(
         elif program is not None and not selfupdate.place(ctx, program, __version__):
             return 1
         settings = move(ctx, chosen)
+        failed: set[str] = set()  # by the last install; systemd's units are their installers' work
         if ctx.services.name != services.Systemd.name:
             # Known from here on: the components' installers ask for it, and so does whoever
             # clears up after an install that was cut off.
             record = state.read(ctx.paths.state / "install.json")
+            failed = {n for n, r in state.part(record, "results", dict).items() if r == "failed"}
             state.write(ctx.paths.state / "install.json", {**record, "service_backend": ctx.services.name})
         ctx.services.prepare()
         results, verdicts, made = {}, {}, {}
@@ -206,8 +216,11 @@ def install(
             moving = have and settings is not None
             # Moving is no reason to turn on what was turned off.
             automatic = auto_update and (settings or {}).get(component.timer, True)
+            again = have and component.repo in failed
+            if again and not ctx.services.unit(component.timer).missing:
+                automatic = auto_update and ctx.services.auto_update_enabled(component)
             result = _refused(ctx, chosen, component, have) or install_component(
-                ctx, component, automatic, moving, made
+                ctx, component, automatic, moving, made, again
             )
             if result == advice.NOT_HERE and (component.repo in chosen.named or not ctx.enforce):
                 result = "failed"
@@ -219,16 +232,17 @@ def install(
         units = ctx.services.install_suite(auto_update)
         record = state.read(ctx.paths.state / "install.json")
         judged = advice.record(ctx, verdicts)
-        record["verdicts"] = {**record.get("verdicts", {}), **judged["verdicts"]}
-        record["programs"] = {**record.get("programs", {}), **made}
+        record["verdicts"] = {**state.part(record, "verdicts", dict), **judged["verdicts"]}
+        record["programs"] = {**state.part(record, "programs", dict), **made}
         record["probe"] = judged["probe"]
         record["service_backend"] = ctx.services.name
         if services.VARIABLE in ctx.system.environ:
             record["service_backend_asked"] = services.asked(ctx)
         record.update(at=state.now(), auto_update=auto_update, suite=__version__)
-        record["results"] = {**record.get("results", {}), **results}
+        record["results"] = {**state.part(record, "results", dict), **results}
         # The applications the suite installed: a plain `uninstall` removes these and no others.
-        ours = {*record.get("apps", []), *(a.key for a in chosen.apps if results[a.key] == apps.INSTALLED)}
+        now = {a.key for a in chosen.apps if results[a.key] == apps.INSTALLED}
+        ours = {*(key for key in state.part(record, "apps", list) if isinstance(key, str)), *now}
         record["apps"] = sorted(ours)
         state.write(ctx.paths.state / "install.json", record)
     ctx.out("")

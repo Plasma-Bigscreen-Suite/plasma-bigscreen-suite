@@ -42,14 +42,25 @@ def identity(pid: int, proc: Path = Path("/proc")) -> str:
     return "" if status.startswith("Z") else began.strip()
 
 
+def space(proc: Path = Path("/proc")) -> str:
+    """Where process numbers mean the same: this boot, and in it a container's own numbers. "" where
+    that cannot be told."""
+    try:
+        boot = (proc / "sys/kernel/random/boot_id").read_text().strip()
+        return f"{boot} {(proc / 'self/ns/pid').readlink()}"
+    except OSError:
+        return ""
+
+
 def _entry(pid: int) -> dict:
     return {"pid": pid, "id": identity(pid)}
 
 
-def record(folder: Path, programs: Mapping[str, int]) -> None:
-    """Note this supervisor and what it runs, by name."""
+def record(folder: Path, programs: Mapping[str, int], runtime: Path) -> None:
+    """Note this supervisor, the runtime folder it is asked through, and what it runs, by name."""
     found = {name: _entry(pid) for name, pid in programs.items() if pid > 0}
-    state.write(folder / FILE, {"supervisor": _entry(os.getpid()), "programs": found})
+    me = {**_entry(os.getpid()), "space": space(), "folder": str(runtime)}
+    state.write(folder / FILE, {"supervisor": me, "programs": found})
 
 
 def _still(entry) -> bool:
@@ -58,6 +69,22 @@ def _still(entry) -> bool:
         return False
     pid = entry.get("pid")
     return isinstance(pid, int) and pid > 1 and identity(pid) == entry["id"]
+
+
+def where(folder: Path) -> Path | None:
+    """The runtime folder of the supervisor that runs now, whatever this shell's is."""
+    noted = state.part(state.read(folder / FILE), "supervisor", dict)
+    named = state.part(noted, "folder", str)
+    return Path(named) if named and _still(noted) else None
+
+
+def away(folder: Path) -> bool:
+    """Whether the supervisor that was noted may run where this shell cannot see it: in this boot,
+    outside or inside a container."""
+    noted = state.part(state.read(folder / FILE), "supervisor", dict)
+    boot, _, numbers = state.part(noted, "space", str).partition(" ")
+    here, _, ours = space().partition(" ")
+    return boot == here and numbers != ours
 
 
 def _signal(entry: dict, number: int) -> None:

@@ -13,7 +13,7 @@ import shutil
 
 import pytest
 
-from .support.builds import Builds, branch_builds
+from .support.builds import Builds, branch_builds, line
 from .support.television import Television
 
 REPOSITORIES = ("bigscreen-bridge", "plasma-glance", "plasma-ambient", "plasma-assist", "bigscreen-remote")
@@ -28,6 +28,7 @@ def pytest_report_header(config):
 
 
 BUILT: dict = {}
+RECORDS: list[dict] = []
 
 
 @pytest.fixture(scope="session")
@@ -37,13 +38,15 @@ def built():
             pytest.fail("needs dbus-daemon")
         pytest.skip("needs dbus-daemon")
     builds = Builds()
+    builds.records = RECORDS
     BUILT.update({name: builds.get(name) for name in REPOSITORIES})
     return BUILT
 
 
 def pytest_terminal_summary(terminalreporter):
-    for name, item in BUILT.items():
-        terminalreporter.write_line(f"cross: built {name} {item.ref} at {item.commit}")
+    for record in RECORDS:
+        if "seconds" in record:  # else its build failed, and the tests' errors say how
+            terminalreporter.write_line(line(record))
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)

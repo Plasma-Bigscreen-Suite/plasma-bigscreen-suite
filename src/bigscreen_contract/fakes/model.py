@@ -9,8 +9,9 @@ from __future__ import annotations
 import json
 import time
 from collections import OrderedDict
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
+from typing import Any, Protocol
 
 from .. import spec
 from ..spec import ComponentSpec
@@ -59,10 +60,32 @@ def parse_request(text: str, limit: int = spec.MAX_REQUEST_BYTES) -> tuple[str, 
     return request_id, request
 
 
+# Whether the request that is being carried out comes from a person: section 2 counts every D-Bus client
+# but the bridge as one. The adapter sets it for each call; without a bus nobody is a person.
+FROM_PERSON: ContextVar[bool] = ContextVar("from_person", default=False)
+
+
+class InterruptionPort(Protocol):
+    """The bridge's `Interruptions` interface (section 5); None from a call means no hold."""
+
+    output: str  # after a take: "free", "busy" or "unknown" (section 5, "Taking the sound")
+
+    # `wanted` says whether what asked is still active; `adopt` is offered the id of a late reply.
+    def take(
+        self, owner: str, reason: str, wanted: Callable[[], bool], adopt: Callable[[str], bool]
+    ) -> Awaitable[str | None]: ...
+    def guard(self, owner: str, reason: str) -> Awaitable[str | None]: ...
+    def end(self, interruption: str) -> Awaitable[None]: ...
+    def released(self) -> Awaitable[None]: ...  # what asked has ended
+    def reconcile(self, owner: str) -> Awaitable[bool]: ...
+
+
 class ComponentModel:
     """Section 1 for any component; subclasses implement `handle` and the extra state."""
 
     MAX_REQUEST_BYTES = spec.MAX_REQUEST_BYTES
+    INTERRUPTS: frozenset[str] = frozenset()  # commands carried out while the bridge is asked
+    FEATURES: tuple[str, ...] = ()  # get_state has `features` only when there are any
 
     # Subclasses set their own attributes before calling this __init__: it reads get_state().
 
@@ -73,11 +96,21 @@ class ComponentModel:
         version: str = "0.0.0+fake",
         clock: Callable[[], float] = time.monotonic,
         wall: Callable[[], float] = time.time,
+        interruptions: InterruptionPort | None = None,
     ) -> None:
         self.spec = component
         self.version = version
         self.clock = clock
         self.wall = wall
+        self.interruptions = interruptions
+        self.hold: str | None = None  # the id `take_sound` got
+        self.pending_ends: list[str] = []
+        self.asker: object | None = None  # stands for what took the sound, until it ends
+        self.over = False  # it has ended, and `settle` has not told the port yet
+        self.taking = False  # the bridge was asked for the sound and has not answered
+        self.abandoned = False  # stopped while it was asked: map nothing, say nothing
+        # What the bus does not show: ("surface" | "sound", time.monotonic()). For tests only.
+        self.journal: list[tuple[str, float]] = []
         self.ready = True
         self.locked = False
         self.forced_state: str | None = None
@@ -101,17 +134,83 @@ class ComponentModel:
         raise Refusal("unsupported", f"{command} is not implemented")
 
     async def settle(self) -> None:
-        """Finish what timers left to do on the bus (the adapter calls it after `advance`)."""
+        """Send the `End` calls owed, each id once; called after the focus has been given back and
+        by the adapter after `advance`."""
+        while self.pending_ends:
+            interruption = self.pending_ends.pop(0)
+            if self.interruptions is not None:
+                await self.interruptions.end(interruption)
+        if self.over and self.may_reconcile():
+            self.over = False
+            if self.interruptions is not None:
+                await self.interruptions.released()
+
+    def may_reconcile(self) -> bool:
+        """Whether ending an older interruption now cannot resume the film under what is on screen."""
+        return True
 
     def on_lock(self) -> None:
         """Called when the session becomes locked."""
+
+    async def select(self, ref: str) -> bool:
+        """A person presses Select on `ref` of a card (section 2); whether that was delivered."""
+        raise ValueError(f"{self.spec.key} has no card with this ref")
 
     def reset(self) -> None:
         """Back to the quiet state (the Testing interface's Reset)."""
         self.forced_state = None
         self._fail.clear()
         self._timers.clear()
+        self.journal.clear()
+        self.abandon()
+        self.give_back()
         self.changed()
+
+    # --- taking the sound (section 5), for a component with one interruption at a time ---------
+
+    async def take_sound(self, reason: str) -> None:
+        """Ask for the sound output and wait for the answer; go on whatever it is."""
+        self.abandoned = False
+        if self.interruptions is not None:
+            asker = self.asker = object()
+            taking = self.interruptions.take(
+                self.spec.key, reason, lambda: not self.abandoned, lambda late: self._adopt(asker, late)
+            )
+            self.hold = await self.asking(taking)
+
+    def _adopt(self, asker: object, interruption: str) -> bool:
+        """A reply after the deadline: hold it when what asked is still active."""
+        if asker is not self.asker:
+            return False
+        self.hold = interruption
+        return True
+
+    async def asking(self, answer: Awaitable[str | None]) -> str | None:
+        """Wait for the bridge; `INTERRUPTS` and a lock may call `abandon` meanwhile."""
+        self.taking, self.abandoned = True, False
+        try:
+            return await answer
+        finally:
+            self.taking = False
+
+    def abandon(self) -> None:
+        """What the bridge is being asked for is no longer wanted; nothing otherwise."""
+        if self.taking:
+            self.abandoned = True
+
+    def give_back(self) -> None:
+        """Owe the `End` of what is held; `settle` sends it."""
+        if self.hold is not None:
+            self.pending_ends.append(self.hold)
+            self.hold = None
+        self.asker, self.over = None, True
+
+    def sound(self) -> str | None:
+        """What the take that is held said about the sound output; None when none is held."""
+        return self.interruptions.output if self.interruptions and self.hold else None
+
+    def log(self, event: str) -> None:
+        self.journal.append((event, time.monotonic()))
 
     # --- section 1 -----------------------------------------------------------------------------
 
@@ -130,6 +229,8 @@ class ComponentModel:
             "ready": self.ready,
             "state": self.state,
             "capabilities": self.capabilities(),
+            **({"features": list(self.FEATURES)} if self.FEATURES else {}),
+            **({"sound": self.sound()} if spec.SOUND_TAKEOVER in self.FEATURES else {}),
             **self.extra_state(),
         }
 
@@ -168,6 +269,8 @@ class ComponentModel:
             raise Refusal(self._fail.pop(command), f"{command} failed on request")
         if command == "get_state":
             return self.get_state()
+        if self.taking and command in self.INTERRUPTS:
+            return await self.handle(command, arguments)
         if self._running is not None:
             raise Refusal("busy", f"{self._running} is still running")
         self._running = command

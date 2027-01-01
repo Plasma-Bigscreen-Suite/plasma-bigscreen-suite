@@ -50,7 +50,8 @@ src/bigscreen_contract/
   launch.py      Launcher: start a component process, wait for its name, stop it
   client.py      Target: Execute, properties and signals of one component
   registry.py    @check, run_check(), select(): the checks as plain async functions
-  checks/        section 1 (common.py) and the per-component tables (glance, ambient, assist)
+  checks/        section 1 (common.py) and the per-component tables (glance, ambient, assist);
+                 takeover.py: what their checks of "Who takes the sound" (section 5) share
   plugin.py      the pytest plugin; suite/test_contract.py is the one parametrized test
   cli.py         bigscreen-contract check | list | fake
   fakes/         the reference components (pure models + a dbus-next adapter) and their peers

@@ -168,6 +168,24 @@ class Runit(Native):
     def _sv(self, verb: str, spec: Spec) -> int:
         return self.ctx.system.quiet(["sv", "-w", "10", verb, str(self._folder(spec))])
 
+    def _up(self, spec: Spec) -> int:
+        """Have it started; done as soon as runsv has taken it, whatever becomes of the program: that
+        is judged afterwards, as with the other backends. Without `-w`, with which sv waits after
+        every verb: it looks now and then until it sees the program run, and may miss one that ends
+        at once each time."""
+        folder = str(self._folder(spec))
+        if self.ctx.system.quiet(["sv", "up", folder]) != 0:
+            return 1
+        until = time.monotonic() + self.patience
+        while True:
+            said = self.ctx.system.output(["sv", "status", folder]) or ""
+            # Its `ended` file is there when it ran and has ended for good already.
+            if said.startswith(("run:", "finish:")) or "want up" in said or self._ends(spec).exists():
+                return 0
+            if time.monotonic() >= until:
+                return 1
+            time.sleep(0.1)
+
     def _ours(self, spec: Spec) -> bool:
         link = self._watched() / spec.name
         return link.is_symlink() and link.readlink() == self._folder(spec)
@@ -197,7 +215,7 @@ class Runit(Native):
             if time.monotonic() >= until:
                 return 1
             time.sleep(0.1)
-        return self._sv("up", spec)
+        return self._up(spec)
 
     @staticmethod
     def _script(path: Path, command: str) -> None:
@@ -237,11 +255,10 @@ class Runit(Native):
 
     def _begin_service(self, spec: Spec) -> int:
         # After a stop and a start, not sv's restart: `ended` would keep a program down that ends well
-        # when it is told to. `up` does not wait as `start` does, which fails for a program that ends at
-        # once: whether it stays up is judged afterwards, as with the other backends.
+        # when it is told to.
         self._ends(spec).unlink(missing_ok=True)
         self._starting(spec)
-        return self._sv("up", spec)
+        return self._up(spec)
 
     def _stop(self, spec: Spec) -> int:
         return self._sv("stop", spec) if self._ours(spec) else 0

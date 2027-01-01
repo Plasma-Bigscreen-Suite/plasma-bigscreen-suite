@@ -23,6 +23,7 @@ import signal
 import socket
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -31,15 +32,20 @@ from dbus_next.aio import MessageBus
 
 from bigscreen_contract.bus import PrivateBus, child_environment
 from bigscreen_contract.client import Target
+from bigscreen_contract.fakes.bridge import FakeBridge
 from bigscreen_contract.fakes.mpris import FakePlayer
 from bigscreen_contract.fakes.screensaver import FakeScreenSaver
+from bigscreen_contract.fakes.service import own
 from bigscreen_contract.launch import Launcher, name_owner
 from bigscreen_contract.spec import SPECS
 
 from .builds import Built
+from .calls import BridgeCalls
 from .camera import CameraServer
 from .ha import FakeHomeAssistant
+from .keys import Keyboard
 from .kwin import FakeKWin
+from .stremio import WINDOW, FakeStremio
 
 HERE = Path(__file__).resolve().parent
 BIN = HERE / "bin"
@@ -62,6 +68,26 @@ def free_port() -> int:
         return probe.getsockname()[1]
 
 
+class SilentPlayer:
+    """`asked` is when it was asked for its state (`time.time()`); it never answers anything."""
+
+    def __init__(self, bus: MessageBus) -> None:
+        self.bus = bus
+        self.asked: list[float] = []
+        bus.add_message_handler(self._ignore)
+
+    def _ignore(self, message: Message) -> bool:
+        if message.message_type != MessageType.METHOD_CALL:
+            return False
+        if message.member == "GetAll" and message.body == ["org.mpris.MediaPlayer2.Player"]:
+            self.asked.append(time.time())
+        return True  # else dbus-next would answer with an error
+
+    def leave(self) -> None:
+        """Everyone who waits for an answer gets an error from the bus."""
+        self.bus.disconnect()
+
+
 class Television:
     def __init__(self, built: dict[str, Built]) -> None:
         self.built = built
@@ -79,7 +105,11 @@ class Television:
         self.screensaver: FakeScreenSaver | None = None
         self.kwin: FakeKWin | None = None
         self.fifo = self.root / "ambient-idle"
+        self.keyboard: Keyboard | None = None  # Glance's, see `plug_in`
+        self.bridge_environment: dict[str, str] = {}
+        self.launch = self.root / "launch"  # a pipe, see `install`
         self.assist_scenario: dict[str, Any] = {}  # fields of Assist's tests.fake_ha.Behaviour
+        self.assist_environment: dict[str, str] = {}  # of Assist's stub audio tools (STUB_PLAY_EXIT, ...)
 
     # --- environment --------------------------------------------------------------------------
 
@@ -91,12 +121,12 @@ class Television:
                 "PATH": f"{BIN}{os.pathsep}{self.python_folder()}",
                 "DBUS_SYSTEM_BUS_ADDRESS": self.system.address,
                 "CROSS_STUB_LOG": str(self.root / "stubs.log"),
+                "QT_FORCE_STDERR_LOGGING": "1",  # into the component's log, not the machine's journal
                 **(extra or {}),
             },
         )
         home = Path(env["HOME"])
-        # Every program writes only inside this television's folder (AGENT_RULES: private HOME and
-        # XDG folders); refuse to start anything otherwise.
+        # Every program writes only inside this television's folder; refuse to start anything otherwise.
         for variable in FOLDERS:
             assert Path(env[variable]).resolve().is_relative_to(self.root.resolve()), variable
         assert "WAYLAND_DISPLAY" not in env and "DISPLAY" not in env and home.is_dir()
@@ -149,7 +179,7 @@ class Television:
 
     async def start_bridge(self) -> None:
         bridge = self.built["bigscreen-bridge"]
-        env = self.environment()
+        env = self.environment(self.bridge_environment)
         folder = Path(env["XDG_CONFIG_HOME"]) / "bigscreen-bridge"
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
         config = folder / "config.json"
@@ -175,7 +205,7 @@ class Television:
     def component_command(self, name: str) -> tuple[list[str], dict[str, str]]:
         built = self.built[REPOSITORY[name]]
         if name == "glance":
-            env = self.environment()
+            env = self.environment(self.keyboard.environment if self.keyboard else None)
             folder = Path(env["XDG_CONFIG_HOME"]) / "plasma-glance"
             folder.mkdir(parents=True, exist_ok=True)
             (folder / "settings.json").write_text(json.dumps({"trusted_origins": [self.camera.origin]}))
@@ -191,13 +221,23 @@ class Television:
         # Assist with its own test doubles (support/assist_launch.py): its fake Home Assistant for
         # the voice pipeline and its stub audio tools, so nothing records or plays.
         env = self.environment(
-            {"PYTHONPATH": str(built.source), "CROSS_ASSIST_SCENARIO": json.dumps(self.assist_scenario)}
+            {
+                "PYTHONPATH": str(built.source),
+                "CROSS_ASSIST_SCENARIO": json.dumps(self.assist_scenario),
+                **self.assist_environment,
+            }
         )
         return [str(built.paths["python"]), str(HERE / "assist_launch.py")], env
 
     async def start_component(self, name: str) -> Launcher:
         argv, env = self.component_command(name)
         return await self._launch(name, argv, env, NAMES[name])
+
+    async def start_fake_glance(self) -> Launcher:
+        """The kit's reference Glance in place of the real one."""
+        argv = [sys.executable, "-m", "bigscreen_contract", "fake", "glance", "--session"]
+        argv += ["--trusted-origin", self.camera.origin]
+        return await self._launch("glance", argv, self.environment(), NAMES["glance"])
 
     async def stop(self, key: str) -> int:
         return await self.processes.pop(key).stop()
@@ -209,6 +249,108 @@ class Television:
         with contextlib.suppress(ProcessLookupError):
             os.killpg(launcher.process.pid, signal.SIGKILL)
         await launcher.process.wait()
+
+    def freeze(self, key: str) -> None:
+        """SIGSTOP: the process stays on the bus and answers nothing, as on a television that hangs."""
+        self._signal(key, signal.SIGSTOP)
+
+    def thaw(self, key: str) -> None:
+        self._signal(key, signal.SIGCONT)
+
+    def _signal(self, key: str, number: int) -> None:
+        process = self.processes[key].process
+        assert process is not None
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, number)
+
+    async def restart_bridge(self, *, crash: bool = False) -> None:
+        """Another bridge process on the same configuration, and Home Assistant connected to it."""
+        await (self.kill if crash else self.stop)("bridge")
+        if self.ha is not None:
+            await self.ha.close()
+        await self.start_bridge()
+
+    async def stand_in_bridge(self) -> FakeBridge:
+        """The kit's fake bridge in place of the real one (`start(bridge=False)`)."""
+        return await FakeBridge(await self.connect()).start()
+
+    def install(self, application: str) -> None:
+        """Before `start`: this Flatpak is installed. Once the bridge launches it (`launching`), the
+        launch takes until `end_launch`, and fails."""
+        os.mkfifo(self.launch, 0o600)
+        self.bridge_environment = {
+            "CROSS_FLATPAK_APP": application,
+            "CROSS_FLATPAK_RUN": str(self.launch),
+        }
+
+    def plug_in(self) -> Keyboard:
+        """Before `start`: the keys that the real Glance gets, as from the remote."""
+        self.keyboard = Keyboard(self.root / "keys")
+        return self.keyboard
+
+    async def has_the_keyboard(self, times: int = 1) -> None:
+        """Until the real Glance has mapped a surface that takes the keyboard for the `times`-th time. Its
+        `State` comes before that (contracts.md section 9), and a key pressed too early goes nowhere."""
+        log, deadline = self.processes["glance"].log, time.monotonic() + 10
+        while log.read_text(errors="replace").count("surface exclusive") < times:
+            assert time.monotonic() < deadline, "Glance mapped no surface with the keyboard"
+            await asyncio.sleep(0.05)
+        await asyncio.sleep(0.5)  # the log line comes just before the window has the focus
+
+    def launching(self) -> bool:
+        log = self.root / "stubs.log"
+        return log.is_file() and "flatpak run " in log.read_text()
+
+    def end_launch(self) -> None:
+        os.close(os.open(self.launch, os.O_WRONLY | os.O_NONBLOCK))
+
+    async def silent_player(self) -> SilentPlayer:
+        """An MPRIS player that hangs. Whoever reads it waits until it leaves, or gives up."""
+        player = SilentPlayer(await self.connect())
+        await own(player.bus, "org.mpris.MediaPlayer2.silent")
+        return player
+
+    async def bridge_calls(self) -> BridgeCalls:
+        """From now on, what the components ask of the bridge."""
+        return await BridgeCalls(await self.connect()).start()
+
+    async def film(
+        self, status: str = "Playing", *, control: bool = True, trails: float = 0.0
+    ) -> FakeStremio:
+        """Stremio TV's stand-in with a film, its window in front.
+
+        With the real bridge, it returns once the bridge has read the film both ways. The bridge lists no
+        MPRIS player of an application whose control hook is ready, so the player comes first and must be
+        listed as Stremio TV's; only then comes the hook (unless `control` is false), which takes its
+        place. Without that, "nothing was sent over MPRIS" would also hold for a player it cannot read.
+        """
+        film = FakeStremio(await self.connect(), status=status, trails=trails)
+        await film.start(control=False)
+        self.players["film"] = film
+        assert self.kwin is not None
+        self.kwin.windows = [{**WINDOW, "active": True}]
+        real = "bridge" in self.processes
+        if real:
+            await self.kwin.report()
+            await self._lists_film([(f"mpris:{film.bus.unique_name}", status.lower(), film.track)])
+        if control:
+            await film.start_control()
+            if real:
+                await self._lists_film([("app:stremio", status.lower(), film.track)])
+        return film
+
+    async def _lists_film(self, expected: list[tuple[str, str, str]]) -> None:
+        def listed() -> list[tuple[str, str, str]]:
+            sessions = [entry for entry in self.ha.snapshot["sessions"] if entry.get("app") == "stremio"]
+            return [(entry["id"], entry["state"], entry["media"].get("title")) for entry in sessions]
+
+        await self.ha.until(lambda: listed() == expected, 15, f"the bridge to list {expected}")
+
+    def spoken(self) -> list[dict[str, Any]]:
+        """Each start of Assist's stub `pw-play` (`at`: `time.time()`): the voice, had it been real."""
+        log = self.root / "television" / "state" / "cross-assist" / "stubs.jsonl"
+        lines = log.read_text().splitlines() if log.is_file() else []
+        return [entry for entry in map(json.loads, lines) if entry["tool"] == "pw-play"]
 
     async def player(self, name: str, status: str = "Playing", track: str = "track-1") -> FakePlayer:
         player = await FakePlayer(await self.connect(), name, status=status, track=track).start()
@@ -265,11 +407,14 @@ class Television:
             await self.ha.close()
         # The components first, the bridge last, so it sees them leave.
         for key in sorted(self.processes, key=lambda key: key == "bridge"):
+            self.thaw(key)
             with contextlib.suppress(Exception):
                 await self.processes[key].stop()
         for bus in self.connections:
             with contextlib.suppress(Exception):
                 bus.disconnect()
+        if self.keyboard is not None:
+            self.keyboard.close()
         await self.camera.close()
         await self.session.__aexit__(None, None, None)
         await self.system.__aexit__(None, None, None)

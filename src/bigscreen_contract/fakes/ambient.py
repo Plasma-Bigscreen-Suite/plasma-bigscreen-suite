@@ -50,6 +50,9 @@ STATE_SETTINGS = (
 
 
 class AmbientModel(ComponentModel):
+    FEATURES = (spec.SOUND_TAKEOVER,)
+    INTERRUPTS = frozenset({"stop"})
+
     def __init__(self, **kw: Any) -> None:
         self.settings = dict(DEFAULTS)
         self.active = False
@@ -80,9 +83,21 @@ class AmbientModel(ComponentModel):
             # An explicit start overrides every idle rule; only the lock refuses it (section 9).
             if self.locked:
                 raise Refusal("locked", "the session is locked")
+            if not self.active:
+                await self.take_sound("ambient_manual")
+                if self.abandoned:  # stopped or locked meanwhile
+                    self.give_back()
+                    await self.settle()
+                    if self.locked:
+                        raise Refusal("locked", "the session is locked")
+                    return {}
+                self.log("surface")
             self.active = True
         elif command == "stop":
             self.active = False
+            self.abandon()
+            self.give_back()
+            await self.settle()
         elif command == "next":
             if not self.active:
                 raise Refusal("not_ready", "Ambient is not running")
@@ -97,6 +112,8 @@ class AmbientModel(ComponentModel):
 
     def on_lock(self) -> None:
         self.active = False
+        self.abandon()
+        self.give_back()
 
     def reset(self) -> None:
         self.active = False

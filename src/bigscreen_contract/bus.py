@@ -73,8 +73,14 @@ class PrivateBus:
         self.daemon = daemon
         self.start_timeout = start_timeout
         self.address = ""
-        self.directory = Path()
+        self._directory: Path | None = None  # until it starts; never the working directory
         self.process: asyncio.subprocess.Process | None = None
+
+    @property
+    def directory(self) -> Path:
+        if self._directory is None:
+            raise BusUnavailable("the private bus was not started")
+        return self._directory
 
     @property
     def runtime_dir(self) -> Path:
@@ -84,7 +90,7 @@ class PrivateBus:
         executable = shutil.which(self.daemon)
         if executable is None:
             raise BusUnavailable(f"{self.daemon} is not installed")
-        self.directory = Path(tempfile.mkdtemp(prefix="bigscreen-contract-"))
+        self._directory = Path(tempfile.mkdtemp(prefix="bigscreen-contract-"))
         config = self.directory / "bus.conf"
         config.write_text(CONFIG.format(directory=self.directory), encoding="utf-8")
         self.process = await asyncio.create_subprocess_exec(
@@ -109,7 +115,8 @@ class PrivateBus:
         if self.process is not None and self.process.returncode is None:
             self.process.terminate()
             await self.process.wait()
-        shutil.rmtree(self.directory, ignore_errors=True)
+        if self._directory is not None:
+            shutil.rmtree(self._directory, ignore_errors=True)
 
     async def connect(self) -> MessageBus:
         return await MessageBus(bus_address=self.address).connect()

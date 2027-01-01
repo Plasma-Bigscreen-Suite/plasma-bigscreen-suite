@@ -76,3 +76,15 @@ async def test_the_directory_is_removed_on_exit():
     assert not directory.exists()
     with pytest.raises(ProcessLookupError):
         os.kill(pid, 0)
+
+
+async def test_a_bus_that_never_started_removes_nothing(monkeypatch):
+    """Else it would be the working directory. The removal is only recorded here."""
+    removed = []
+    monkeypatch.setattr("bigscreen_contract.bus.shutil.rmtree", lambda path, **_: removed.append(path))
+    await PrivateBus().__aexit__(None, None, None)
+    with pytest.raises(BusUnavailable):
+        await PrivateBus(daemon="no-such-dbus-daemon").__aenter__()
+    assert removed == []
+    with pytest.raises(BusUnavailable, match="not started"):
+        PrivateBus().environment()

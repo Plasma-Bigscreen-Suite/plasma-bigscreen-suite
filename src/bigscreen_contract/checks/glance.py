@@ -2,16 +2,46 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import time
+import uuid
+from collections.abc import Iterator
 from typing import Any
+
+from dbus_next import Message, MessageType
+from dbus_next.errors import DBusError
 
 from .. import spec
 from ..client import Target
-from ..registry import EXPIRY_WINDOW, QUIET_WINDOW, SIGNAL_WINDOW, check, expect
+from ..registry import (
+    EXPIRY_WINDOW,
+    QUIET_WINDOW,
+    SIGNAL_WINDOW,
+    ContractViolation,
+    Skipped,
+    check,
+    expect,
+)
+from . import takeover
 from .common import expect_code, expect_ok, with_trusted
+from .takeover import (
+    ends_of,
+    expect_abandoned,
+    expect_after_reply,
+    expect_guard,
+    expect_held,
+    expect_late_reply,
+    expect_one_end,
+    expect_sound,
+    expect_sound_in_state,
+    expect_take,
+    prepare,
+)
 
 FOCUSED = ("interactive", "fullscreen")
+EMOJI = "\U0001f600"  # one code point, two UTF-16 units, four bytes
+LONGEST_HOST = "a." * 126 + "b"  # 253 characters
 
 
 def note_content(title: str, **extra: Any) -> dict[str, Any]:
@@ -241,6 +271,26 @@ async def _interruption_held(target: Target) -> bool:
     return (await target.state())["interruption"] is True
 
 
+async def _ping_from_bridge(target: Target) -> None:
+    """A barrier: what the component sent the bridge before this call is recorded when it returns.
+
+    D-Bus keeps the order between one sender and one receiver, so this holds for a component that
+    calls `Begin` on the connection that owns its bus name. Nothing that it sends later is waited for.
+    """
+    ping = Message(
+        destination=target.bus_name,
+        path=target.spec.path,
+        interface="org.freedesktop.DBus.Peer",
+        member="Ping",
+    )
+    failed = "the component did not answer org.freedesktop.DBus.Peer.Ping, so Begin cannot be counted"
+    try:
+        reply = await asyncio.wait_for(target.bridge.bus.call(ping), SIGNAL_WINDOW)  # type: ignore[union-attr]
+    except TimeoutError:
+        raise ContractViolation(f"{failed}: no reply within {SIGNAL_WINDOW:g} s") from None
+    expect(reply.message_type == MessageType.METHOD_RETURN, f"{failed}: {reply.error_name}")
+
+
 @check("g5.interruption", "5", components=["glance"], needs=["bridge"])
 async def interruption(target: Target) -> None:
     """Fullscreen with pause_media calls Begin, End after focus is back; passive calls neither."""
@@ -254,7 +304,14 @@ async def interruption(target: Target) -> None:
     request = note_content("media", presentation="fullscreen", pause_media=True)
     expect_ok(await target.call("show", **request), "show fullscreen with pause_media")
     await target.wait_state("fullscreen")
-    begins = [c for c in bridge.calls if c.member == "Begin"]
+
+    def all_begins() -> list[Any]:
+        return [c for c in bridge.calls if c.member == "Begin"]
+
+    # The bridge is on another connection: its record of the call may follow the State just read.
+    # Waiting for it would also accept a Begin that was sent only after the overlay was shown.
+    await _ping_from_bridge(target)
+    begins = all_begins()
     expect(len(begins) == 1, f"exactly one Begin before the fullscreen overlay, got {len(begins)}")
     expect(begins[0].arguments[0] == "glance", "the owner of Begin must be glance")
     # State and the Begin reply are not ordered by the contract: wait for interruption to follow.
@@ -266,15 +323,21 @@ async def interruption(target: Target) -> None:
     expect(len(began) == 1, "Begin's interruption must be held while the overlay is shown")
     expect_ok(await target.call("dismiss"), "dismiss")
     # An End of an older interruption may come first; wait for the one Begin returned.
+    # Waited for: End comes after focus is given back, which may be after the reply to dismiss.
     ends = await target.wait_for(
         lambda: [c for c in bridge.calls if c.member == "End" and c.arguments[0] == began[0]],
         SIGNAL_WINDOW,
         f"no End after the dismiss for {began[0]}, the id Begin returned (calls: {_calls(bridge)})",
     )
+    # Answered, so that what State was during the call has been read.
+    await target.wait_for(lambda: ends[0].replied, SIGNAL_WINDOW, "State could not be read during End")
     expect(
         ends[0].observed not in FOCUSED,
         f"End must come after focus is given back (State was {ends[0].observed})",
     )
+    # What was sent before that End has been recorded by now. A Begin sent after it may still be on
+    # its way; the passive part below then reports it.
+    expect(len(all_begins()) == 1, f"exactly one Begin for the overlay, got {len(all_begins())}")
     bridge.calls.clear()
     await show(target, "passive")
     await target.wait_state("passive")
@@ -283,6 +346,406 @@ async def interruption(target: Target) -> None:
         await target.state()
     interrupting = [c for c in bridge.calls if c.member in ("Begin", "Guard")]
     expect(not interrupting, f"a passive overlay must not call Begin or Guard (calls: {_calls(bridge)})")
+
+
+async def _fullscreen(target: Target, takes: bool, what: str, command: str, **arguments: Any) -> None:
+    """Show `what` fullscreen: the right call, its reply awaited, and one End after a dismiss."""
+    since = await prepare(target)
+    expect_ok(await target.call(command, **arguments), f"{command} of {what}")
+    if takes:
+        call = await expect_take(target, what, "glance", "glance_fullscreen")
+    else:
+        call = await expect_guard(target, what, "glance")
+    await target.wait_state("fullscreen")
+    await expect_held(target, call, what)
+    expect_ok(await target.call("dismiss"), "dismiss")
+    await expect_one_end(target, call)
+    await expect_after_reply(target, call, "surface", since)
+
+
+async def _guarded(target: Target) -> Any:
+    """An interactive overlay that takes the sound once it is expanded; its Guard."""
+    await prepare(target)
+    request = note_content("expand", presentation="interactive", pause_media=True)
+    expect_ok(await target.call("show", **request), "show interactive")
+    guard = await expect_guard(target, "an interactive overlay", "glance")
+    await target.wait_state("interactive")
+    target.bridge.calls.clear()
+    return guard
+
+
+async def _interactive_to_fullscreen(target: Target) -> None:
+    """The take comes first and the Guard ends after its reply; without a hold the Guard stays."""
+    guard = await _guarded(target)
+    expect_ok(await target.call("expand"), "expand")
+    take = await expect_take(target, "an expanded overlay", "glance", "glance_fullscreen")
+    ends = await target.wait_for(
+        lambda: ends_of(target, guard),
+        SIGNAL_WINDOW,
+        "the Guard must be ended once the expanded overlay has the sound",
+    )
+    expect(ends[0].time >= take.replied, "the Guard was ended before the take was answered")
+    await target.wait_state("fullscreen")
+    await expect_held(target, take, "an expanded overlay")
+    expect_ok(await target.call("dismiss"), "dismiss")
+    await expect_one_end(target, take)
+    expect(len(ends_of(target, guard)) == 1, "the Guard must be ended exactly once")
+
+    guard = await _guarded(target)
+
+    async def refuse(_call: Any) -> None:
+        raise DBusError("org.freedesktop.DBus.Error.Failed", "the kit refuses this Begin")
+
+    target.bridge.on_begin = refuse
+    expect_ok(await target.call("expand"), "expand")
+    await target.wait_for(lambda: target.bridge.calls, SIGNAL_WINDOW, "no Begin for the expanded overlay")
+    await target.wait_state("fullscreen")
+    await expect_held(target, guard, "an overlay whose take gave no hold and that still has its Guard")
+    expect_ok(await target.call("dismiss"), "dismiss")
+    await expect_one_end(target, guard)
+
+
+async def _cards(target: Target) -> list[tuple[str, dict[str, Any]]]:
+    """The silent cards this Glance offers, with params for `open`."""
+    weather = {"condition": "sunny", "temperature": 21, "unit": "°C"}
+    cards = [
+        ("timer", {"ends_at": int(time.time()) + 600, "duration": 600}),
+        ("weather", {"current": weather}),
+    ]
+    offered = [e["id"] for e in (await target.state())["experiences"]]
+    for name, _ in cards:
+        if name not in offered:
+            target.note(f"this build offers no {name}")
+    return [card for card in cards if card[0] in offered]
+
+
+@check("glance.fullscreen_takes_the_sound", "5", components=["glance"], needs=["bridge"])
+async def fullscreen_takes_the_sound(target: Target) -> None:
+    """Fullscreen, also a timer or weather card: Begin asks for the sound, its reply is awaited, one End."""
+    # A `show` says pause_media: true, because a stored setting may stand in for an absent one.
+    request = note_content("sound", presentation="fullscreen", pause_media=True)
+    await _fullscreen(target, True, "a fullscreen overlay with pause_media: true", "show", **request)
+    for name, params in await _cards(target):
+        await _fullscreen(target, True, f"a fullscreen {name}", "open", experience=name, params=params)
+    await _interactive_to_fullscreen(target)
+    await expect_abandoned(target, ("show", request), ("dismiss", {}), "surface")
+
+
+@check("glance.explicit_opt_out_guards", "5", components=["glance"], needs=["bridge"])
+async def explicit_opt_out_guards(target: Target) -> None:
+    """Fullscreen with pause_media: false, and tv-controls always: Guard, its reply awaited, one End."""
+    request = note_content("opt out", presentation="fullscreen", pause_media=False)
+    await _fullscreen(target, False, "a fullscreen overlay with pause_media: false", "show", **request)
+    await _fullscreen(target, False, "a fullscreen tv-controls", "open", experience="tv-controls")
+    for name, params in await _cards(target):
+        opened = {"experience": name, "params": params, "pause_media": False}
+        await _fullscreen(target, False, f"a fullscreen {name} with pause_media: false", "open", **opened)
+
+
+@check("glance.takeover_under_passive", "5", components=["glance"], needs=["bridge"])
+async def takeover_under_passive(target: Target) -> None:
+    """A passive overlay comes and goes over a fullscreen one: no End, no second Begin, one End at last."""
+    await prepare(target)
+    below = note_content("below", presentation="fullscreen", pause_media=True, priority=10)
+    # Both as the bridge: a passive overlay does not preempt what a person opened fullscreen (section 2).
+    expect_ok(await target.call_as_bridge("show", **below), "show fullscreen")
+    take = await expect_take(target, "a fullscreen overlay", "glance", "glance_fullscreen")
+    await target.wait_state("fullscreen")
+    above = note_content("above", presentation="passive", priority=90)
+    expect_ok(await target.call_as_bridge("show", **above), "show passive with a higher priority")
+    await target.wait_state("passive")
+    await expect_held(target, take, "a fullscreen overlay below a passive one")
+    await expect_sound(target, "free", "while a passive overlay covers the one that took the sound")
+    expect_ok(await target.call("dismiss"), "dismiss")
+    await target.wait_state("fullscreen")
+    await expect_held(target, take, "a fullscreen overlay that came back")
+    expect_ok(await target.call("dismiss"), "dismiss")
+    await expect_one_end(target, take)
+
+
+async def _late_take_beside_a_guard(target: Target) -> None:
+    """An expanded overlay keeps its Guard while the take has no answer; a late one replaces it."""
+    guard = await _guarded(target)
+    answer = asyncio.Event()
+
+    async def hold(_call: Any) -> None:
+        await answer.wait()
+
+    target.bridge.on_reply = hold
+    try:
+        expect_ok(await target.call("expand"), "expand")
+        await target.wait_for(lambda: target.bridge.calls, SIGNAL_WINDOW, "no Begin for the expanded overlay")
+        take = target.bridge.calls[0]
+        expect(take.member == "Begin", f"an expanded overlay must call Begin, not {take.member}")
+        await asyncio.sleep(
+            max(0.0, take.time + takeover.TAKE_DEADLINE + takeover.PAST_DEADLINE - time.monotonic())
+        )
+        expect(not ends_of(target, guard), "the Guard was ended before the take was answered")
+        answer.set()
+        message = "the Guard was not ended once the late take was adopted"
+        await target.wait_for(lambda: ends_of(target, guard), SIGNAL_WINDOW, message)
+        await expect_held(target, take, "an expanded overlay")
+        expect_ok(await target.call("dismiss"), "dismiss")
+        await expect_one_end(target, take)
+        expect(len(ends_of(target, guard)) == 1, "the Guard must be ended exactly once")
+    finally:
+        answer.set()
+        target.bridge.on_reply = None
+
+
+@check("glance.begin_timed_out", "5", components=["glance"], needs=["bridge"])
+async def begin_timed_out(target: Target) -> None:
+    """Begin without a clear answer: a late id is held while the asker is active, else List; one End."""
+    await expect_late_reply(
+        target, ("show", note_content("late", presentation="fullscreen", pause_media=True)), ("dismiss", {})
+    )
+    await _late_take_beside_a_guard(target)
+
+
+@check("glance.sound_in_state", "2", components=["glance"], needs=["bridge"])
+async def sound_in_state(target: Target) -> None:
+    """get_state.sound says free, busy or unknown while the sound is held, and null otherwise."""
+    shown = ("show", note_content("sound", presentation="fullscreen", pause_media=True))
+    await expect_sound_in_state(target, shown, ("dismiss", {}))
+    target.bridge.calls.clear()
+    expect_ok(await target.call("show", **note_content("guard", presentation="interactive")), "show")
+    await expect_guard(target, "an interactive overlay", "glance")
+    await expect_sound(target, None, "while only a Guard is held", stays=True)
+
+
+async def _need_cards(target: Target) -> dict[str, Any]:
+    state = await target.state()
+    if spec.CARDS not in (state.get("features") or []):
+        raise Skipped(f"get_state.features does not list {spec.CARDS}: an older release")
+    return state
+
+
+def _card(layout: str, /, **extra: Any) -> dict[str, Any]:
+    return {**spec.CARD_EXAMPLES[layout], **extra}
+
+
+def _pictured(url: str) -> dict[str, Any]:
+    return _card("poster_grid", items=[{"label": "Dune", "image": url}])
+
+
+def _unsupported_cards() -> Iterator[tuple[str, dict[str, Any]]]:
+    """Cards of another schema or layout; what else is wrong with them does not count."""
+    large = spec.card_of_size(spec.MAX_CARD_BYTES + 1)
+    for what, change in (("schema 2", {"schema": 2}), ("an unknown layout", {"layout": "zz_unknown"})):
+        yield what, {**_card("text"), **change}
+        yield f"{what} on a card too large", {**large, **change}
+        yield f"{what} on a card with an unknown key", {**_card("text", zz_unknown=1), **change}
+    yield "schema 2.0", _card("text", schema=2.0)
+    yield "schema 2 with a malformed layout", {**_card("text", schema=2), "layout": "Not a name"}
+
+
+def _brief(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False)[:80]
+
+
+def _card_probes() -> Iterator[tuple[str, dict[str, Any]]]:
+    """Malformed cards, with one broken rule each."""
+    for layout in spec.CARD_LAYOUTS:
+        yield f"a {layout} card with the key zz_unknown", _card(layout, zz_unknown=1)
+        for arg in spec.card_fields(layout):
+            if arg.name == "type" or (arg in spec.CARD_COMMON and layout != "text"):
+                continue
+            for bad in spec.invalid_values(arg):
+                content = _card(layout, **{arg.name: bad})
+                if not spec.card_unsupported(content):  # another schema is not malformed
+                    yield f"a {layout} card with {arg.name}={_brief(bad)}", content
+            if arg.required:
+                without = {k: v for k, v in _card(layout).items() if k != arg.name}
+                yield f"a {layout} card without {arg.name}", without
+        for name, value in (("unit", "kWh"), ("columns", ["Upstairs", "Downstairs"])):
+            if name not in [arg.name for arg in spec.card_fields(layout)]:
+                yield f"a {layout} card with {name}", _card(layout, **{name: value})
+    for url in (
+        "ftp://untrusted.invalid/x.jpg",
+        "https://user:secret@untrusted.invalid/x.jpg",
+        "https://@untrusted.invalid/x.jpg",
+        "https://untrusted.invalid:0/x.jpg",
+        "https://untrusted.invalid:99999/x.jpg",
+        "https:///x.jpg",
+        "https://192.168.1.999/x.jpg",
+        "https://1.2.3.4./x.jpg",
+        "https://-untrusted.invalid/x.jpg",
+        "https://[1:2]/x.jpg",
+        "https://[fe80::1%25eth0]/x.jpg",
+    ):
+        yield f"a card with the image {url}", _pictured(url)
+    yield "an image whose host is a name of 254 characters", _pictured(f"https://{LONGEST_HOST}c/x.jpg")
+    yield (
+        "an image whose host has 253 characters and a final dot",
+        _pictured(f"https://{LONGEST_HOST}./x.jpg"),
+    )
+    yield "an image whose host has a label of 64 characters", _pictured(f"https://{'a' * 64}.invalid/x.jpg")
+    yield "an image with a port of 5000 digits", _pictured(f"https://untrusted.invalid:{'9' * 5000}/x.jpg")
+    long = "a" * 65
+    yield f"a card with layout={_brief(long)}", {**_card("text"), "layout": long}
+    yield "a card with schema=1.5", _card("text", schema=1.5)
+    yield "a malformed schema with an unknown layout", {**_card("text", schema="1"), "layout": "zz_unknown"}
+    yield "a label of 121 emoji", _card("list", items=[{"label": EMOJI * 121}])
+    for value in (1.1e308, -1.1e308):
+        yield f"a chart card with the value {value}", _card("chart", items=[{"label": "x", "value": value}])
+    yield "a ready card without items", _card("text", items=[])
+    yield "an empty card without a summary", _card("text", state="empty", items=[])
+    yield "an offline card with items", _card("text", state="offline", summary="Offline")
+    short = {"label": "Target", "values": ["1", "2"]}
+    yield "a row with fewer values than columns", _card("comparison", columns=["a", "b", "c"], items=[short])
+
+
+async def _show_card(target: Target, what: str, content: dict[str, Any], **extra: Any) -> dict[str, Any]:
+    """Show a card that must be accepted, and end it; what `active` said. Its refs are told nowhere."""
+    reply = await target.call("show", content=content, **{"duration": 0, **extra})
+    expect_ok(reply, f"show of {what}")
+    described = await active(target)
+    state = json.dumps(await target.state())
+    expect_ok(await target.call("dismiss", all=True), "dismiss all")
+    for ref in set(spec.card_refs(content)):
+        expect(ref not in state, f"get_state carries a ref of {what}")
+        told = any(ref in event for event in target.signals.overlay_events)
+        expect(not told, f"OverlayEvent carries a ref of {what}")
+    return described
+
+
+async def _expect_malformed(target: Target, what: str, content: str) -> None:
+    """`content` is JSON text a parser may refuse as a whole, and then the reply has no id."""
+    request = f'{{"id": "{uuid.uuid4()}", "command": "show", "content": {content}}}'
+    expect_code(await target.send_text(request), "invalid_request", f"show of {what}")
+
+
+@check("glance.card_strict", "2", components=["glance"])
+async def card_strict(target: Target) -> None:
+    """A malformed card is invalid_request; another schema or an unknown layout is unsupported."""
+    await _need_cards(target)
+    for what, content in _card_probes():
+        expect_code(await target.call("show", content=content), "invalid_request", f"show of {what}")
+    for what, content in _unsupported_cards():
+        expect_code(await target.call("show", content=content), "unsupported", what)
+    huge = json.dumps(_card("chart", items=[{"label": "x", "value": 10**400}]))
+    await _expect_malformed(target, "a chart card with an integer no double can hold", huge)
+    surrogate = json.dumps(_card("text", title="a\ud800b"))
+    await _expect_malformed(target, "a card with a lone surrogate", surrogate)
+    strange = json.dumps(_card("text", **{"a\ud800b": 1}))
+    await _expect_malformed(target, "a card with a lone surrogate in a key", strange)
+    for arg in spec.CARD_COMMON:
+        for value in spec.boundary_values(arg):
+            what = f"a card with {arg.name} at its bound ({_brief(value)})"
+            await _show_card(target, what, _card("text", **{arg.name: value}))
+    integral = _card("text", schema=1.0, page_size=6.0, expires=60.0)
+    await _show_card(target, "a card with the integers 1.0, 6.0 and 60.0", integral)
+    for what, host in (
+        ("an empty port", "untrusted.invalid:"),
+        ("a port with leading zeros", "untrusted.invalid:00080"),
+        ("an IPv4 host", "192.0.2.1"),
+        ("an IPv6 host", "[2001:db8::1]"),
+        ("a final dot", "untrusted.invalid."),
+        ("a host of 253 characters", LONGEST_HOST),
+    ):
+        await _show_card(target, f"an image with {what}", _pictured(f"https://{host}/x.jpg"))
+    await _show_card(target, "a label of 120 emoji", _card("list", items=[{"label": EMOJI * 120}]))
+    for state in ("empty", "offline", "error"):
+        content = _card("text", state=state, items=[], summary="Nothing here")
+        await _show_card(target, f"a card in the state {state}", content)
+
+
+@check("glance.card_size", "2", components=["glance"])
+async def card_size(target: Target) -> None:
+    """A card of 12000 bytes is shown, one byte more is invalid_request; a number counts by its value."""
+    await _need_cards(target)
+    limit = spec.MAX_CARD_BYTES
+    await _show_card(target, f"a card of {limit} bytes", spec.card_of_size(limit))
+    reply = await target.call("show", content=spec.card_of_size(limit + 1))
+    expect_code(reply, "invalid_request", f"show of a card of {limit + 1} bytes")
+    # Python writes these with the fraction, so the message is longer than what counts.
+    spelled = {"schema": 1.0, "page_size": 6.0, "expires": 60.0}
+    what = "bytes with numbers such as 1.0"
+    await _show_card(target, f"a card of {limit} {what}", spec.card_of_size(limit, **spelled))
+    reply = await target.call("show", content=spec.card_of_size(limit + 1, **spelled))
+    expect_code(reply, "invalid_request", f"show of a card of {limit + 1} {what}")
+    # And 1e3 is shorter than the 1000 that counts.
+    large = json.dumps(spec.card_of_size(limit + 1, expires=1000), ensure_ascii=False, separators=(",", ":"))
+    large = large.replace('"expires":1000', '"expires":1e3')
+    await _expect_malformed(target, f"a card of {limit + 1} bytes with the number 1e3", large)
+    chart = json.dumps(_card("chart", items=[{"label": "x", "value": 7351}])).replace(
+        "7351", "1" + "0" * 5000
+    )
+    await _expect_malformed(target, "a chart card with a number of 5001 digits", chart)
+    nested = json.dumps(_card("text", title="nested")).replace('"nested"', "[" * 3000 + "]" * 3000)
+    await _expect_malformed(target, "a card with 3000 lists inside each other", nested)
+
+
+@check("glance.card_layouts", "2", components=["glance"])
+async def card_layouts(target: Target) -> None:
+    """get_state names schema 1, the seven layouts and card_select; a small and a full card of each show."""
+    state = await _need_cards(target)
+    expect(state.get("card_schema") == spec.CARD_SCHEMA, f"card_schema must be {spec.CARD_SCHEMA}")
+    expect(spec.CARD_SELECT in state["features"], f"features must list {spec.CARD_SELECT} beside cards")
+    layouts = state.get("card_layouts")
+    expect(
+        isinstance(layouts, list) and sorted(map(str, layouts)) == sorted(spec.CARD_LAYOUTS),
+        f"card_layouts must be the seven layouts, got {layouts!r}",
+    )
+    for layout in spec.CARD_LAYOUTS:
+        cards = {f"a {layout} card": _card(layout), f"a full {layout} card": spec.full_card(layout)}
+        for what, content in cards.items():
+            described = await _show_card(target, what, content)
+            expect(described["content_type"] == "card", "active.content_type must be card")
+
+
+@check("glance.card_locked", "2", components=["glance"], needs=["lock"])
+async def card_locked(target: Target) -> None:
+    """Locking dismisses a card that is shown, and a card is refused, whatever its layout."""
+    await _need_cards(target)
+    expect_ok(await target.call("show", content=_card("text"), duration=0), "show of a card")
+    await target.wait_state("passive")
+    await target.lock(True)
+    await target.wait_state("idle", timeout=SIGNAL_WINDOW)
+    for layout in spec.CARD_LAYOUTS:
+        reply = await target.call("show", content=_card(layout))
+        expect_code(reply, "locked", f"a {layout} card")
+
+
+def _expect_end(described: dict[str, Any], what: str, at: float) -> None:
+    ends = described["expires_at"]
+    expect(
+        isinstance(ends, int | float) and abs(ends - at) < 2,
+        f"expires_at of {what} must be about {at:.0f}, got {ends!r}",
+    )
+
+
+@check("glance.card_expiry", "2", components=["glance"])
+async def card_expiry(target: Target) -> None:
+    """A ref needs expires; a card goes after min(duration, expires), also replaced by key; no ref is told."""
+    await _need_cards(target)
+    ref = spec.CARD_REF.example
+    with_ref = {
+        "an item": _card("list", items=[{"label": "One", "ref": ref}]),
+        "an action": _card("text", actions=[{"label": "Play", "ref": ref}]),
+    }
+    for where, content in with_ref.items():
+        reply = await target.call("show", content=content)
+        expect_code(reply, "invalid_request", f"show of a card with a ref in {where} without expires")
+        for length, expires, left in ((0, 60, 60), (300, 60, 60), (60, 300, 60)):
+            what = f"a card with duration {length} and expires {expires}"
+            shown_at = time.time()
+            described = await _show_card(target, what, {**content, "expires": expires}, duration=length)
+            _expect_end(described, what, shown_at + left)
+
+    async def show_short(**extra: Any) -> None:
+        short = _card("text", expires=5)
+        expect_ok(await target.call("show", content=short, duration=0, **extra), "show of a short card")
+
+    await show_short()
+    await target.wait_state("idle", timeout=5 + EXPIRY_WINDOW)
+    old = await show(target, "without an end", key="contract-card")
+    replaced_at = time.time()
+    await show_short(key="contract-card")
+    described = await active(target)
+    expect(described["overlay_id"] == old, "a card shown with the key of an overlay must replace it")
+    _expect_end(described, "a card that replaces another overlay", replaced_at + 5)
+    await target.wait_state("idle", timeout=5 + EXPIRY_WINDOW)
 
 
 @check("g5.no-bridge", "5", components=["glance"], needs=["bridge"])

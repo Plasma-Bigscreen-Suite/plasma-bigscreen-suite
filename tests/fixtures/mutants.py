@@ -16,7 +16,7 @@ from bigscreen_contract.fakes.ambient import AmbientModel
 from bigscreen_contract.fakes.assist import AssistModel
 from bigscreen_contract.fakes.glance import GlanceModel, Overlay
 from bigscreen_contract.fakes.model import Refusal
-from bigscreen_contract.fakes.service import ContractInterface
+from bigscreen_contract.fakes.service import TIMED_OUT, BridgePorts, ContractInterface
 
 # --- request-level faults, for any model --------------------------------------------------------
 
@@ -220,6 +220,56 @@ class NoBegin(GlanceModel):
         return await super()._arrive(overlay)
 
 
+class TakesTwice(GlanceModel):
+    async def _interrupt(self, overlay, presentation):
+        await super()._interrupt(overlay, presentation)
+        if overlay.interruption and self.interruptions is not None:
+            await self.interruptions.guard("glance", "again")
+            await self.interruptions.begin("glance", "again")
+
+
+class TakesAgainAtDismiss(GlanceModel):
+    """A second Begin once the first has long been counted."""
+
+    async def settle(self):
+        if self.pending_ends and self.interruptions is not None:
+            await self.interruptions.begin("glance", "again")
+        await super().settle()
+
+
+class ShowsStateBeforeReply(GlanceModel):
+    """Shows State while `Begin` still waits for its answer, which the contract allows."""
+
+    async def _interrupt(self, overlay, presentation):
+        self.asked_bridge = asyncio.create_task(super()._interrupt(overlay, presentation))
+        await asyncio.sleep(0)  # `Begin` is on its way
+
+
+class BeginsAfterShowing(GlanceModel):
+    """Maps the fullscreen overlay first and calls `Begin` a while later: not allowed."""
+
+    async def _interrupt(self, overlay, presentation):
+        if presentation == "passive":
+            return await super()._interrupt(overlay, presentation)
+        ask = super()._interrupt
+
+        async def later():
+            await asyncio.sleep(0.5)
+            await ask(overlay, presentation)
+
+        self.asked_bridge = asyncio.create_task(later())
+
+
+class EndsBeforeFocus(GlanceModel):
+    """Sends End and gives the focus back a little later, without waiting for the answer."""
+
+    async def _dismiss(self, overlay):
+        if overlay.interruption and self.interruptions is not None:
+            self.ending = asyncio.create_task(self.interruptions.end(overlay.interruption))
+            await asyncio.sleep(0.1)
+        await super()._dismiss(overlay)
+
+
 class NeverReportsInterruption(GlanceModel):
     def extra_state(self):
         return {**super().extra_state(), "interruption": False}
@@ -394,7 +444,489 @@ class SlowCancel(AssistModel):
         return await super().handle(command, arguments)
 
 
+# --- taking the sound (section 5) ---------------------------------------------------------------
+
+
+class ReleasedGlance(GlanceModel):
+    """As released before the policy: no feature, and a fullscreen show only guards."""
+
+    FEATURES = ()
+
+    def __init__(self, **kw):
+        super().__init__(default_pause_media=False, **kw)
+
+
+class ReleasedAssist(AssistModel):
+    FEATURES = ()
+
+    async def take_sound(self, reason):
+        pass
+
+
+class ReleasedAmbient(AmbientModel):
+    FEATURES = ()
+
+    async def take_sound(self, reason):
+        pass
+
+
+class MapsBeforeReply(GlanceModel):
+    async def _interrupt(self, overlay, presentation):
+        if presentation != "passive":
+            self.log("surface")
+        await super()._interrupt(overlay, presentation)
+
+
+class OptOutTakes(GlanceModel):
+    async def _show(self, arguments):
+        return await super()._show({**arguments, "pause_media": True})
+
+
+class StoredDefaultOff(GlanceModel):
+    """The setting `default_pause_media: false` is stored: allowed."""
+
+    def __init__(self, **kw):
+        super().__init__(default_pause_media=False, **kw)
+
+
+class CardOptOutTakes(GlanceModel):
+    async def _open(self, arguments):
+        return await super()._open({**arguments, "pause_media": True})
+
+
+class QuickMenuTakes(GlanceModel):
+    NEVER_INTERRUPT = frozenset()
+
+
+class TimerOnlyGuards(GlanceModel):
+    NEVER_INTERRUPT = frozenset({"tv-controls", "timer"})
+
+
+class WeatherOnlyGuards(GlanceModel):
+    NEVER_INTERRUPT = frozenset({"tv-controls", "weather"})
+
+
+class WithoutCards(GlanceModel):
+    def experiences(self):
+        return [e for e in super().experiences() if e["id"] not in ("timer", "weather")]
+
+
+class SpeaksBeforeReply(AssistModel):
+    async def take_sound(self, reason):
+        self.log("sound")
+        await super().take_sound(reason)
+
+
+class AssistTakesNothing(AssistModel):
+    async def take_sound(self, reason):
+        pass
+
+
+class AssistAnswersBeforeBegin(AssistModel):
+    """Answers `activate` while `Begin` still waits for its answer."""
+
+    async def take_sound(self, reason):
+        self.asked_bridge = asyncio.create_task(super().take_sound(reason))
+        await asyncio.sleep(0)  # `Begin` is on its way
+
+
+class AssistPlainBegin(AssistModel):
+    async def take_sound(self, reason):
+        self.hold = await self.interruptions.begin("assist", reason)
+
+
+class AssistForgetsResume(AssistModel):
+    async def take_sound(self, reason):
+        self.hold = await self.interruptions.begin("assist", reason, {"release_audio": True})
+
+
+class AmbientMapsBeforeReply(AmbientModel):
+    async def take_sound(self, reason):
+        self.log("surface")
+        await super().take_sound(reason)
+
+
+class AmbientNeverMaps(AmbientModel):
+    def log(self, event):
+        pass
+
+
+class AmbientOwnReason(AmbientModel):
+    async def take_sound(self, reason):
+        await super().take_sound("slideshow")
+
+
+class AmbientTakesTwice(AmbientModel):
+    async def take_sound(self, reason):
+        await super().take_sound(reason)
+        first = self.hold
+        await super().take_sound(reason)
+        self.give_back()  # the second; the first is held as it should be
+        self.hold = first
+
+
+class AmbientNeverEnds(AmbientModel):
+    async def settle(self):
+        self.pending_ends.clear()
+
+
+def saying(base, sound):
+    """A `base` whose `get_state.sound` is `sound(shown, held, output)`: whether it is in a session, what
+    it should say and what the bridge answered last."""
+
+    class Says(base):
+        def get_state(self):
+            state = super().get_state()
+            shown = state["state"] != self.spec.quiet_state
+            output = self.interruptions.output if self.interruptions else "unknown"
+            return {**state, "sound": sound(shown, state.get("sound"), output)}
+
+    return Says
+
+
+def silent_about_sound(base):
+    class Omits(base):
+        def get_state(self):
+            return {key: value for key, value in super().get_state().items() if key != "sound"}
+
+    return Omits
+
+
+def _unknown_unless_held(shown, held, _output):
+    return held or ("unknown" if shown else None)
+
+
+GlanceSaysUnknown = saying(GlanceModel, _unknown_unless_held)
+AssistSaysUnknown = saying(AssistModel, _unknown_unless_held)
+AmbientSaysUnknown = saying(AmbientModel, _unknown_unless_held)
+
+
+def saying_later(base, idle):
+    """A `base` that says "unknown" without a take, but only a moment after it got its answer.
+    `idle` tells from the state when it does not."""
+
+    class SaysLater(base):
+        since = None
+
+        def get_state(self):
+            state = super().get_state()
+            if state["sound"] or idle(state):
+                self.since = None
+                return state
+            self.since = self.since or time.monotonic()
+            return {**state, "sound": "unknown" if time.monotonic() - self.since > 0.2 else None}
+
+    return SaysLater
+
+
+class KeepsGuardBesideLateTake(GlanceModel):
+    """Ends the guard only together with a take that was adopted."""
+
+    kept = None
+
+    def _adopt_for(self, overlay, asked, interruption):
+        self.kept, overlay.interruption = overlay.interruption, None
+        return super()._adopt_for(overlay, asked, interruption)
+
+    def _release(self, overlay):
+        super()._release(overlay)
+        if self.kept:
+            self.pending_ends.append(self.kept)
+            self.kept = None
+
+
+class GlanceCountsTheGuard(GlanceModel):
+    def get_state(self):
+        state = super().get_state()
+        return {**state, "sound": state["sound"] or ("unknown" if state["interruption"] else None)}
+
+
+def ending_twice(base):
+    """A subclass of `base` that sends every `End` two times."""
+
+    class EndsTwice(base):
+        async def settle(self):
+            owed = list(self.pending_ends)
+            await super().settle()
+            for held in owed:
+                self.interruptions.ended.discard(held)
+                await self.interruptions.end(held)
+
+    return EndsTwice
+
+
+def ending_at_once(base):
+    """A subclass of `base` that ends what it took as soon as it has it, and not again."""
+
+    class EndsHold(base):
+        async def take_sound(self, reason):
+            await super().take_sound(reason)
+            if not self.abandoned:
+                self.give_back()
+                await self.settle()
+
+    return EndsHold
+
+
+class ListsAtTheDeadline(BridgePorts):
+    async def take(self, *args):
+        interruption = await super().take(*args)
+        await self.released()
+        return interruption
+
+
+class ListsAfterAnError(BridgePorts):
+    async def _begin(self, *args):
+        interruption, error = await super()._begin(*args)
+        if error != TIMED_OUT:
+            await self.released()
+        return interruption, error
+
+
+class NeverLists(BridgePorts):
+    async def released(self):
+        self.late.clear()
+
+
+class EndsTheLateId(BridgePorts):
+    async def take(self, owner, reason, wanted, _adopt):
+        return await super().take(owner, reason, wanted)
+
+
+class ForgetsWhatItEnded(BridgePorts):
+    async def _end(self, interruption):
+        self.ended.discard(interruption)
+        await super()._end(interruption)
+
+
+class AsksAgain(BridgePorts):
+    async def _begin(self, *args):
+        interruption, error = await super()._begin(*args)
+        return await super()._begin(*args) if error == TIMED_OUT else (interruption, error)
+
+
+def refusing(base):
+    """A subclass of `base` that is `busy` while it waits for the bridge."""
+
+    class Refuses(base):
+        INTERRUPTS = frozenset()
+
+    return Refuses
+
+
+def queuing(base):
+    """A subclass of `base` that carries a stop out only once the bridge has answered."""
+
+    class Queues(base):
+        def __init__(self, **kw):
+            super().__init__(**kw)
+            self.turn = asyncio.Lock()
+
+        async def _dispatch(self, request):
+            if request.get("command") == "get_state":
+                return await super()._dispatch(request)
+            async with self.turn:
+                return await super()._dispatch(request)
+
+    return Queues
+
+
+def forgetting(base):
+    """A subclass of `base` that carries on although it was stopped while it waited."""
+
+    class Forgets(base):
+        def abandon(self):
+            pass
+
+    return Forgets
+
+
+class GlanceEndsAtOnce(GlanceModel):
+    async def _interrupt(self, overlay, presentation):
+        await super()._interrupt(overlay, presentation)
+        if presentation == "fullscreen" and not self.abandoned:
+            self._release(overlay)
+            await self.settle()
+
+
+class ExplicitTrueOnlyGuards(GlanceModel):
+    async def _show(self, arguments):
+        return await super()._show({**arguments, "pause_media": False})
+
+
+class DropsGuardWhenTakeFailed(GlanceModel):
+    async def _interrupt(self, overlay, presentation):
+        guard = overlay.interruption
+        await super()._interrupt(overlay, presentation)
+        if guard and overlay.interruption == guard and presentation == "fullscreen":
+            self._release(overlay)
+            await self.settle()
+
+
+class KeepsGuardBesideTake(GlanceModel):
+    """Ends the guard only together with the take."""
+
+    late = None
+
+    async def _interrupt(self, overlay, presentation):
+        guard, overlay.interruption = overlay.interruption, None
+        self.late = guard
+        await super()._interrupt(overlay, presentation)
+
+    def _release(self, overlay):
+        super()._release(overlay)
+        if self.late:
+            self.pending_ends.append(self.late)
+            self.late = None
+
+
+class EndsGuardBeforeTake(GlanceModel):
+    async def _interrupt(self, overlay, presentation):
+        if presentation == "fullscreen" and overlay.interruption:
+            self._release(overlay)
+            await self.settle()
+        await super()._interrupt(overlay, presentation)
+
+
+class EndsUnderPassive(GlanceModel):
+    def _suspend(self, overlay):
+        overlay.presentation = "passive"
+        self._release(overlay)
+
+
+class TakesAgainWhenBack(GlanceModel):
+    async def _dismiss(self, overlay):
+        await super()._dismiss(overlay)
+        if self.active is not None and self.active.took:
+            await self.interruptions.begin("glance", "glance_fullscreen")
+
+
+class ComesBackPassive(GlanceModel):
+    def _next(self):
+        super()._next()
+        if self.active is not None:
+            self.active.presentation = "passive"
+
+
+class SilentUnderPassive(GlanceModel):
+    def sound(self):
+        return super().sound() if self.state != "passive" else None
+
+
+GlanceRefusesDismiss = refusing(GlanceModel)
+AssistRefusesCancel = refusing(AssistModel)
+AmbientRefusesStop = refusing(AmbientModel)
+GlanceQueuesDismiss = queuing(GlanceModel)
+AssistQueuesCancel = queuing(AssistModel)
+AmbientQueuesStop = queuing(AmbientModel)
+GlanceMapsAfterDismiss = forgetting(GlanceModel)
+AssistLeaksCancelledTake = forgetting(AssistModel)
+AmbientMapsAfterStop = forgetting(AmbientModel)
+AssistEndsAtOnce = ending_at_once(AssistModel)
+AmbientEndsAtOnce = ending_at_once(AmbientModel)
+GlanceEndsTwice = ending_twice(GlanceModel)
+AssistEndsTwice = ending_twice(AssistModel)
+AmbientEndsTwice = ending_twice(AmbientModel)
+
+FULLSCREEN = "glance.fullscreen_takes_the_sound"
+OPT_OUT = "glance.explicit_opt_out_guards"
+UNDER_PASSIVE = "glance.takeover_under_passive"
+SPEECH = "assist.speech_takes_the_sound"
+MANUAL = "ambient.manual_takes_the_sound"
+
 MUTANTS = {
+    "MapsBeforeReply": (MapsBeforeReply, None, FULLSCREEN, "before the bridge answered"),
+    "ExplicitTrueOnlyGuards": (
+        ExplicitTrueOnlyGuards,
+        None,
+        FULLSCREEN,
+        "a fullscreen overlay with pause_media: true must call Begin",
+    ),
+    "GlanceEndsAtOnce": (GlanceEndsAtOnce, None, FULLSCREEN, "while it was still shown"),
+    "EndsUnderPassive": (EndsUnderPassive, None, UNDER_PASSIVE, "below a passive one"),
+    "TakesAgainWhenBack": (TakesAgainWhenBack, None, UNDER_PASSIVE, "exactly one Begin or Guard, got 2"),
+    "ComesBackPassive": (ComesBackPassive, None, UNDER_PASSIVE, "fullscreen"),
+    "SilentUnderPassive": (SilentUnderPassive, None, UNDER_PASSIVE, "while a passive overlay covers"),
+    "OptOutEndsAtOnce": (GlanceEndsAtOnce, None, OPT_OUT, "while it was still shown"),
+    "GlanceRefusesDismiss": (GlanceRefusesDismiss, None, FULLSCREEN, "dismiss while the bridge"),
+    "GlanceQueuesDismiss": (GlanceQueuesDismiss, None, FULLSCREEN, "dismiss was not answered within 1 s"),
+    "AssistQueuesCancel": (AssistQueuesCancel, None, SPEECH, "cancel was not answered within 1 s"),
+    "AmbientQueuesStop": (AmbientQueuesStop, None, MANUAL, "stop was not answered within 1 s"),
+    "GlanceMapsAfterDismiss": (GlanceMapsAfterDismiss, None, FULLSCREEN, "after the dismiss"),
+    "DropsGuardWhenTakeFailed": (DropsGuardWhenTakeFailed, None, FULLSCREEN, "gave no hold"),
+    "KeepsGuardBesideTake": (KeepsGuardBesideTake, None, FULLSCREEN, "the Guard must be ended"),
+    "EndsGuardBeforeTake": (EndsGuardBeforeTake, None, FULLSCREEN, "before the take was answered"),
+    "AssistEndsAtOnce": (AssistEndsAtOnce, None, SPEECH, "while it was still shown"),
+    "AssistRefusesCancel": (AssistRefusesCancel, None, SPEECH, "cancel while the bridge"),
+    "AssistLeaksCancelledTake": (AssistLeaksCancelledTake, None, SPEECH, "no End"),
+    "AmbientEndsAtOnce": (AmbientEndsAtOnce, None, MANUAL, "while it was still shown"),
+    "AmbientRefusesStop": (AmbientRefusesStop, None, MANUAL, "stop while the bridge"),
+    "AmbientMapsAfterStop": (AmbientMapsAfterStop, None, MANUAL, "after the stop"),
+    "GlanceEndsTwice": (GlanceEndsTwice, None, FULLSCREEN, "exactly one End"),
+    "TimerOnlyGuards": (TimerOnlyGuards, None, FULLSCREEN, "a fullscreen timer must call Begin"),
+    "WeatherOnlyGuards": (WeatherOnlyGuards, None, FULLSCREEN, "a fullscreen weather must call Begin"),
+    "QuickMenuTakes": (QuickMenuTakes, None, OPT_OUT, "a fullscreen tv-controls must call Guard"),
+    "CardOptOutTakes": (
+        CardOptOutTakes,
+        None,
+        OPT_OUT,
+        "a fullscreen timer with pause_media: false must call Guard",
+    ),
+    "OptOutTakes": (OptOutTakes, None, OPT_OUT, "must call Guard"),
+    "OptOutMapsBeforeReply": (MapsBeforeReply, None, OPT_OUT, "before the bridge answered"),
+    "OptOutEndsTwice": (GlanceEndsTwice, None, OPT_OUT, "exactly one End"),
+    "SpeaksBeforeReply": (SpeaksBeforeReply, None, SPEECH, "before the bridge answered"),
+    "AssistTakesNothing": (AssistTakesNothing, None, SPEECH, "no Begin or Guard"),
+    "AssistPlainBegin": (AssistPlainBegin, None, SPEECH, "release_audio: true"),
+    "AssistForgetsResume": (AssistForgetsResume, None, SPEECH, "resume: true"),
+    "AssistEndsTwice": (AssistEndsTwice, None, SPEECH, "exactly one End"),
+    "AmbientMapsBeforeReply": (AmbientMapsBeforeReply, None, MANUAL, "before the bridge answered"),
+    "AmbientNeverMaps": (AmbientNeverMaps, None, MANUAL, "recorded no surface"),
+    "AmbientOwnReason": (AmbientOwnReason, None, MANUAL, "ambient_manual"),
+    "AmbientTakesTwice": (AmbientTakesTwice, None, MANUAL, "exactly one Begin or Guard"),
+    "AmbientNeverEnds": (AmbientNeverEnds, None, MANUAL, "no End"),
+    "AmbientEndsTwice": (AmbientEndsTwice, None, MANUAL, "exactly one End"),
+    **{
+        f"{key}{name}": (mutant, None, f"{key}.sound_in_state", text)
+        for key, model in (("glance", GlanceModel), ("assist", AssistModel), ("ambient", AmbientModel))
+        for name, mutant, text in (
+            ("WithoutSound", silent_about_sound(model), "lacks 'sound'"),
+            ("SaysFreeIdle", saying(model, lambda *_: "free"), "while idle"),
+            ("SaysFree", saying(model, lambda _, held, __: held and "free"), "must be 'busy'"),
+            (
+                "SaysBusy",
+                saying(model, lambda _, held, __: "busy" if held == "unknown" else held),
+                "must be 'unknown'",
+            ),
+            ("SaysHeld", saying(model, _unknown_unless_held), "when the bridge gave no hold"),
+            (
+                "KeepsSound",
+                saying(model, lambda _, held, output: held or (output if output != "unknown" else None)),
+                "after the",
+            ),
+        )
+    },
+    **{
+        f"{key}SaysUnknownLater": (
+            saying_later(model, lambda state: state["state"] in ("idle", "interactive")),
+            None,
+            f"{key}.sound_in_state",
+            "when the bridge gave no hold",
+        )
+        for key, model in (("glance", GlanceModel), ("assist", AssistModel), ("ambient", AmbientModel))
+    },
+    "GlanceCountsTheGuardLater": (
+        saying_later(GlanceModel, lambda state: state["state"] != "interactive"),
+        None,
+        "glance.sound_in_state",
+        "while only a Guard is held",
+    ),
+    "GlanceCountsTheGuard": (
+        GlanceCountsTheGuard,
+        None,
+        "glance.sound_in_state",
+        "while only a Guard is held",
+    ),
     "CoercesTypes": (CoercesTypes, None, "c1.arguments.configure", 'interval="50"'),
     "ForgetsIds": (ForgetsIds, None, "c1.idempotent", "must return exactly the first reply"),
     "ExecutesTwice": (ExecutesTwice, None, "c1.idempotent", "ran the command again"),
@@ -427,6 +959,8 @@ MUTANTS = {
     "KeyDoesNotReplace": (KeyDoesNotReplace, None, "g2.key-replace", "must not queue another"),
     "LowPriorityPreempts": (LowPriorityPreempts, None, "g2.queue", "the next shown must be q1"),
     "NoBegin": (NoBegin, None, "g5.interruption", "exactly one Begin"),
+    "TakesTwice": (TakesTwice, None, "g5.interruption", "exactly one Begin"),
+    "TakesAgainAtDismiss": (TakesAgainAtDismiss, None, "g5.interruption", "exactly one Begin"),
     "NoEnd": (NoEnd, None, "g5.interruption", "no End after the dismiss"),
     "EndsWrongId": (EndsWrongId, None, "g5.interruption", "End('fake-other',)"),
     "EndsAtOnce": (EndsAtOnce, None, "g5.interruption", "must be held while the overlay is shown"),
@@ -451,14 +985,25 @@ MUTANTS = {
     "WrongOutcome": (WrongOutcome, None, "s4.activate-cancel", "must be cancelled"),
 }
 
+# Released before section 5's policy: (model, the checks that must be skipped).
+RELEASED = {
+    "ReleasedGlance": (ReleasedGlance, (FULLSCREEN, OPT_OUT, UNDER_PASSIVE, "glance.sound_in_state")),
+    "ReleasedAssist": (ReleasedAssist, (SPEECH, "assist.sound_in_state")),
+    "ReleasedAmbient": (ReleasedAmbient, (MANUAL, "ambient.sound_in_state")),
+}
+
 # Allowed by the contract: (model, check id, a text the passing detail contains).
 PASSING = {
     "ExtraCapability": (ExtraCapability, "c1.capabilities", "zz_extra"),
     "RefusesUnknownAlbums": (RefusesUnknownAlbums, "a3.configure", "albums: not_found"),
     "DashboardBuild": (DashboardBuild, "g2.open", "offers dashboard"),
+    "StoredDefaultOff": (StoredDefaultOff, FULLSCREEN, "State seen during Begin"),
+    "WithoutCardsTakes": (WithoutCards, FULLSCREEN, "offers no timer"),
+    "WithoutCardsOptOut": (WithoutCards, OPT_OUT, "offers no weather"),
     "NoMicrophone": (NoMicrophone, "s4.activate-cancel", "activate: unavailable"),
     "NoMicrophoneLocked": (NoMicrophone, "s9.lock", ""),
     "NoMicrophoneState": (NoMicrophone, "c1.state-property", None),
+    "NoMicrophoneTakeover": (NoMicrophone, SPEECH, None),
     "OtherEndsAround": (OtherEndsAround, "g5.interruption", "State seen during Begin"),
     "LateInterruption": (LateInterruption, "g5.interruption", "State seen during Begin"),
     "SlowCancel": (SlowCancel, "s4.activate-cancel", "activate: ok"),

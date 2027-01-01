@@ -91,12 +91,15 @@ jobs:
         tests.cross.test_ambient
         tests.cross.test_assist
         tests.cross.test_camera_requests
+        tests.cross.test_cards
         tests.cross.test_environment
         tests.cross.test_glance
+        tests.cross.test_handover
         tests.cross.test_interruptions
         tests.cross.test_kit
         tests.cross.test_remote
         tests.cross.test_scenarios
+        tests.cross.test_television
       # `first` finds no artifact, and the later phases both; a name without an artifact is no error.
       download-artifacts: |
         files-cross-tested-integration
@@ -111,7 +114,7 @@ jobs:
       integration: >-
         /opt/cross-venv/bin/python -m tests.cross.support.builds import "$CI_INPUTS_DIR"
         && { status=0;
-        /opt/cross-venv/bin/python -m pytest tests/cross -p no:cacheprovider
+        /opt/cross-venv/bin/python -m pytest tests/cross -rs -p no:cacheprovider
         --junitxml="$CI_RESULTS_DIR/cross.xml" --cov --cov-report=xml:"$CI_COVERAGE_DIR/cross.xml" --durations=20
         || status=$?;
         /opt/cross-venv/bin/python -m tests.cross.support.builds prune;

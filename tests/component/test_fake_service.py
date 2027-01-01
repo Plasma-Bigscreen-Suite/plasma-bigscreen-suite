@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 
 import pytest
 from dbus_next import MessageType
@@ -119,8 +120,11 @@ async def test_testing_interface(served_glance, client):
     )
     assert reply["error"]["code"] == "busy"
     assert (await testing("FailNext", "ss", ["show", "nope"])).message_type == MessageType.ERROR
+    model.log("surface")
+    ((event, at),) = json.loads((await testing("Journal")).body[0])
+    assert event == "surface" and at <= time.monotonic()
     await testing("Reset")
-    assert model.state == "idle"
+    assert model.state == "idle" and model.journal == []
 
 
 async def test_the_fake_follows_the_screensaver(private_bus, connection, client):
@@ -144,6 +148,7 @@ async def test_the_fake_follows_the_screensaver(private_bus, connection, client)
 async def test_bridge_ports_without_a_bridge(connection):
     ports = BridgePorts(connection)
     assert await ports.begin("glance", "x") is None
+    assert await ports.take("glance", "x") is None
     assert await ports.guard("glance", "x") is None
     assert await ports.end("x") is None
     assert await ports.glance({"request_id": "r"}) is None

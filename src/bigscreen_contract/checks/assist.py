@@ -1,10 +1,20 @@
-"""Assist: sections 4 and 9."""
+"""Assist: sections 4, 5 (the client side) and 9."""
 
 from __future__ import annotations
 
 from ..client import Target
-from ..registry import EXPIRY_WINDOW, check, expect
+from ..registry import EXPIRY_WINDOW, Skipped, check, expect
 from .common import expect_code, expect_ok
+from .takeover import (
+    expect_abandoned,
+    expect_after_reply,
+    expect_held,
+    expect_late_reply,
+    expect_one_end,
+    expect_sound_in_state,
+    expect_take,
+    prepare,
+)
 
 
 @check("s4.mute", "4", components=["assist"])
@@ -49,6 +59,35 @@ async def activate_cancel(target: Target) -> None:
         outcome = (await target.state())["last_outcome"]
         expect(outcome == "cancelled", f"last_outcome after a cancel must be cancelled, got {outcome!r}")
     expect_ok(await target.call("cancel"), "cancel while idle")
+
+
+@check("assist.speech_takes_the_sound", "5", components=["assist"], needs=["bridge"])
+async def speech_takes_the_sound(target: Target) -> None:
+    """A turn asks for the sound at its start, is silent until the reply, and sends one End."""
+    since = await prepare(target)
+    reply = await target.call("activate", source="remote")
+    if reply.code == "unavailable":
+        raise Skipped("activate is unavailable here: no turn could start")
+    expect_ok(reply, "activate")
+    call = await expect_take(target, "a turn", "assist", "assist_speech")
+    await expect_held(target, call, "a turn", may_finish=True)
+    expect_ok(await target.call("cancel"), "cancel")
+    await expect_one_end(target, call)
+    # Nothing need be spoken in a turn without an answer.
+    await expect_after_reply(target, call, "sound", since, required=False)
+    await expect_abandoned(target, ("activate", {"source": "remote"}), ("cancel", {}), "sound")
+
+
+@check("assist.begin_timed_out", "5", components=["assist"], needs=["bridge"])
+async def begin_timed_out(target: Target) -> None:
+    """Begin without a clear answer: a late id is held while the asker is active, else List; one End."""
+    await expect_late_reply(target, ("activate", {"source": "remote"}), ("cancel", {}))
+
+
+@check("assist.sound_in_state", "4", components=["assist"], needs=["bridge"])
+async def sound_in_state(target: Target) -> None:
+    """get_state.sound says free, busy or unknown while the sound is held, and null otherwise."""
+    await expect_sound_in_state(target, ("activate", {"source": "remote"}), ("cancel", {}))
 
 
 @check("s9.lock", "9", components=["assist"], needs=["lock"])

@@ -1,4 +1,4 @@
-"""Ambient: sections 3 and 9."""
+"""Ambient: sections 3, 5 (the client side) and 9."""
 
 from __future__ import annotations
 
@@ -8,6 +8,16 @@ from .. import spec
 from ..client import Target
 from ..registry import SIGNAL_WINDOW, Skipped, check, expect
 from .common import expect_code, expect_ok
+from .takeover import (
+    expect_abandoned,
+    expect_after_reply,
+    expect_held,
+    expect_late_reply,
+    expect_one_end,
+    expect_sound_in_state,
+    expect_take,
+    prepare,
+)
 
 IN_STATE = ("enabled", "source", "collection", "style", "interval", "show_clock", "show_date", "show_music")
 IN_STATE += ("idle_timeout",)
@@ -72,6 +82,32 @@ async def configure(target: Target) -> None:
     expect("://" not in str(immich), "immich in get_state must not carry a URL")
     restore = {k: original[k] for k in IN_STATE}
     expect_ok(await target.call("configure", **restore), "configure back to the original settings")
+
+
+@check("ambient.manual_takes_the_sound", "5", components=["ambient"], needs=["bridge"])
+async def manual_takes_the_sound(target: Target) -> None:
+    """A start by a person asks for the sound, maps nothing before the reply, and sends one End."""
+    since = await prepare(target)
+    expect_ok(await target.call("start", reason="remote"), "start")
+    call = await expect_take(target, "a start", "ambient", "ambient_manual")
+    await target.wait_state("active")
+    await expect_held(target, call, "a session")
+    expect_ok(await target.call("stop"), "stop")
+    await expect_one_end(target, call)
+    await expect_after_reply(target, call, "surface", since)
+    await expect_abandoned(target, ("start", {"reason": "remote"}), ("stop", {}), "surface")
+
+
+@check("ambient.begin_timed_out", "5", components=["ambient"], needs=["bridge"])
+async def begin_timed_out(target: Target) -> None:
+    """Begin without a clear answer: a late id is held while the asker is active, else List; one End."""
+    await expect_late_reply(target, ("start", {"reason": "remote"}), ("stop", {}))
+
+
+@check("ambient.sound_in_state", "3", components=["ambient"], needs=["bridge"])
+async def sound_in_state(target: Target) -> None:
+    """get_state.sound says free, busy or unknown while the sound is held, and null otherwise."""
+    await expect_sound_in_state(target, ("start", {"reason": "remote"}), ("stop", {}))
 
 
 @check("a9.lock", "9", components=["ambient"], needs=["lock"])

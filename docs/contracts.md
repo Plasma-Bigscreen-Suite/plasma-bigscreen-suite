@@ -100,15 +100,15 @@ Commands:
 
 | Command | Arguments | Result |
 | --- | --- | --- |
-| `show` | `content` (object, below); `presentation` `passive` (default), `interactive`, `fullscreen`; `position` `top_right` (default), `top_left`, `bottom_right`, `bottom_left`, `center`; `width` 0.10..1.0 fraction of the screen width (default 0.28); `aspect` `"16:9"` (default), `"4:3"`, `"1:1"`, `"auto"`; `margin` 0..400 px at 1080p scale (default: the overscan-safe margin); `radius` 0..64; `opacity` 0.2..1.0; `duration` 0..3600 s, 0 = until dismissed (default 30); `priority` 0..100 (default 50); `muted` bool (default true); `pause_media` bool (default false, used only while fullscreen); `expandable` bool (default true); `animation` `fade` (default), `slide`, `none`; `key` 1..64 chars `[a-z0-9_.-]` | `{"overlay_id"}` |
-| `open` | `experience` (id); `params` (object, per experience); `presentation` (default `fullscreen`); `pause_media` bool (default: the experience's policy) | `{"overlay_id"}` |
+| `show` | `content` (object, below); `presentation` `passive` (default), `interactive`, `fullscreen`; `position` `top_right` (default), `top_left`, `bottom_right`, `bottom_left`, `center`; `width` 0.10..1.0 fraction of the screen width (default 0.28); `aspect` `"16:9"` (default), `"4:3"`, `"1:1"`, `"auto"`; `margin` 0..400 px at 1080p scale (default: the overscan-safe margin); `radius` 0..64; `opacity` 0.2..1.0; `duration` 0..3600 s, 0 = until dismissed (default 30); `priority` 0..100 (default 50); `muted` bool (default true); `pause_media` bool (used only while fullscreen; default false, or as section 5 "Who takes the sound" says in a Glance that lists `sound_takeover`); `expandable` bool (default true); `animation` `fade` (default), `slide`, `none`; `key` 1..64 chars `[a-z0-9_.-]` | `{"overlay_id"}` |
+| `open` | `experience` (id); `params` (object, per experience); `presentation` (default `fullscreen`); `pause_media` bool (default: the experience's policy; in a Glance that lists `sound_takeover`, as section 5 "Who takes the sound" says) | `{"overlay_id"}` |
 | `expand` | `overlay_id` optional (default: the active overlay) | `{}`; `invalid_request` for an overlay shown with `expandable: false` |
-| `minimize` | `overlay_id` optional | `{}`; a fullscreen experience opened directly is dismissed instead |
-| `dismiss` | `overlay_id` optional; `all` bool | `{}` |
-| `toggle` | none | passive → fullscreen, fullscreen → passive or dismissed; `not_found` when idle |
+| `minimize` | `overlay_id` optional | `{}`; an expanded overlay goes back to the presentation it was expanded from; a fullscreen experience opened directly is dismissed instead |
+| `dismiss` | `overlay_id` optional (default: the overlay accepted last for the screen, also while it waits for the bridge and is not mapped yet; the one it preempts then stays); `all` bool | `{}` |
+| `toggle` | none | passive → fullscreen, else as `minimize`; `not_found` when idle |
 | `get_state` | none | above |
 
-`content` objects (closed list of `type`):
+`content` objects (closed list of `type`; a newer Glance also has `card`, "Cards" below):
 
 | `type` | Fields |
 | --- | --- |
@@ -129,25 +129,33 @@ snapshot.
 
 A `show` or `open` whose camera content has an `entity` but no `sources` is forwarded to Home
 Assistant (section 6) and answers `{"overlay_id": null, "forwarded": true}`, or `unavailable`
-when no Home Assistant client is connected to the bridge.
+when the bridge could send it to no client or is not there. Every paired client counts, so
+`forwarded` does not say that Home Assistant is connected.
 
 Queueing: one overlay is visible at a time. A `show` with the `key` of the active or a queued
-overlay replaces it in place. A higher `priority` preempts the active overlay, which goes back to
-the head of the queue with its remaining time. Equal or lower priority queues first-in first-out,
-at most 8; a ninth is refused with `busy`. A fullscreen experience opened by a person (remote,
-voice, command line) is never preempted; overlays that arrive meanwhile queue.
+overlay replaces it in place: the new content's `duration` (and the `expires` of a card) applies, and
+the time starts again. A higher `priority` preempts the active overlay, which goes back to
+the head of the queue with its remaining time, *suspended*. Equal or lower priority queues first-in first-out,
+at most 8; a ninth is refused with `busy`.
+
+What a person opened or expanded gives way less easily while it has the keyboard. An `interactive` overlay of
+theirs is never preempted. A `fullscreen` one is preempted only by another `fullscreen` overlay of higher
+priority, as when a doorbell comes over a profile card; when that one is gone, theirs returns. Everything else
+that arrives meanwhile queues. Every D-Bus client but the bridge counts as a person (remote, voice, command
+line), and so does the answer that the bridge brings to a camera request made on the television (section 6).
 
 Experience registry (built-in ids): `camera` (`params`: a `camera` content object without `type`),
 `cameras` (`params.cameras`: 2..6 camera objects, grid), `tv-controls` (no params), `image`,
 `video`, `dashboard` (`params.url`, trusted origin; listed in `experiences` only in a build with
 a web engine, otherwise `unsupported`: see architecture.md "Dashboards"). Each registry entry declares: id, content type,
 required params, supported presentations, whether it needs keyboard input, its media interruption
-policy (`never`, `optional` default-off, `optional` default-on), its audio policy, its dismissal
-behaviour, and whether it is refused while the session is locked.
+policy (`never`, `optional` default-off, `optional` default-on; in a Glance that lists
+`sound_takeover`, `never` for `tv-controls` and default-on for every other, section 5), its audio
+policy, its dismissal behaviour, and whether it is refused while the session is locked.
 
 Since the next release of Glance, the registry also has `timer` and `weather`. A client tells an
 older Glance by their absence from `experiences`; an older Glance answers `open` for them with
-`not_found`. The contract-test kit does not check them yet.
+`not_found`. The contract-test kit checks only how they take the sound (section 5).
 
 - `timer`: `params` `{"ends_at", "duration", "label"}`. `ends_at` (required) is the end in UTC
   seconds, a number 0..253402300799; `duration` (required) whole seconds 1..86400; `label` an
@@ -162,9 +170,10 @@ older Glance by their absence from `experiences`; an older Glance answers `open`
   name.
 - Both support the presentations `interactive` (a card centred over the application, half the
   width of the screen) and `fullscreen`; `open` still defaults to `fullscreen`. An unknown key, a
-  value out of range or a boolean where a number belongs is `invalid_request`. Both have the media
-  interruption policy `never` and are refused while the session is locked (`locked`), as text
-  content is (section 9).
+  value out of range or a boolean where a number belongs is `invalid_request`. Both follow
+  section 5 "Who takes the sound" in a Glance that lists `sound_takeover`: fullscreen they take the
+  sound unless `pause_media` is `false`. In an older Glance their media interruption policy is
+  `never`. They are refused while the session is locked (`locked`), as text content is (section 9).
 
 Since the next release of Glance, the `tv-controls` experience is the quick menu: a translucent
 panel on the left edge (Assist uses the right edge), wide tiles in two columns. Its first level
@@ -184,16 +193,19 @@ A presentation that an experience does not list in `presentations` is refused wi
 `invalid_request`. The top-level `experience` in `get_state` names only an experience shown
 `fullscreen`; a client recognises an `interactive` experience it opened by `active.overlay_id`.
 
-Since the next release of Glance (not yet checked by the contract-test kit), `get_state` adds
-`features`, `["key_targets", "overlay_events"]`, by which a client tells this Glance from an
-older one (the key is missing there), and:
+Since the next release of Glance, `get_state` adds `features`, `["key_targets", "overlay_events"]`
+(also `sound_takeover`, section 5, and `cards` and `card_select`, "Cards" below), by which a client
+tells this Glance from an older one (the key is missing there), and the following. A Glance that lists
+`sound_takeover` also has `sound` in `get_state` (section 5, "`sound`"). The contract-test kit does not check
+these yet, except `sound_takeover`, `sound`, `cards` and `card_select`.
 
 - Camera content defaults to `aspect` `"auto"`: the card takes the shape of the camera's picture
   and shows all of it, covering the area of a 16:9 card of `width`, inside the overscan-safe
   margin, never above twice the picture's size, with the name in a strip below. Until the first
   picture it is the 16:9 card. An explicit `"16:9"`, `"4:3"` or `"1:1"` keeps a fixed card with
   the picture fitted inside.
-- `duration` 0 keeps an overlay until it is dismissed (`active.expires_at` is `null`): by
+- `duration` 0 keeps an overlay, except a card with `expires` ("Cards" below), until it is dismissed
+  (`active.expires_at` is `null`): by
   `dismiss`, by Back while it has the keyboard, by a session lock, or by its camera giving up. A
   single-camera overlay whose sources all keep failing with no picture for 120 s gives up and is
   dismissed with the reason `error`, also with `duration` 0; a picture resets that clock.
@@ -209,13 +221,15 @@ older one (the key is missing there), and:
   entity of a single camera, else `null`), `cameras` (every camera entity, `[]` if none),
   `experience` (or `null`), `reason`. `event` is `shown` (on screen, new or from the queue),
   `updated` (a `show` with its `key` replaced the content in place, same `overlay_id`),
-  `expanded`, `minimized`, `hidden` (a higher priority overlay took the screen; it waits at the
+  `expanded`, `minimized`, `hidden` (a higher priority overlay was accepted in its place; it waits at the
   head of the queue and comes back with `shown`) or `dismissed` (gone, from the screen or the
   queue). `reason` is `null` except for `dismissed` and `hidden`: `timeout` (its duration ran
   out), `user` (Back, or a command from any D-Bus client other than the bridge, and the answer to
   a request a person made on the television), `command` (a command from the bridge), `locked`,
   `error` (its camera gave up), `preempted` (only with `hidden`). Nothing is dismissed by
-  replacement: a keyed `show` gives `updated`, a higher priority gives `hidden`.
+  replacement: a keyed `show` gives `updated`, a higher priority gives `hidden`. `hidden` (`preempted`) and
+  the `shown` of the newer overlay come when that one is accepted. The older one can stay on screen for some
+  seconds more, until the bridge has answered for the newer one (section 5).
 - `last_dismissed`: `null`, or the last `dismissed` event with `at` (UTC seconds, a whole
   number), so a client that connects later can tell why the last overlay went. It is kept in
   memory only.
@@ -223,6 +237,102 @@ older one (the key is missing there), and:
 Input: passive overlays take no keyboard focus and have an empty input region. Interactive and
 fullscreen take exclusive keyboard focus; Back (Escape, `Back`, `BrowserBack`) minimizes an
 expanded overlay or dismisses a directly opened experience.
+
+### Cards
+
+Since the next release of Glance, `content` has one more `type`, `card`: a small page of plain facts
+that Home Assistant composes, with buttons that can only hand back a reference. `get_state` then has
+`"card_schema": 1` and `"card_layouts"`, the list of the seven layout names below, and `features`
+gains `"cards"` and `"card_select"`. A client sends a card only to a Glance that lists `cards` and
+the layout; an older Glance answers `invalid_request`.
+
+A card is for `show` only: it is not an experience. An unknown key anywhere in it is
+`invalid_request`. All text is plain text, shown as plain text (never as markup): no character of the
+Unicode category Cc (U+0000 to U+001F and U+007F to U+009F, so no newline) and no lone surrogate. The whole
+content object is at most 12000 bytes; the bounds below do not guarantee that, so this rule is the binding
+one. A larger card is `invalid_request`.
+
+The bytes are counted the same way everywhere: the UTF-8 length of the card written as compact JSON, with no
+spaces, the keys as given, text written raw with only `"` and `\` escaped, and `true`, `false` and `null`
+as they are. A number counts by its value, however the message spells it: with an integral value of a
+magnitude below 2^53, as many bytes as its decimal digits, plus one for the `-` of a negative one (`1.0` is
+1 byte, `1e3` is 4, `-0.0` is 1); any other number, exactly 24 bytes. This is only a measure: the bridge
+forwards the card as it came. Measuring never fails with another error: a card that cannot be measured, for
+example for its depth or the length of a number, is `invalid_request`.
+
+Lengths of text in a card count Unicode code points, not UTF-16 units and not bytes: 120 emoji fit a label
+of 120. Only the size counts bytes. An integer in a card is a number with an integral value: `1` and `1.0`
+are the same. (This is for cards only; the numbers of other commands keep their own rules.) A boolean is
+never a number.
+
+A card is judged in this order, and the bridge and the integration judge it the same way:
+
+1. `schema`: an integer other than 1 is `unsupported`; missing or anything else but 1, `invalid_request`.
+2. `layout`: a well-formed name (`[a-z0-9_]{1,64}`) that `card_layouts` does not have is `unsupported`;
+   missing or anything else but one of those names, `invalid_request`.
+3. The size, then everything else, is `invalid_request`: an unknown key, a wrong type, a value out of its
+   bounds, `columns` or `unit` on another layout than theirs, and an `image` that is malformed.
+
+The integration is also the sender: before it sends a card it may complete a missing `schema` with 1, and it
+removes invisible format characters from the texts. Only the integration may do that, and only as the sender:
+the bridge and Glance, which receive a card, refuse a missing `schema` as above. What the integration sends is
+always judged the same.
+
+| Key | Type and bound | Notes |
+| --- | --- | --- |
+| `type` | `"card"` | |
+| `schema` | integer `1` | another integer: `unsupported` |
+| `layout` | `text`, `key_value`, `list`, `poster_grid`, `chart`, `comparison`, `steps` | another name: `unsupported` |
+| `title` | 1..200 | required |
+| `summary` | 1..500 | optional; under the title; the only body when `state` is not `ready` |
+| `state` | `ready` (default), `empty`, `offline`, `error` | not `ready`: `items` must be absent or `[]`, `summary` required |
+| `items` | list, 0..24 (`poster_grid` 0..12, `comparison` 0..12) | per layout below; `ready` needs at least 1 |
+| `page_size` | integer 1..8 | default: `text` 1, `poster_grid` 6, `chart` 8, others 6 |
+| `expires` | integer 5..3600 seconds | the overlay goes after `min(duration, expires)`; required when any `ref` is present |
+| `actions` | list 0..4 of `{"label": 1..40, "ref"}` | buttons under the items |
+| `columns` | list 2..4 of text 1..64 | `comparison` only, required there |
+| `unit` | 1..16 | `chart` only, optional |
+
+`ref` is `[A-Za-z0-9_-]{22}`: a reference Home Assistant issued (section 7), which says nothing by
+itself. With `duration` 0 a card that has `expires` goes after `expires`. Items:
+
+| Layout | Item |
+| --- | --- |
+| `text` | `{"text": 1..600}` (a paragraph; one page shows `page_size` paragraphs) |
+| `key_value` | `{"label": 1..64, "value": 1..120, "unit"?: 1..16}` |
+| `list` | `{"label": 1..120, "detail"?: 1..160, "ref"?}` |
+| `steps` | `{"text": 1..400, "detail"?: 1..160}` (numbered by position) |
+| `poster_grid` | `{"label": 1..120, "detail"?: 1..80, "image"?: URL of at most 1024, "ref"?}` |
+| `chart` | `{"label": 1..32, "value": number from -1e308 to 1e308}` |
+| `comparison` | `{"label": 1..64, "values": list of text 0..64, as many as columns}` |
+
+`image` is a URL of at most 1024 characters, and anything that breaks one of these rules is malformed:
+
+- every character is in U+0021 to U+007E, and none is `"`, `<`, `>`, `\`, `^`, `` ` ``, `{`, `|` or `}`;
+- every `%` is followed by two hexadecimal digits;
+- the scheme is `http` or `https`;
+- the authority (up to the first `/`, `?` or `#`) has no `@`, not even with an empty user name;
+- the host is exactly one of: a name of at most 253 characters, in labels of 1 to 63 characters of
+  `[A-Za-z0-9_-]` with no `-` at either end of a label, where one final dot is allowed and counts; a valid
+  IPv4 address; or a valid IPv6 address in brackets, without a zone. A host whose last label is digits only
+  is always read as IPv4, so `192.168.1.999` and `1.2.3.4.` are malformed;
+- a port is 1 to 65535, where leading zeros do not count. An empty port (`https://h:/x`) counts as no port.
+
+It is loaded only from an origin in `trusted_origins`. A well-formed `image` that is untrusted or fails to
+load leaves a text tile, never an error for the card.
+
+Behaviour: `passive` shows page 1 and takes no keys. With `interactive` and `fullscreen` the focus
+order is the items with a `ref` in their order (`list`, `poster_grid`), then `actions`; for a layout
+without refs the page is the focus unit. Left/Up and Right/Down move; past the edge of a page they
+turn it. Select on a `ref` sends the request `select` (section 6) once; on `delivered` the overlay is
+dismissed with the reason `user`; on any error the footer shows the fixed sentence "Home Assistant
+did not answer" and the focus stays. Back minimizes an expanded card and dismisses one shown
+`interactive` or `fullscreen`. At expiry the overlay is dismissed with the reason `timeout`. A card is
+refused while the session is locked (`locked`), like a `notification`, and locking dismisses one that is
+on the screen. It follows section 5 as any content of its presentation: it never asks for the sound
+itself unless it is shown `fullscreen`.
+
+A `ref` is for the bridge only: none appears in `get_state`, in `OverlayEvent` or in any log of Glance.
 
 ## 3. Ambient
 
@@ -282,6 +392,10 @@ back to photos when the network is unavailable or the stream cannot be decoded s
 client offers `motion` only to an Ambient that reports `scenery`; an older Ambient refuses the key
 with `invalid_request`. The contract-test kit does not check these keys yet.
 
+Since the next release of Ambient, `get_state` also adds `features`, `["sound_takeover"]`: it follows
+section 5 "Who takes the sound". A client tells an older Ambient by the missing key. An Ambient that lists
+it also has `sound` in `get_state` (section 5, "`sound`"). The contract-test kit checks both.
+
 `albums` and `tags` match ANY of the listed ids; `people_match` applies to people only.
 
 `configure` cannot set the Immich URL or API key: those are entered on the television. A local
@@ -322,6 +436,10 @@ ends at `finish`, after the setting `max_hold` (5..60 s), or when the caller tha
 leaves the bus. `prepare` opens the microphone and keeps up to 3 s in memory for the turn a
 remote's press or hold starts; the bridge does not forward it. The settings `max_hold` and
 `microphone` are in the local interface only (section 10).
+
+Since the next release of Assist, `get_state` adds `features`, `["sound_takeover"]`: it follows section 5
+"Who takes the sound". A client tells an older Assist by the missing key. An Assist that lists it also has
+`sound` in `get_state` (section 5, "`sound`"). The contract-test kit checks both.
 
 Since the next release of Assist (not yet checked by the contract-test kit):
 
@@ -423,42 +541,112 @@ Owned by the bridge, which already pauses and resumes players with receipts
 
 - `Begin(s owner, s reason) -> s id`: `owner` is `glance`, `ambient`, `assist` or `cast`
   (Couchloom Cast, section 14). The bridge reads
-  every player, pauses those that are playing, and records a receipt per paused player under this
-  interruption. Returns at once with an id even when nothing was playing.
+  every player, pauses those that are playing (never Music Assistant's player, which is neither held nor
+  paused), and records a receipt per paused player under this interruption. Returns
+  at once with an id even when nothing was playing.
 - `End(s id)`: removes the interruption. A player is resumed only if a receipt of this bridge
-  still exists for it, its content identity is unchanged, it is still paused, and **no other**
-  interruption holds a receipt for it. A player the user paused, stopped, changed or resumed
+  still exists for it ("Whose pause it was" below), its content identity is unchanged, it is still
+  paused, and **no other** interruption holds a receipt for it. A player the user paused, stopped, changed or resumed
   meanwhile is left alone and its receipts are dropped. Unknown id: no error, nothing happens. An
   owner can also ask that its players stay paused ("Whether the players may resume" below).
 - `Guard(s owner, s reason) -> s id`: for a surface that takes keyboard focus without wanting
   media paused (TV controls, an expanded camera with `pause_media` off). The bridge records the
   players that are playing and pauses nothing. `End` resumes those that paused **themselves**
-  meanwhile (an application that pauses when it loses focus), under the same conditions as above.
+  after `Guard` was answered (an application that pauses when it loses focus), under the same conditions
+  as above.
+- `Begin` and `Guard` also take on the players that another interruption has paused and still holds. Ending
+  that one then does not resume them: they resume when the last interruption that holds them ends, also when
+  that is a `Guard`.
 - `List() -> s`: JSON list of `{"id", "owner", "reason", "players": [...]}`.
 - `Begin` and `Guard` reply within 1 second, also while the bridge is busy with a slow command;
   the pausing continues in the background and `End` waits for it. Callers time out no sooner
   than 1.5 seconds.
 - The owner is identified by its well-known name (`org.bigscreen.Glance`, `.Ambient`, `.Assist`,
   `.Cast`),
-  not by the calling connection. `Begin` or `Guard` for an owner whose name is not on the bus
+  not by the calling connection. `Begin` or `Guard` for any other `owner` fails with the D-Bus error
+  `org.bigscreen.Bridge.Error.InvalidOwner`. For an owner whose name is not on the bus it
   fails with the D-Bus error `org.bigscreen.Bridge.Error.UnknownOwner`. When that name loses its
   owner, its interruptions are ended as if `End(s id)` was called, so a crashed component never
   leaves the television paused, unless it asked for that at `Begin`. An interruption older than
   6 hours is dropped without resuming.
+- At most 64 interruptions run at a time, of all owners together, and at most 16 of them are of
+  `home_assistant` (section 6). Since the next release of the bridge, one more `Begin` or `Guard`
+  fails with the D-Bus error `org.bigscreen.Bridge.Error.Busy`, starts nothing and pauses nothing. A
+  caller treats it as no hold: it goes on without one, does not call again (with other options
+  neither), and does not reconcile because of it (below).
 - Interruptions are held in memory: a bridge restart forgets them and resumes nothing.
 
 Order matters for apps that pause themselves when they lose focus (Stremio TV does): a component
 calls `Begin` and waits for the reply **before** it maps a surface that takes keyboard focus, and
-calls `End` **after** it has given focus back. The bridge counts a pause the app made itself
-between `Begin` and `End` as the bridge's own, because the player was playing at `Begin`.
+calls `End` **after** it has given focus back.
 
-Passive overlays never call `Begin`. Without the bridge on the bus, `pause_media` does nothing
+**Whose pause it was.** A film the viewer pauses stays paused, except in the cases listed below. Since the next
+release of the bridge, `End` undoes a pause only when one of these holds:
+
+- The bridge made it: its last reading before that said that the player plays, and it sent the pause within half a
+  second of asking for that reading (after a slower answer it asks once more).
+- The player paused by itself **after** `Begin` or `Guard` was answered: a reading the bridge asked for after it
+  sent the answer said that it was still playing. The caller maps nothing before the answer, so an app cannot
+  lose the focus to it earlier. The bridge asks the players it holds and has not paused as soon as the answer is
+  out, also while a launch or another player keeps it busy.
+
+A reading is what the app reports, which may trail what it does. Where an app with a control hook has an MPRIS
+player as well, that player can only withdraw the bridge's claim: once it has announced a pause, the hook's
+"playing" proves nothing, and once it announces that the film plays again, the film is the viewer's.
+
+Every other pause counts as the viewer's: the player is not held and nothing starts it. With `release_audio` its
+open output is still closed. A pause sent through the bridge (`pause`, `pause_active`, `pause_all`) is the
+viewer's too, also while it or `Begin` waits for a launch, when the launch has only just started the film, and for
+2 seconds after an app accepted it without pausing yet. (Bridges up to 0.15.1 undo every pause made in the app
+itself that they find between `Begin` and `End`, also the viewer's, and one sent through the bridge while `Begin`
+waits for a launch.)
+
+An interruption also takes over every player that another one has paused, also when the player pauses while it
+begins, so that ending the other one does not start it.
+
+What remains depends on how soon the bridge learns of a pause made in the app itself. Stremio TV publishes it at
+the change, and an MPRIS player, also VacuumTube's, tells it as soon as it announces it. The state of Flimmer, which
+has no MPRIS player, trails by up to 0.5 seconds, that of VacuumTube without its MPRIS player by up to 1 second, and
+any app that is busy or hangs by longer, which the bridge cannot tell. These delays were read from the apps' source
+code; they have not been measured on a television. The viewer's pause is undone:
+
+- **Just before the bridge's pause, or before the answer**, when the bridge does not know of it yet as it sends its
+  own pause or reads the player after the answer: the delay above plus one round trip. The half second limits the
+  sending of the bridge's pause, not how long the app then takes to act on it: a viewer's pause that the app
+  handles first is taken for the bridge's.
+- **After the answer**, when it reaches the app directly: it looks like the app's own. This concerns a `Guard`,
+  and a `Begin` whose own pause still waits (for a launch, up to 25 seconds) or was refused.
+- **After the bridge's pause**, when the viewer plays and pauses again before the bridge has seen it play. Where an
+  MPRIS player announces both, they count, also when the bridge hung meanwhile. Without one it is one round trip
+  for Stremio TV and up to 0.5 seconds more for Flimmer, or as long as the bridge hangs, and up to 3 seconds for
+  VacuumTube, longer behind a slow command.
+
+The price is that some films stay paused although the viewer did not pause them, which costs one press:
+
+- The caller's deadline passes without an answer and it maps its surface. An app that then pauses itself stays
+  paused, also when the late reply is adopted and ended.
+- An app pauses itself before it has answered the reading that follows the answer, or does not answer it.
+- The bridge paused the film although two answers in a row took more than half a second. After a plain `Begin`
+  that was answered before that pause, the reading after the answer usually still counts; with `release_audio`,
+  whose answer waits for the pause, the film stays paused.
+- The MPRIS player of an app says paused, or announces late that it plays, while its hook says playing: for
+  example when an interruption begins right after another one ended, before VacuumTube's player has announced the
+  play. An app with a second MPRIS player that stays paused is not resumed at all, because the bridge cannot tell
+  which of them shows the film.
+
+When the bridge decides at `End` that the pause of a player was not its own, and the player is still paused, it
+writes one line to its journal with the app, the owner and the reason ("stays paused after"), and no title. The
+reasons: it was paused through the bridge; it was not seen playing after the answer; it was played, commanded or
+changed meanwhile. The bridge writes no such line when the app refuses the play, when `resume` is `false`, when the
+interruption expires, or when another interruption still holds the player.
+
+Passive overlays never call `Begin` or `Guard`. Without the bridge on the bus, `pause_media` does nothing
 and the component carries on.
 
 ### Who owns the sound output
 
-Added by the next releases of the bridge and Stremio TV. The contract-test kit does not check it
-yet; its fake bridge offers it.
+Bridge 0.14 has the options without `resume` on `Begin`; bridge 0.15 and Stremio TV 0.15 have all of
+this, and are the oldest builds with which a release is confirmed.
 
 **The problem.** With Dolby or DTS passthrough, one application has the television's sound output
 to itself. Stremio TV often opens the ALSA device directly, past PipeWire, and a plain pause leaves
@@ -475,23 +663,25 @@ bridge repeats the value as `audio_open` on its `apps` and `sessions` entries (s
 means the application does not say, as with every player known only through MPRIS.
 
 **The bridge.** D-Bus has no optional arguments, so `Begin` and `End` also exist with one more
-argument, `options`, a JSON object:
+argument, `options`, a JSON object of at most 16 KiB:
 
 - `Begin(s owner, s reason, s options) -> s result` with `{"release_audio": true}`: as `Begin`,
   but the playing players also close their audio output where the application can, and so does a
   player that is already paused and reports `audio_open: true` (without a receipt: it was not
   playing, so nothing resumes it). The result is a JSON object: `{"interruption_id", "players":
-  [{"player", "app", "released"}]}`. `released` is `true` (closed), `false` (not confirmed in time)
-  or `null` (the application cannot tell). An empty list means nothing was playing and nothing
-  reported an open output.
+  [{"player", "app", "released"}]}`. `released` is `true` (closed), `false` (not closed in
+  time, or playing again) or `null` (the application cannot tell). An empty list means nothing was
+  playing and nothing reported an open output.
 - It replies when every application that can tell has closed its output, and within 3 seconds in
   any case. Callers time out no sooner than 4 seconds. `Begin` without options still replies
   within 1 second.
 - `End(s id, s options)` with `{"resume": bool}`, which `Begin` takes too: see "Whether the players
   may resume".
 - `List` adds `"release_audio": true` and `"released": {"<player>": true | false | null}` to such an
-  interruption, read at that moment, and `"resume": bool` to one whose `Begin` gave it.
-- Unknown or mistyped options fail with `org.freedesktop.DBus.Error.InvalidArgs`.
+  interruption, read at that moment, and `"resume": bool` to one whose `Begin` gave it. `released` names
+  the players that the bridge asked for the sound and that nobody has taken back since. A film that was paused
+  already with its output open is among them, but not in `players`: the interruption does not hold it.
+- Unknown, mistyped or longer options fail with `org.freedesktop.DBus.Error.InvalidArgs`.
 - Over the WebSocket, `interrupt_begin` takes `release_audio` and `resume`, and `interrupt_end`
   takes `resume`, all boolean, with the same result.
 
@@ -510,15 +700,132 @@ interruption. Music Assistant's player is never paused this way.
   them. One interruption that ends with `false` is enough, in whatever order they end and whatever
   the others say, and one dropped after 6 hours counts.
 
-**Who needs the sound** (Couchloom Cast, before any session that makes sound):
+**Who takes the sound.** A Glance, Assist or Ambient that follows this policy lists the string
+`sound_takeover` in `features`, a list of strings in `get_state`. The contract-test kit checks the
+policy only for one that lists it; one without it is an older release, to which nothing below
+applies. Couchloom Cast is a client of the sound output too, and does not list it: what it does
+differently is said below and in section 14.
 
-1. Own its bus name, call `Begin` with `release_audio` and with `resume` from its setting, and wait
-   for the reply before opening the sound output. The default is to keep the film paused
-   (`"resume": false`), and it then holds if the owner crashes.
-2. Start anyway when a player reports `false` or `null`, and if the output cannot be opened, say
-   that the sound is unavailable and why.
-3. When the session ends, close its own output first, then call `End` with `resume` from its
-   setting, which may have changed meanwhile.
+| Situation | Call |
+| --- | --- |
+| Glance, passive card, silent | none |
+| Glance, interactive (focus only) | `Guard` |
+| Glance, fullscreen, `pause_media` absent or `true`, also a silent card (`timer`, `weather`) | take the sound |
+| Glance, fullscreen, `pause_media: false` given explicitly | `Guard` (the sounds mix through PipeWire if they can) |
+| Glance, `tv-controls` fullscreen (focus only), whatever `pause_media` says | `Guard` |
+| Assist, a turn | take the sound at the start of the exchange, held across its follow-ups |
+| Ambient, started by a person's request (`start`) | take the sound |
+| Ambient, started by idle | none (idle already waits for playback) |
+| Couchloom Cast, before any session that makes sound (AirPlay: as it shows up) | take the sound, `resume` from its setting (section 14) |
+
+- `tv-controls`, the quick menu, is the only experience with the media interruption policy `never`
+  (section 2): it controls what plays, so it never takes the sound. Glance may refuse an explicit
+  `pause_media: true` for it with `invalid_request`. Every other experience, `timer` and `weather`
+  included, follows the table with `open` as with `show`: absent means take, and an explicit
+  `pause_media: false` means `Guard`.
+- Glance's stored setting `default_pause_media` stands in for an absent `pause_media` of a `show`. A
+  settings file that contains the key keeps its meaning, for both values: with `false`, a fullscreen
+  `show` without `pause_media` calls `Guard`. Only when the file has no such key does the default for
+  fullscreen become `true`.
+- A reason is free text of at most 128 characters; the bridge removes control characters. With a longer
+  one `Begin` and `Guard` fail with `org.freedesktop.DBus.Error.InvalidArgs` and start nothing, which looks
+  like an option the bridge does not know (step 4 below), so a caller shortens it first. It is fixed for Glance (`glance_fullscreen`,
+  `glance_interactive`), Assist (`assist_speech`) and Ambient (`ambient_manual`). Couchloom Cast
+  sends its own (`sound for a cast`).
+
+**Taking the sound.**
+
+1. Own the bus name, then call `Begin(owner, reason, '{"release_audio":true,"resume":true}')` with a
+   timeout of 4.5 seconds. `resume` is `true` for Glance, Assist and Ambient. Couchloom Cast gives its
+   setting, by default `false`, which then also holds if it crashes.
+2. Wait for the reply, or for the timeout, before mapping the surface that takes the keyboard and
+   before making any sound. Assist may listen meanwhile: its overlay takes no keyboard. After a
+   timeout an app that pauses itself may stay paused ("Whose pause it was").
+   The one exception is AirPlay in Couchloom Cast: the receiver asks when the AirPlay
+   session shows up and cannot hold UxPlay back, so the first moments may be silent.
+3. The output is `busy` when any `released` is `false`, else `unknown` when any is `null`, else `free`.
+   Go on in every case, and if the output cannot be opened, say that the sound is unavailable and
+   why.
+4. If `Begin` fails with `org.freedesktop.DBus.Error.UnknownMethod`, call the plain
+   `Begin(owner, reason)` (timeout 1.5 seconds); the output is `unknown`. If it fails with
+   `org.freedesktop.DBus.Error.InvalidArgs`, call it once more with `{"release_audio":true}`. Either
+   call is sent only if the session, overlay or exchange that asked is still wanted. After a timeout or any
+   other error there is no second `Begin`, and the owner holds nothing new. After
+   `org.bigscreen.Bridge.Error.Busy`, which started nothing, that is all; otherwise "A `Begin` without a
+   clear answer" below applies.
+5. While it waits, `cancel` (Assist), `stop` (Ambient) and `dismiss` (Glance) are carried out and
+   answered at once, without waiting for the bridge's reply: not refused with `busy`, and not queued
+   behind it. The contract-test kit leaves `Begin` unanswered for 1 second and requires the answer to
+   the command within that time. The owner then maps nothing and makes no sound, and ends the interruption
+   exactly once when the reply names it.
+
+**`sound`.** `get_state` of a Glance, Ambient or Assist that lists `sound_takeover` has `sound`: the output
+of step 3 or 4, `"free"`, `"busy"` or `"unknown"`, while it holds an interruption by which it took the sound,
+also while a passive overlay covers the one that took it, and `null` while it holds none: when nothing is
+shown or running, while `Begin` is unanswered, after a `Begin`
+that failed or timed out (until a late reply is adopted), and while Glance holds only a `Guard`. So
+`"unknown"` always means a take that was answered without saying whether every player let go.
+
+**From interactive to fullscreen.** Glance holds a `Guard` and now takes the sound. The take comes
+first: only when its reply names an interruption is the `Guard` ended, while the surface still has the
+keyboard focus. This and the change from a takeover to a `Guard` (below) are the exceptions to the order
+under "Giving it back". When the take gives no hold, the `Guard` is
+kept until the surface gives the focus back; when a late reply is then adopted (below), the `Guard` is ended
+at that moment, because the take replaces it.
+
+**Overlays below others.** Glance has one takeover for what is on screen and the suspended overlays below it
+(section 2, "Queueing"), and keeps it for as long as any of them needs it. While a passive overlay covers a
+suspended one that needs it, there is no `End`, and no second `Begin` when that one comes back. An overlay
+shown above while a suspended one needs the takeover that is held calls neither `Begin` nor `Guard`.
+
+**From a takeover to a `Guard`.** When no overlay needs the takeover any more, Glance ends it. If what is on
+screen still has the keyboard and needs a `Guard`, that is called first, and the takeover is ended once the
+`Guard` is answered; without a `Guard` the takeover is kept until the surface gives the focus back. The film
+does not go on at this moment: the `Guard` has taken on the players that the takeover paused, so they stay
+paused until the `Guard` itself ends.
+
+**Giving it back.** An interruption is held for as long as the surface is shown or the exchange lasts, and
+Glance's takeover for as long as an overlay on screen or suspended needs it. Except in the two changes above,
+the owner then closes its own sound output, gives the keyboard focus back, and calls `End`: exactly
+once for each id, waiting for the reply for at most 5 seconds. A failure is logged and not repeated.
+Couchloom Cast gives `End` the `resume` of its setting, which may have changed meanwhile.
+
+**A `Begin` without a clear answer** timed out, or failed with any other error than `UnknownMethod`,
+`InvalidArgs` and `Busy` (`NoReply`, `Disconnected`, a name the owner does not know). It may still have
+started an interruption whose id the owner never learned, and that would keep the player paused. Glance,
+Ambient and Assist do this:
+
+1. After the deadline (4.5 seconds) or the error the owner goes on without a hold; its `sound` is `null`. It
+   sends no second `Begin`.
+2. While the session, overlay or exchange that asked is still active, the owner does not call `List`: ending
+   that id now would let the film resume under what is on screen. A late reply that arrives in that time is
+   adopted: its id is the hold, and is ended once when what asked ends, after the surface is unmapped.
+   A late reply that arrives when what asked is gone is ended at once, exactly once. The one exception: the
+   owner may adopt it for its current session, overlay or exchange, when that asked for the sound output too
+   and holds none. It is then ended once, when that one ends.
+
+   An overlay counts as active also while it is suspended. One that was minimized and no longer needs the sound
+   does not: a late reply to its take is ended, unless it stands in for a `Guard` that the overlay needs and
+   does not have. Whether the owner reconciles as soon as it was minimized, or only when it is gone, is its
+   choice.
+3. When what asked ends and no reply has arrived, the call no longer counts as unanswered. The owner
+   reconciles at once: it waits neither for the late reply nor for the D-Bus error that comes after 30
+   seconds. While an overlay on screen has the keyboard, this `List` may wait ("Reconciling" below). When a
+   reply still arrives later, its id is ended, or adopted as item 2 allows, unless it was already ended.
+
+An id for which `End` was sent is remembered until the bridge's bus name changes its owner, and is never
+given to `End` again: not when that `End` failed or timed out, and not when a later `List` still has it.
+
+**Reconciling.** The owner calls `List` and ends every entry that has its own `owner` and an id it does not
+hold. It never ends another owner's entry. It does this at start-up, and when what asked with a `Begin`
+without a clear answer has ended (above); never while one of its own `Begin` or `Guard` calls is still
+unanswered, and a `Begin` without a clear answer counts as unanswered until what asked has ended. A `List`
+that fails is ignored and tried again when the owner next ends what it showed or ran. It may also be tried
+once more after at least 30 seconds, only while nothing of the owner is active. It is never tried again at a
+take or a guard: ending an older id then can let the film resume under what is on screen. For the same
+reason a `List` that is due may wait while the overlay on screen has the keyboard, above all when its owner
+holds nothing (after `Busy`, for example), and is then asked when that overlay ends. Couchloom Cast does not reconcile
+(section 14).
 
 **Older peers.**
 
@@ -570,6 +877,12 @@ Since the next release of the bridge, `ambient_configure` also accepts `scenery`
 A `home_assistant` interruption ends only by `interrupt_end` or the 6 hour expiry. A dropped
 WebSocket does not end it: a network fault must not resume a film.
 
+Since the next release of the bridge, `interrupt_begin` fails with the code `busy`, and starts and
+pauses nothing, while `home_assistant` has 16 interruptions or all owners together have 64 (section
+5); there is room again once one of them has ended or expired. `interrupt_end` ends only an
+interruption that `home_assistant` owns: the id of another owner's, like an unknown id, answers `{}`
+and does nothing.
+
 Events: `{"type": "event", "event": "<name>", "at": <UTC seconds>, "data": {...}}`, sent to every
 connected client. The bridge derives them from changes between component snapshots, so components
 need no event channel of their own:
@@ -589,7 +902,8 @@ Since the next release of the bridge, `features` also lists `overlay_lifecycle`,
   dismissed). `overlay_expanded` and `overlay_minimized` carry the new presentation.
 - `overlay_updated`: a `glance_show` with the same `key` changed `key`, `content_type`, `camera`
   or `experience` in place; `overlay_id` stays.
-- `overlay_hidden`, `reason` `preempted`: a higher priority overlay took the screen; this one waits
+- `overlay_hidden`, `reason` `preempted`: a higher priority overlay was accepted in its place (section 2;
+  this one can stay on screen for some seconds more); this one waits
   and comes back with `overlay_shown`. Only with a Glance that has `overlay_events`.
 - `overlay_dismissed` adds `reason`: Glance's own (`timeout`, `user`, `command`, `locked`,
   `error`, section 2), `unavailable` when Glance left the bus while showing it (sent before
@@ -616,11 +930,41 @@ sources}}}`. The integration resolves the entity to signed sources and answers w
 `glance_show` or `glance_open`. Glance sends such a request through
 `org.bigscreen.Bridge.Requests.Glance(s json) -> s` on the bridge's object: the argument is
 `{"request_id", "command", "arguments"}` and the reply is a section 1 envelope with
-`result: {"delivered": true}`, or the error `unavailable` when no client is connected. Only
-camera content can be requested this way (`url` or `sources` present: `invalid_request`).
-`delivered` means sent, not granted: the integration answers only for cameras it is allowed to
-give that television (section 7) and stays silent otherwise, so Glance gives up after 10 seconds
-and shows that the camera is unavailable.
+`result: {"delivered": true}` when it was sent to at least one client, or the error `unavailable` when it was
+sent to none. Only camera content can be requested with `show` and `open` (`url` or `sources` present:
+`invalid_request`).
+Every paired client with an open connection counts, also one that ignores the event, such as a remote on a phone:
+no client tells the bridge that it is Home Assistant. `delivered` means sent, not granted: the integration answers
+only for cameras it is allowed to give that television (section 7) and stays silent otherwise, so Glance gives up
+after 10 seconds and shows that the camera is unavailable.
+
+Since the next release of the bridge (contract-test kit: only Glance's side, section 2):
+
+- **Cards.** `features` also lists `cards`. `glance_show` then accepts `content` of the type `card`,
+  exactly as section 2 "Cards" defines it. The bridge judges the card as that section says, in its order,
+  against `components.glance.card_layouts`, and forwards a valid one unchanged, and only to a Glance whose
+  `features` list `cards` and whose `card_schema` is 1. For any other Glance a malformed `schema` or `layout`
+  is still judged first and is `invalid_request`; every other card is `unsupported`.
+- **Selections.** `Requests.Glance` also takes the command `select`, which Glance sends when a person
+  presses Select on a `ref` of a card: `{"request_id": 1..128, "command": "select", "arguments":
+  {"overlay_id": id, "ref": ref}}`, with exactly those two arguments. `request_id` is a new UUID for
+  every selection, so that none is repeated after Glance restarts: the integration drops a repeated id.
+  The reply is the same envelope (`delivered`; `unavailable` when it was sent to no client;
+  `unsupported` when the `features` of Glance do not list `card_select`). The bridge broadcasts it as the event
+  `glance_request` with `data` holding the same three keys. `delivered` means sent, not played: Glance
+  closes the card, and when only other clients than Home Assistant were connected, nothing follows. With
+  `unavailable` the card stays. An older bridge answers `invalid_request`.
+- **Interruptions.** `features` lists `interruption_list`, and the snapshot has `interruptions`, a
+  list of `{"id", "owner", "reason", "players", "resume"?, "release_audio"?, "released"?}`: the rows
+  of `List` (section 5), `released` an object of player to `true`, `false` or `null`. It is `[]` while
+  nothing interrupts.
+- **Search results.** The command `search_results` with `{"app": "vacuumtube"}` answers `{"app",
+  "query", "results": [{"video_id", "title", "channel"}]}`: the videos among the results on the screen, at
+  most 12, in their order there. Channels, playlists and Shorts are left out, so the second result need not be
+  the second tile. It only reads: it launches, focuses and plays nothing. Its errors are `unsupported` (the
+  application does not have the capability), `not_ready` (both passed on from the application) and
+  `invalid_response` (any other error of the application). It is a WebSocket command, not one of
+  `Control`.
 
 Local commands for programs on the television (Glance's TV controls): interface
 `org.bigscreen.Bridge.Control` on the bridge's object, method `Execute(s) -> s` with the section 1
@@ -702,6 +1046,155 @@ Since the next release of the integration:
   default priority. When it cannot be shown (television off, disconnected, locked) it is dropped,
   not queued. The bridge checks it like any `glance_show`: `key` at most 64 of `[a-z0-9_.-]`,
   `title` 1..200, `message` 1..500 without control characters.
+
+### Actions that answer, media references and live sources
+
+Since the next release of the integration (not checked by the contract-test kit). These actions are
+what a conversation agent of Home Assistant works with, through scripts the owner exposes. The
+television keeps no model, no credentials and no language parser.
+
+Every action of the domain answers when it is called with `return_response` (Home Assistant's
+optional response); without it nothing changes. The target is `device_id`, `entity_id` or `area_id`
+as before.
+
+**The actions above** answer `{"televisions": [row, ...]}` with one row per television: `{"tv":
+<name>, "ok": true, "result": {...the bridge's result...}}` or `{"tv", "ok": false, "error":
+{"code"}}`. With `return_response` a television that refuses is a row, not an exception, so a partial
+result is visible.
+
+The five actions below work on one television. Without a target the only television is meant; with
+several the answer is `{"status": "error", "code": "tv_required", "televisions": [names]}`. They
+never raise for a refusal the caller can act on: they answer `"status": "error"` or `"unavailable"`
+with a `code`. Only malformed input raises.
+
+`get_context` (no fields) reads the snapshot and sends no command:
+
+```json
+{"status": "ok", "tv": "Living room TV", "active_app": "stremio",
+ "now_playing": {"app": "stremio", "title": "...", "type": "series", "imdb_id": "tt0000000", "season": 1,
+                 "episode": 2, "artist": null, "channel": null, "position": 725, "duration": 3600,
+                 "state": "playing"},
+ "audio": {"audio_open": true, "interruptions": [], "codec": null, "backend": "pipewire", "output": null,
+           "passthrough_configured": null, "receiver_decoding": null}}
+```
+
+- Every key is present; what is not known is `null`, never a guess. `active_app` and `now_playing` may
+  be `null`; `artist` is `null` outside music and `channel` outside Flimmer. `app` is the id of the
+  playing application. `title`, `artist` and `channel` are at most 200 characters, without control
+  characters; numbers are finite; `state` is `playing`, `paused`, `buffering` or `idle`.
+- `audio_open` is the playing application's (section 5); `interruptions` is the snapshot's list, `null`
+  without `interruption_list`; `backend` is `pipewire` or `null`.
+- A television that is off or disconnected: `{"status": "unavailable", "code": "tv_offline", "tv"}`.
+
+`lookup_media` takes `kind` (required: `movie`, `series`, `episode`, `youtube`, `channel`, `track`,
+`artist`, `album`, `playlist`), `query` (1..200, plain text), `limit` (1..8, default 5), and `season`
+and `episode` (1..999, only with `kind` `episode`):
+
+```json
+{"status": "selection_required", "code": null, "selectable": true, "result_set": "<22 characters>",
+ "expires_in": 300,
+ "results": [{"position": 1, "ref": "<22 characters>", "title": "...", "year": null, "artist": null,
+              "channel": null, "season": null, "episode": null, "kind": "movie"}]}
+```
+
+- `status` is `selection_required`, `search_opened`, `no_match`, `unavailable` or `error`. `result_set`
+  is `null` when nothing is selectable. Absent facts are `null`. The order of `results` is the order
+  shown and spoken.
+- It never plays anything. `kind` `youtube` opens the search on the television, the one lookup with a
+  visible effect; when nothing in it can be selected the answer is `search_opened` with `selectable`
+  `false`, no refs and the code `results_unsupported`, `results_not_ready`, `results_invalid`,
+  `results_empty` or `lookup_timeout`. The results are videos only (section 6, "Search results"): their
+  `position` counts them, not the tiles on the screen.
+- A lookup takes at most 45 seconds. After that the code is `lookup_timeout`: with `status` `search_opened` when
+  the search of `youtube` was opened already, else `error`.
+- Other codes: `app_not_installed`, `no_library`, `music_assistant_absent`, `flimmer_no_control`,
+  `tv_offline`, `tv_required`, `music_search_failed` (`status` `error`: Music Assistant's search failed) and
+  the bridge's own.
+
+`play_reference` takes `ref` (required) and `resume` (boolean, default `false`; Stremio only) and
+answers `{"status", "code", "title", "kind"}`. `status` is `playing` (only with evidence from the
+television), `requested`, `selection_required`, `details_opened`, `unavailable` or `error`. At most one
+command is sent for a reference, and it is never repeated. The call takes at most 45 seconds. Codes, besides
+those of a refused reference (below), of `lookup_media` and of the bridge:
+
+| `status` | `code` | Meaning |
+| --- | --- | --- |
+| `requested` | `unconfirmed` | It was sent, or may have been, but no answer came: it may play. |
+| `error` | `play_timeout` | The 45 seconds ended while it was still checked whether the television can play it. Nothing was sent, and the reference is used up. |
+| `error` | `music_failed` | Music Assistant could not play it. A call to it that only timed out is `unconfirmed`. |
+
+**References.** A `ref` is 22 characters of `[A-Za-z0-9_-]`, random, kept in the integration's memory
+only, and never logged. It is bound to one television, the Home Assistant user of the call (which may be
+none) and its result set. It is valid for 300 seconds and can be used once; the other references of
+its set stay valid. A newer lookup by the same user on the same television that finds something retires the
+older set. A `ref` that cannot be used answers `status` `error` with `"clarify": true`, and nothing is sent to the
+television; the code is `unknown_reference`, `superseded`, `expired`, `wrong_tv`, `wrong_user`, `used`,
+or `stale` (what it named is no longer there). A `glance_request` with the command `select` (section 6)
+redeems its `ref` for the television it came from: the press proves presence there, so the television
+must match and the user is taken from the stored reference. The card is closed by then (`delivered`, section 6),
+so a selection that is refused or cannot be played shows nothing on the television. When the bridge answered
+`unavailable`, the integration never got it and the reference is not used up.
+
+`show_card` takes exactly one of `card` (section 2 "Cards", without `type`) and `builtin`
+(`now_playing`, `audio_diagnostics`, `media_results`); `result_set` with `media_results`;
+`presentation` (default `passive`, for `media_results` `interactive`; also `auto`: `interactive` for a card of
+more than one page, else `passive`), `position`, `duration` (default 30; 120 for a card of more than one page
+with `auto`; 0 for `media_results`; on a card with `expires`, 0 is replaced by it) and `key` (default
+`couchloom`). The `expires` of `media_results` is the whole
+seconds that its references still work, so by default that card stays as long as something on it can be chosen;
+with less than 5 seconds left the answer is `unknown_reference`. It answers `{"status":
+"shown" | "unavailable" | "error", "code", "overlay_id", "items": <count>, "pages": <count>}`. Codes:
+`glance_absent`, `cards_unsupported`, `layout_unsupported`, `card_too_large`, `locked`,
+`nothing_playing`, `unknown_reference` and the bridge's own.
+
+A card with references takes the remote, so the integration dismisses it, by its `overlay_id`, once it is of no
+more use or in the way of what was opened:
+
+- when `play_reference` for a reference of a set on it answers `playing`, `requested`, `details_opened` or
+  `selection_required` (the film's page is open, for the person to choose a stream);
+- when a newer lookup retires a set on it;
+- when a `youtube` lookup of the user whose results it shows opens its search on that television.
+
+After any other answer of `play_reference` (`unavailable`, `error`) it stays. A choice made with the remote sends
+no dismiss: Glance closes the card itself when that was delivered.
+
+`live_summary` takes `kind` (`alerts`, `radar`, `news`, `scores`, `traffic`) and `show` (boolean,
+default `false`: also show it on the television). It answers `{"status": "ok" | "unavailable" |
+"error", "code", "configure", "kind", "items": [{"label", "detail"}], "as_of", "truncated", "shown",
+"show_code"}`:
+
+- `as_of` is the ISO time of the newest source that was used, or `null`. `items` has the rows of the card, at
+  most 24 and fewer when they are long; `truncated` is `true` when there were more.
+- `shown` is a boolean. `show_code` says why the television does not show what `show` asked for: a code of
+  `show_card` or of the bridge, for example `locked`, or for `radar` `no_television_url`: no address of Home
+  Assistant for the television is known. The `items` are still the answer. It is `null` when it is
+  shown, when `show` is `false` and when there is nothing to show.
+- `code` is only about the sources. With `status` `ok` it is `null`, or `partial`: some of the chosen sources
+  could not be used, and the card says so.
+- With `status` `unavailable` it is one of the following; when several sources fail, that of the first. That
+  is also the answer when a source fails and the others have nothing to report: it is never said that nothing
+  is going on while a source is missing.
+
+| `code` | Meaning |
+| --- | --- |
+| `not_configured` | No entity is chosen; `configure` has the label of the option to set (otherwise `null`). |
+| `source_offline` | The entity is gone, `unavailable` or `unknown`. |
+| `stale` | Its data is older than 30 minutes, for `news` 24 hours. |
+| `source_unreadable` | It has none of the values the integration knows, or impossible ones; for `radar` also a picture whose time is more than 5 minutes ahead, and an entity that is no `image`. |
+
+**Options**, for each television; the existing ones keep their names and meaning:
+
+| Key | Holds | Meaning |
+| --- | --- | --- |
+| `television_url`, `television_cameras`, `camera_duration` | unchanged | unchanged |
+| `live_alerts` | entities of `sensor`, `binary_sensor` | weather alert sources |
+| `live_radar` | one entity of `image` | radar picture; not a `camera`, which carries no time for its picture |
+| `live_news` | entities of `event` | feed entities |
+| `live_scores` | entities of `sensor` | one for each team |
+| `live_traffic` | entities of `sensor` | travel-time sensors |
+| `channel_aliases` | `{alias: channel name}`, at most 100, each 1..64 | Flimmer aliases |
+
+Nothing is read from an entity the owner did not choose: without one, a live kind is `unavailable`.
 
 ## 8. Remote additions
 
@@ -835,8 +1328,8 @@ active window unchanged; with exclusive interactivity it becomes the active wind
   Expanding the overlay keeps Ambient mapped; closing returns to it.
 - While the session is locked: Glance refuses camera, image, video and dashboard content and
   `tv-controls` (`locked`), and dismisses what it shows; Ambient stops; Assist refuses to listen.
-  A notification overlay that carries text is also refused, and so are the `timer` and `weather`
-  experiences. Lock state is read from
+  A notification overlay that carries text is also refused, and so are a `card` and the `timer` and
+  `weather` experiences. Lock state is read from
   `org.freedesktop.ScreenSaver` `GetActive` and its `ActiveChanged` signal.
 - Every component runs alone. A missing peer disables only the actions that need it.
 
@@ -1085,8 +1578,20 @@ Before a session that makes sound it takes the sound output as section 5 describ
 sound output"), with owner `cast`, and ends that interruption when the session ends. It gives
 `resume` from the television's setting for what happens after a cast to `Begin` as well as to `End`:
 by default `false`, so a film stays paused also when the receiver crashes or restarts. This is
-separate from the `Guard` of a decision on the television. Not built yet: it follows the bridge's
-and Stremio TV's releases.
+separate from the `Guard` of a decision on the television.
+
+It waits up to 4.5 seconds for `Begin`, and the session starts whatever the answer was. With a bridge
+that refuses `resume` at `Begin` (`InvalidArgs`) it asks again with `release_audio` alone; with one
+that has no options (`UnknownMethod`) it calls the plain `Begin`. When the film is to stay paused, it
+follows either with an explicit `pause` (section 5, "Older peers"). When the session ends it calls
+`End` with `{"resume": bool}`, or the plain `End` after a plain `Begin`.
+
+AirPlay is the exception to waiting: the receiver asks when the AirPlay
+session shows up and cannot hold UxPlay back, so the first moments may be silent.
+
+Couchloom Cast does not reconcile after a `Begin` that timed out. It starts anyway, with nothing held,
+and the bridge ends a stray interruption when Couchloom Cast's name leaves the bus, or drops it after
+6 hours.
 
 ## 15. The capability probe
 

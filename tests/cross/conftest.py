@@ -32,11 +32,15 @@ RECORDS: list[dict] = []
 
 
 @pytest.fixture(scope="session")
-def built():
+def dbus_daemon():
     if shutil.which("dbus-daemon") is None:
         if os.environ.get("CI"):
             pytest.fail("needs dbus-daemon")
         pytest.skip("needs dbus-daemon")
+
+
+@pytest.fixture(scope="session")
+def built(dbus_daemon):
     builds = Builds()
     builds.records = RECORDS
     BUILT.update({name: builds.get(name) for name in REPOSITORIES})

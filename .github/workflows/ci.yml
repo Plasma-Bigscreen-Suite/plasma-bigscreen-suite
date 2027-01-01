@@ -175,9 +175,14 @@ jobs:
       # What the plan asked for must be there: a skipped or lost job is no pass.
       required-results: ${{ needs.plan.outputs.required-results }}
 
+  # A leg the plan leaves out (platforms, on a push) is skipped, and GitHub skips everything after a
+  # skipped job unless the condition looks at the run itself. So each step of a release says what
+  # it needs to have passed: a skipped leg does not stop a release, a failed or cancelled one does.
   version:
     needs: report
-    if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+    if: >-
+      ${{ !cancelled() && needs.report.result == 'success' && github.event_name == 'push'
+      && github.ref_name == github.event.repository.default_branch }}
     permissions:
       contents: read
     uses: shreyasajj/ci/.github/workflows/next-version.yml@latest
@@ -188,7 +193,7 @@ jobs:
 
   build:
     needs: version
-    if: needs.version.outputs.release == 'true'
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.version.outputs.release == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -221,7 +226,9 @@ jobs:
 
   publish:
     needs: [version, build]
-    if: needs.version.outputs.release == 'true'
+    if: >-
+      ${{ !cancelled() && needs.version.result == 'success' && needs.build.result == 'success'
+      && needs.version.outputs.release == 'true' }}
     permissions:
       contents: write
     uses: shreyasajj/ci/.github/workflows/publish.yml@latest

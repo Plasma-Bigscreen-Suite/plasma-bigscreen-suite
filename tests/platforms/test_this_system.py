@@ -128,7 +128,11 @@ def test_every_package_name_exists(report):
     argv = [*CATALOGUES[family], *sorted(set(names.values()))]
     done = subprocess.run(argv, capture_output=True, text=True, check=True, timeout=600)
     there = set(done.stdout.split())
-    assert {capability: name for capability, name in names.items() if name not in there} == {}
+    missing = {capability: name for capability, name in names.items() if name not in there}
+    if probe.value(report["facts"], "python.typing.no_type_check_decorator"):
+        # Never asked for here: this system's own python3 is one (Fedora 44 has no python3.14 beside it).
+        missing.pop("python-before-3.15", None)
+    assert missing == {}
 
 
 # The program each of these capabilities is wanted for.

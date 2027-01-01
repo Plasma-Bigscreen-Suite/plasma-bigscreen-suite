@@ -483,6 +483,10 @@ and in turn on more systems (next section): the probe on the real packages, ever
 `capabilities.toml` the image can look up, and the piped `get.sh` with that system's own `sh` and
 `sha256sum`. Each report is kept as an artifact. There is no desktop session, sound or device.
 
+In the Fedora containers dnf leaves a mirror that sends less than 200 KiB a second for ten seconds, as
+long as another is faster, and its downloads have a time limit: `tests/platforms/dnf-install.sh`. A job
+that reaches it fails and names the mirrors dnf gave up on.
+
 ## Which systems a change is tested on
 
 `tests/platforms/matrix.json` lists the systems, with what each needs and what is expected of it, and

@@ -15,13 +15,8 @@ run="qt6-qtmultimedia qt6-qtwayland layer-shell-qt mesa-dri-drivers dejavu-sans-
 # The tests and the Python components: Python 3.12 is what the television runs.
 tests="dbus-daemon python3.12"
 
-# Fedora's mirrors can be out of step with each other for a while, so try again.
-for attempt in 1 2 3 4; do
-    # shellcheck disable=SC2086
-    dnf -y -q install --setopt=install_weak_deps=False $build $run $tests && break
-    [ "$attempt" -lt 4 ] || exit 1
-    sleep 20
-done
+# shellcheck disable=SC2086
+sh "$(dirname "$0")/../../platforms/dnf-install.sh" $build $run $tests
 
 # Without dbus-daemon the tests cannot run at all, so say it here.
 command -v dbus-daemon

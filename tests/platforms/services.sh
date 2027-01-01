@@ -19,7 +19,9 @@ esac
 packages() {
     case $manager in
         systemd)
-            dnf install -y --setopt=install_weak_deps=False systemd systemd-pam dbus-broker sudo python3 curl openssl \
+            # Together less than the ten minutes the start below waits for systemd.
+            DNF_DOWNLOAD_SECONDS=450 DNF_INSTALL_SECONDS=120 \
+                sh "${here%/*}/dnf-install.sh" systemd systemd-pam dbus-broker sudo python3 curl openssl \
                 util-linux git
             ;;
         runit)
@@ -119,6 +121,8 @@ case ${2:-} in
             for attempt in $(seq 300); do
                 state=$(docker exec "$name" systemctl is-system-running 2>/dev/null || true)
                 case $state in running | degraded) break ;; esac
+                # It ends when `prepare` fails.
+                [ "$(docker inspect --format '{{.State.Running}}' "$name")" = true ] || attempt=300
                 [ "$attempt" != 300 ] || { tail -n 50 "$results/prepare.log"; echo "systemd: $state"; exit 1; }
                 sleep 2
             done

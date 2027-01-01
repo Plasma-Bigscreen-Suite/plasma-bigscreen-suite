@@ -530,6 +530,32 @@ class AssistAnswersBeforeBegin(AssistModel):
         await asyncio.sleep(0)  # `Begin` is on its way
 
 
+class AssistWorksInOrder(AssistModel):
+    """Allowed: answers `activate` and `cancel` at once, and asks for the sound and gives it back after
+    that, one turn after the other, also for a turn that is over by then."""
+
+    GIVING_BACK = 0.2  # seconds
+    work = None
+
+    async def take_sound(self, reason):
+        self.turn_over = asyncio.Event()
+        self.work = asyncio.create_task(self._turn(self.work, reason, self.turn_over))
+
+    async def _turn(self, earlier, reason, over):
+        if earlier is not None:
+            await earlier
+        options = {"release_audio": True, "resume": True}
+        interruption = await self.interruptions.begin("assist", reason, options)
+        await over.wait()
+        await asyncio.sleep(self.GIVING_BACK)
+        await self.interruptions.end(interruption)
+
+    def _end(self, outcome):
+        if self.session != "idle":
+            self.turn_over.set()
+        super()._end(outcome)
+
+
 class AssistPlainBegin(AssistModel):
     async def take_sound(self, reason):
         self.hold = await self.interruptions.begin("assist", reason)

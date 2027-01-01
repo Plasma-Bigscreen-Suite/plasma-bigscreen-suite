@@ -33,7 +33,8 @@ async def fake_target(
     async with PrivateBus() as bus:
         kit = await bus.connect()
         service = await bus.connect()
-        screensaver = await FakeScreenSaver(kit).start() if lock else None
+        saver = await bus.connect()  # a connection of its own, as in runtime.py
+        screensaver = await FakeScreenSaver(saver).start() if lock else None
         caller = await bus.connect()  # as in runtime.py: what the bridge sends is not from a person
         fake_bridge = await FakeBridge(caller).start() if bridge else None
         model = factory(service)
@@ -54,6 +55,7 @@ async def fake_target(
             await served.close()
             service.disconnect()
             caller.disconnect()
+            saver.disconnect()
             kit.disconnect()
 
 

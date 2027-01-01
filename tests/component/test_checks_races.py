@@ -10,17 +10,19 @@ from dbus_next import Message
 from dbus_next.message_bus import BaseMessageBus as MessageBus
 
 from bigscreen_contract.client import Target
+from bigscreen_contract.fakes.assist import AssistModel
 from bigscreen_contract.fakes.glance import GlanceModel
-from bigscreen_contract.registry import SIGNAL_WINDOW
+from bigscreen_contract.registry import SIGNAL_WINDOW, load, run_check
 from tests.fixtures.mutants import (
     AssistAnswersBeforeBegin,
     AssistTakesNothing,
+    AssistWorksInOrder,
     BeginsAfterShowing,
     EndsBeforeFocus,
     ShowsStateBeforeReply,
 )
 
-from .kit import make, run
+from .kit import fake_target, make, run
 
 LATE = 0.3  # seconds; well inside SIGNAL_WINDOW
 
@@ -113,3 +115,35 @@ async def test_the_state_during_end_is_read_before_it_is_judged(monkeypatch):
     result = await run(make(EndsBeforeFocus), "g5.interruption")
     assert result.status == "failed", "passed although End came before focus was given back"
     assert "End must come after focus is given back" in result.detail, result.detail
+
+
+async def test_cancelled_turns_do_not_reach_into_the_next_check():
+    """They still have the sound to ask for and to give back when the check that cancelled them ends."""
+    async with fake_target(make(AssistWorksInOrder)) as (target, _model):
+        for check_id in ("s4.activate-cancel", "s4.activate-cancel", "assist.speech_takes_the_sound"):
+            result = await run_check(load()[check_id], target)
+            assert result.status == "passed", f"{check_id}: {result.detail}"
+
+
+def write_late(monkeypatch, bus, seconds):
+    """All that `bus` sends leaves it `seconds` later, in order."""
+    send = bus.send
+
+    def late(message):
+        if not message.serial:
+            message.serial = bus.next_serial()
+        loop = asyncio.get_running_loop()
+        loop.call_later(seconds, send, message)
+        return loop.create_future()
+
+    monkeypatch.setattr(bus, "send", late)
+
+
+async def test_the_component_knows_the_lock_before_the_next_request(monkeypatch):
+    """The screen saver and the kit are two connections as well."""
+    async with fake_target(make(AssistModel)) as (target, _model):
+        write_late(monkeypatch, target.screensaver.bus, LATE)
+        result = await run_check(load()["s9.lock"], target)
+        assert result.status == "passed", result.detail
+        await target.reset()
+        assert (await target.call("activate")).ok

@@ -45,9 +45,10 @@ import struct
 import subprocess
 import sys
 import sysconfig
+import typing
 
 SCHEMA = 1
-PROBE_VERSION = "1.1.0"
+PROBE_VERSION = "1.2.0"
 TIMEOUT = 5
 EXACT, DERIVED, AMBIGUOUS, UNKNOWN = "exact", "derived", "ambiguous", "unknown"
 
@@ -1357,6 +1358,10 @@ def _python(host):
         headers = [f for f in host.list("/usr/include") if f.startswith("python3")]
         header = any(host.exists("/usr/include/" + f + "/Python.h") for f in headers)
         managed = any(host.exists(h + "/EXTERNALLY-MANAGED") for h in homes)
+        own_typing = [h + "/typing.py" for h in homes if number and h.endswith("/" + number[0])]
+        texts = [(text, path) for path in own_typing if (text := host.text(path)) is not None]
+        has = [(re.search(r"^def no_type_check_decorator\b", text, re.M) is not None, p) for text, p in texts]
+        decorator = fact(*has[0]) if has else fact(None, note="no typing.py of this Python was found")
     else:
         program, source = sys.executable, "this Python"
         version = fact(platform.python_version(), source)
@@ -1366,6 +1371,7 @@ def _python(host):
 
         header = os.path.exists(os.path.join(sysconfig.get_config_var("INCLUDEPY") or "", "Python.h"))
         managed = os.path.exists(os.path.join(sysconfig.get_path("stdlib"), "EXTERNALLY-MANAGED"))
+        decorator = fact(hasattr(typing, "no_type_check_decorator"), source)
     real = host.resolve(program) if program else ""
     others = [f"python3.{n}" for n in range(9, 20)]
     tags = _wheel_platforms(host.machine(), libc["kind"]["value"], libc["version"]["value"])
@@ -1378,6 +1384,8 @@ def _python(host):
         "store_path": fact(real.startswith(("/nix/store/", "/gnu/store/")), real),
         "others": fact([n for n in others if host.which(n)], "PATH"),
         "headers": fact(header, source),
+        # What dbus-next 0.2.3 imports and Python 3.15 no longer has.
+        "typing": {"no_type_check_decorator": decorator},
         "modules": {name: fact(importable(name), source) for name in ("aiohttp", "dbus_next", "evdev")},
     }
 

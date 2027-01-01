@@ -246,6 +246,103 @@ def test_one_component_that_cannot_run_leaves_the_others_as_they_are(tmp_path, r
     assert set(states.values()) == {"ok"}
 
 
+ON_DBUS_NEXT = ("bigscreen-bridge", "bigscreen-remote", "plasma-assist")
+
+
+def _dbus_next(tv) -> list[dict]:
+    return [f for f in findings(tv) if f["code"] == "python.no-dbus-next"]
+
+
+def _brings(tv, key: str, **changes) -> Path:
+    """The declaration an installed release leaves in its data folder: it needs no dbus-next."""
+    repo = BY_KEY[key].repo
+    ours = tv.ctx.declarations()[repo]
+    kept = [item for item in ours["requires"] if item["code"] != "python.no-dbus-next"]
+    path = BY_KEY[key].data(tv.ctx.paths) / "requirements.json"
+    path.write_text(json.dumps({**ours, "requires": kept, **changes}))
+    return path
+
+
+def test_a_python_dbus_next_cannot_be_loaded_by(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, None, True, None)
+    assert _dbus_next(tv) == []
+    tv.runs_on("fedora")
+    found = _dbus_next(tv)
+    assert tuple(f["component"] for f in found) == ON_DBUS_NEXT
+    for finding in found:
+        assert finding["level"] == "warning"
+        assert "dbus-next 0.2.3" in finding["message"] and "Python 3.15" in finding["message"]
+        assert finding["found"] == "python.typing.no_type_check_decorator=false"
+        lines = finding["remedy"]["lines"]
+        # Waiting comes first; the older Python is a workaround, with what it does and its undoing.
+        assert lines[0].startswith("recommended: wait for a release of it that needs no dbus-next")
+        assert lines[1].startswith("untested workaround: ")
+        assert "changes python3 for everything this user runs" in lines[1]
+        assert lines[2] == "sudo dnf install python3.14"
+        assert "~/.local/bin/python3" in lines[3]
+        assert lines[4].startswith("to undo it, remove the link: rm ~/.local/bin/python3")
+        assert len(lines) == 5
+        assert finding["message"].index("recommended: ") < finding["message"].index("sudo dnf")
+    states = {name: about["state"] for name, about in json.loads(tv.text)["components"].items()}
+    assert {name for name, state in states.items() if state == "blocked"} == set(ON_DBUS_NEXT)
+
+
+def test_an_installed_release_lifts_a_requirement_itself(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, None, True, None)
+    tv.runs_on("fedora")
+    _brings(tv, "assist")
+    assert [f["component"] for f in _dbus_next(tv)] == ["bigscreen-bridge", "bigscreen-remote"]
+    assert json.loads(tv.text)["components"]["plasma-assist"]["state"] == "ok"
+    refusing(tv)
+    assert manage.update(tv.ctx, "assist") == 0
+    assert manage.update(tv.ctx, "bridge") == 1
+
+
+def test_an_installed_release_older_than_the_tested_one_is_judged_by_the_suites(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, None, True, None)
+    _brings(tv, "assist")
+    tv.ctx.versions = versions.load(releases.publish_components(release_server, "1.1.0"))
+    tv.runs_on("fedora")
+    assert "plasma-assist" in [f["component"] for f in _dbus_next(tv)]
+
+
+def _unworded(raw: dict) -> dict:
+    return {**raw, "requires": [{**raw["requires"][0], "remedy": {"kind": "package"}}]}
+
+
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        (lambda raw: {**raw, "schema": 9}, "schema must be 1"),
+        (lambda raw: {**raw, "component": "plasma-glance"}, "is about plasma-glance"),
+        (lambda raw: [raw], "not a declaration"),
+        (_unworded, "remedy.capabilities is missing"),
+    ],
+)
+def test_a_declaration_that_cannot_be_read_leaves_the_suites(tmp_path, release_server, change, said):
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, None, True, None)
+    tv.runs_on("fedora")
+    path = _brings(tv, "assist")
+    path.write_text(json.dumps(change(json.loads(path.read_text()))))
+    assert tuple(f["component"] for f in _dbus_next(tv)) == ON_DBUS_NEXT
+    (fault,) = [f for f in json.loads(tv.text)["findings"] if f["code"] == "suite.advice-failed"]
+    assert str(path) in fault["message"] and said in fault["message"]
+
+
+def test_a_declaration_that_asks_nothing(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, "assist", True, None)
+    tv.runs_on("fedora")
+    path = BY_KEY["assist"].data(tv.ctx.paths) / "requirements.json"
+    path.write_text('{"schema": 1, "component": "plasma-assist"}')
+    assert _dbus_next(tv) == []
+    assert "suite.advice-failed" not in tv.text
+
+
 def test_advice_leaves_the_exit_status_and_enforcement_sets_it(tmp_path, release_server):
     tv = television(tmp_path, release_server)
     install.install(tv.ctx, "ambient", True, None)

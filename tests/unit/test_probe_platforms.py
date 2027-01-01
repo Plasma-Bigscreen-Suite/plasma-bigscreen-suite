@@ -19,6 +19,7 @@ DATA = Path(requirements.__file__).parent / "data"
 DECLARATIONS = requirements.load((DATA / "requirements.json").read_text())
 KNOWN = instructions.load((DATA / "capabilities.toml").read_text())
 FACTS = Path(__file__).resolve().parents[1] / "fixtures/facts/neon.json"
+ON_DBUS_NEXT = ["bigscreen-bridge", "bigscreen-remote", "plasma-assist"]
 APPS = ["stremio-tv", "couchside", "flimmer", "VacuumTube"]
 
 
@@ -120,10 +121,18 @@ def test_fedora_has_lib64_other_tool_names_and_no_running_session(reports):
         "dnf",
     ]
     found = verdicts(report)
-    assert found["bigscreen-remote"].state == "limited"
     assert [lost.feature for lost in found["bigscreen-remote"].limited] == ["cec"]
+    # Python 3.15 is new enough for everything and lacks what dbus-next needs of it.
+    assert {name for name, v in found.items() if v.state == "blocked"} == set(ON_DBUS_NEXT)
+    for name in ON_DBUS_NEXT:
+        assert [unmet.code for unmet in found[name].unmet] == ["python.no-dbus-next"]
     # The missing cec-client is the remote's alone.
-    assert {v.state for name, v in found.items() if name != "bigscreen-remote"} == {"ok"}
+    assert {v.state for name, v in found.items() if name not in ON_DBUS_NEXT} == {"ok"}
+
+
+@pytest.mark.parametrize("name", platforms.ALL)
+def test_what_dbus_next_needs_is_looked_for_and_not_told_from_the_version(reports, name):
+    assert values(reports[name], "python.typing.no_type_check_decorator") == [name != "fedora"]
 
 
 def test_musl_with_systemd_loses_two_features_and_nothing_else(reports):

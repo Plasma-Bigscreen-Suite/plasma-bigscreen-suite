@@ -2,14 +2,17 @@
 """A stand-in for runit's `sv` and the runsvdir behind it (checked against runit in
 tests/platforms/services.sh). A service folder linked into $STUB_RUNIT is started when it is first
 asked about; `run` is started for real, `finish` when it ended, and `run` again a second later until
-the service is told to stay down. Every call is logged. $STUB_SYSTEMD/sv.fail holds verbs that fail."""
+the service is told to stay down. As with sv, `-w` makes `up` wait until it sees the program run, and
+fail when it does not. Every call is logged. $STUB_SYSTEMD/sv.fail holds verbs that fail."""
 
+import fcntl
 import json
 import os
 import signal
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 home = Path(os.environ["STUB_SYSTEMD"])
@@ -27,10 +30,23 @@ def read(folder: Path) -> dict:
         return {}
 
 
-def write(folder: Path, **about) -> None:
+@contextmanager
+def alone(folder: Path):
+    """One at a time, as runsv reads what it is told."""
+    with state(folder).with_suffix(".lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def put(folder: Path, **about) -> None:
     part = state(folder).with_suffix(f".{os.getpid()}")
     part.write_text(json.dumps({**read(folder), **about}))
     part.replace(state(folder))
+
+
+def write(folder: Path, **about) -> None:
+    with alone(folder):
+        put(folder, **about)
 
 
 def alive(pid: int) -> bool:
@@ -44,7 +60,7 @@ def alive(pid: int) -> bool:
 def keep(folder: Path) -> None:
     """What runsv does."""
     options = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
-    while read(folder).get("want") == "up":
+    while wanted(folder):
         child = subprocess.Popen([folder / "run"], start_new_session=True, **options)
         write(folder, pid=child.pid)
         code = child.wait()
@@ -53,19 +69,33 @@ def keep(folder: Path) -> None:
             subprocess.run([folder / "finish", str(max(code, -1)), str(max(-code, 0))], **options)
         if read(folder).get("want") == "up":
             time.sleep(1)
-    write(folder, keeper=0)
+
+
+def wanted(folder: Path) -> bool:
+    """Whether to run it once more; when not, nothing keeps it from here on."""
+    with alone(folder):
+        if read(folder).get("want") == "up":
+            return True
+        put(folder, keeper=0)
+        return False
 
 
 def up(folder: Path) -> None:
-    write(folder, want="up")
-    if not read(folder).get("keeper"):
-        child = subprocess.Popen([__file__, "--keep", str(folder)], start_new_session=True,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        write(folder, keeper=child.pid)
-    for _ in range(200):
-        if read(folder).get("pid"):
-            break
-        time.sleep(0.02)
+    with alone(folder):
+        put(folder, want="up")
+        if not read(folder).get("keeper"):
+            child = subprocess.Popen([__file__, "--keep", str(folder)], start_new_session=True,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            put(folder, keeper=child.pid)
+
+
+def seen(folder: Path, seconds: float) -> bool:
+    until = time.monotonic() + seconds
+    while not ((pid := read(folder).get("pid")) and alive(pid)):
+        if time.monotonic() > until:
+            return False
+        time.sleep(0.42)
+    return True
 
 
 def down(folder: Path, wait: bool) -> None:
@@ -86,8 +116,9 @@ if args[0] == "--keep":
     sys.exit(0)
 with (home / "sv.log").open("a") as log:
     log.write(" ".join(args) + "\n")
+wait = None
 if args[0] == "-w":
-    args = args[2:]
+    wait, args = float(args[1]), args[2:]
 verb, folder = args[0], Path(args[1])
 fail = home / "sv.fail"
 if fail.exists() and verb in fail.read_text().split():
@@ -100,6 +131,8 @@ if not state(folder).exists() and not (folder / "down").exists():
     up(folder)
 if verb == "up":
     up(folder)
+    if wait is not None and not seen(folder, wait):
+        sys.exit(1)
 elif verb == "down":
     down(folder, wait=False)
 elif verb in ("stop", "exit"):

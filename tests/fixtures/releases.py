@@ -320,8 +320,17 @@ END
 fi
 [ -e "$data/before" ] || exit 0
 control restart
-sleep 1.5
-if [ -n "${BIGSCREEN_SERVICE_BACKEND:-}" ]; then control status; else control is-active; fi && exit 0
+# Up is 0 several times on end: one that keeps ending is active for a moment at each new start.
+verb=is-active
+[ -z "${BIGSCREEN_SERVICE_BACKEND:-}" ] || verb=status
+tries=0
+up=0
+while [ $tries -lt 40 ]; do
+    sleep 0.3
+    tries=$((tries + 1))
+    if control $verb >/dev/null; then up=$((up + 1)); else up=0; fi
+    [ $up -lt 5 ] || exit 0
+done
 before=$(cat "$data/before/version")
 echo "$repo $version does not stay up; back to $before" >&2
 cp -R "$data/before/bin" "$data/before/version" "$data"

@@ -19,7 +19,7 @@ from bigscreen_suite.paths import Paths
 from bigscreen_suite.services import control, logs, runner, running, session, supervisor, xdg
 from bigscreen_suite.services import spec as specs
 from bigscreen_suite.services.base import Backend
-from bigscreen_suite.services.native import Dinit, Native
+from bigscreen_suite.services.native import Dinit, Native, Runit
 from bigscreen_suite.services.spec import Restart, Schedule, Spec, SpecError
 from bigscreen_suite.services.store import Store
 from bigscreen_suite.services.stored import Stored, exec_word, quoted
@@ -899,6 +899,56 @@ def test_which_computer_this_is(tmp_path):
     (tmp_path / "id").write_text("abc\n")
     assert supervisor.machine_id({}, tmp_path / "id") == "abc"
     assert supervisor.machine_id({"HOME": "/h"}, tmp_path / "none").endswith(":/h")
+
+
+class _Sv:
+    """runit's `sv` for one service. As in its source, `-w` makes `up` wait too, until it sees the
+    program run, which it never does for one that ends at once."""
+
+    def __init__(self, *said: str) -> None:
+        self.said, self.verbs = list(said), []
+
+    def quiet(self, argv: list[str]) -> int:
+        self.verbs.append(argv[-2])
+        return 1 if "-w" in argv and argv[-2] == "up" else 0
+
+    def output(self, argv: list[str]) -> str:
+        return self.said.pop(0) if len(self.said) > 1 else self.said[0]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        ("down: /x: 0s, normally up", "down: /x: 1s, normally up, want up"),
+        ("down: /x: 0s, normally up", "run: /x: (pid 7) 0s"),
+        ("finish: /x: (pid 8) 0s",),
+    ],
+)
+def test_runit_starts_a_program_that_ends_at_once(tmp_path, said):
+    ctx = _ctx(tmp_path, [])
+    ctx.system.quiet, ctx.system.output = (sv := _Sv(*said)).quiet, sv.output
+    runit = Runit(ctx)
+    assert runit._begin_service(Spec("x", ("/x",))) == 0
+    assert sv.verbs == ["up"]
+    assert len(sv.said) == 1, "not before runsv has taken it"
+
+
+def test_runit_is_done_when_the_program_has_ended_for_good(tmp_path):
+    ctx, x = _ctx(tmp_path, []), Spec("x", ("/x",))
+    runit, sv = Runit(ctx), _Sv("down: /x: 1s, normally up")
+    ctx.system.output = sv.output
+    ctx.system.quiet = lambda argv: state.write(runit._ends(x), {"ends": [1], "failed": True}) or 0
+    assert runit._begin_service(x) == 0
+
+
+def test_runit_that_does_not_take_a_service_up(tmp_path, monkeypatch):
+    ctx, x = _ctx(tmp_path, []), Spec("x", ("/x",))
+    runit, sv = Runit(ctx), _Sv("down: /x: 1s, normally up")
+    ctx.system.quiet, ctx.system.output = sv.quiet, sv.output
+    monkeypatch.setattr(runit, "patience", 0.15)
+    assert runit._begin_service(x) == 1
+    ctx.system.quiet = lambda argv: 1  # runsv is not there
+    assert runit._begin_service(x) == 1
 
 
 # `run NAME`.

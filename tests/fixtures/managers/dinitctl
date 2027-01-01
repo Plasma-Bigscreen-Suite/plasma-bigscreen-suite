@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """A stand-in for `dinitctl --user` and the dinit behind it: services are the files in
 ~/.config/dinit.d, really started, and it answers as dinitctl does (checked against dinit in
-tests/platforms/services.sh). It does not restart what ends. Every call is logged.
+tests/platforms/services.sh). It does not restart what ends. Every call is logged. As with dinit,
+one change is made after the other, and asking changes nothing.
 $STUB_SYSTEMD/dinitctl.fail holds the verbs that fail."""
 
+import fcntl
 import json
 import os
 import shlex
@@ -27,6 +29,9 @@ if verb == "list":
     sys.exit(0)
 folder = Path(os.environ["XDG_CONFIG_HOME"]) / "dinit.d"
 path = home / "dinitctl.json"
+if verb != "status":
+    lock = (home / "dinitctl.lock").open("w")  # held until this ends
+    fcntl.flock(lock, fcntl.LOCK_EX)
 state = json.loads(path.read_text()) if path.exists() else {}
 if not (folder / name).exists():
     sys.exit(f"dinitctl: service '{name}' not found")
@@ -86,4 +91,7 @@ elif verb == "status":
         print(f"Service: {name}\n    State: STARTED")
     else:
         print(f"Service: {name}\n    State: STOPPED" + (" (terminated; exited - status 3)" if state.get(name) else ""))
-path.write_text(json.dumps(state))
+if verb != "status":
+    part = path.with_suffix(".new")
+    part.write_text(json.dumps(state))
+    part.replace(path)

@@ -192,6 +192,24 @@ def test_only_the_planned_jobs_can_be_left_out():
     assert "if: needs.plan.outputs.containers != ''" in job("ci.yml", "platforms")
 
 
+def test_a_leg_the_plan_left_out_does_not_stop_a_release():
+    """GitHub skips a job when any job before it in the chain was skipped, unless its condition
+    uses a status function. `platforms` is skipped on a push, so each release job has to say what
+    it waits for, and may only go on after a success."""
+    waits = {"version": ["report"], "build": ["version"], "publish": ["version", "build"]}
+    for name, before in waits.items():
+        condition = " ".join(re.search(r"(?ms)^    if: (.*?)^    \w", job("ci.yml", name))[1].split())
+        assert "!cancelled()" in condition, name
+        assert "always()" not in condition and "failure()" not in condition, name
+        for each in before:
+            assert f"needs.{each}.result == 'success'" in condition, (name, each)
+    version = " ".join(job("ci.yml", "version").split())
+    assert "github.event_name == 'push'" in version
+    assert "github.ref_name == github.event.repository.default_branch" in version
+    for name in ("build", "publish"):
+        assert "needs.version.outputs.release == 'true'" in " ".join(job("ci.yml", name).split())
+
+
 def test_a_release_always_runs_the_cross_tests():
     text = job("ci.yml", "plan")
     assert "force: ${{ (github.event_name == 'push' || inputs.refs) && 'cross-tested' || '' }}" in text

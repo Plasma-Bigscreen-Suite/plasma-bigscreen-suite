@@ -13,9 +13,7 @@ if [ "${1:-}" = --without-os-release ]; then
 fi
 
 install() {
-    if command -v dnf >/dev/null; then
-        dnf install -y --setopt=install_weak_deps=False util-linux curl openssl dbus-daemon flatpak "$@"
-    elif command -v apk >/dev/null; then
+    if command -v apk >/dev/null; then
         # busybox stays what sh, sha256sum, grep and mktemp are.
         apk add --no-cache curl openssl dbus flatpak "$@" && apk update
     elif command -v pacman >/dev/null; then
@@ -30,12 +28,16 @@ install() {
     fi
 }
 
-# A mirror can lack for a while what its index already lists, so try again.
-for attempt in 1 2 3 4; do
-    install "$@" && break
-    [ "$attempt" != 4 ] || exit 1
-    sleep 20
-done
+if command -v dnf >/dev/null; then
+    sh "$(dirname "$0")/dnf-install.sh" util-linux curl openssl dbus-daemon flatpak "$@"
+else
+    # A mirror can lack for a while what its index already lists, so try again.
+    for attempt in 1 2 3 4; do
+        install "$@" && break
+        [ "$attempt" != 4 ] || exit 1
+        sleep 20
+    done
+fi
 
 if command -v useradd >/dev/null; then
     useradd --create-home tv

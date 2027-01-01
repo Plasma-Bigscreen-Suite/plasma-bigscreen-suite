@@ -1,5 +1,6 @@
 """A recording stand-in for the bridge's local interfaces (contracts.md sections 5 and 6)."""
 
+import functools
 import itertools
 import json
 import re
@@ -61,6 +62,20 @@ class Interruption:
 
 
 Hook = Callable[[Call], Awaitable[Any]]
+
+
+def _counted(method: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
+    """`answering` includes the call from its arrival to its answer, also to an error."""
+
+    @functools.wraps(method)
+    async def call(self: "FakeBridge", *arguments: Any) -> Any:
+        self.answering += 1
+        try:
+            return await method(self, *arguments)
+        finally:
+            self.answering -= 1
+
+    return call
 
 
 def _options(text: str, known: set[str]) -> dict[str, bool]:
@@ -166,6 +181,7 @@ class FakeBridge:
     def __init__(self, bus: MessageBus) -> None:
         self.bus = bus
         self.calls: list[Call] = []
+        self.answering = 0  # the `Begin`, `Guard` and `End` calls that run now
         self.interruptions: dict[str, Interruption] = {}
         self.ended: list[tuple[str, bool | None]] = []
         self.sound: list[dict[str, Any]] = []
@@ -244,6 +260,7 @@ class FakeBridge:
         interruption.released = {row["player"]: row["released"] for row in self.sound}
         return {"interruption_id": interruption.id, "players": self.sound}
 
+    @_counted
     async def _open(
         self, member: str, owner: str, reason: str, options: dict[str, bool] | None = None
     ) -> Interruption:
@@ -268,6 +285,7 @@ class FakeBridge:
         entry.replied = time.monotonic()
         return interruption
 
+    @_counted
     async def _end(self, interruption: str, options: dict[str, bool] | None = None) -> None:
         entry = self.record("End", interruption)
         entry.options, entry.id = options, interruption

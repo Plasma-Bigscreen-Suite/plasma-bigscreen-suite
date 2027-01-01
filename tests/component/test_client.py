@@ -1,7 +1,10 @@
 import asyncio
 import json
+import time
+from contextlib import asynccontextmanager
 
 import pytest
+from dbus_next.errors import DBusError
 from dbus_next.service import ServiceInterface, method
 
 from bigscreen_contract import spec
@@ -9,7 +12,8 @@ from bigscreen_contract.client import Target, parse_reply
 from bigscreen_contract.fakes.ambient import AmbientModel
 from bigscreen_contract.fakes.assist import AssistModel
 from bigscreen_contract.fakes.glance import GlanceModel
-from bigscreen_contract.registry import ContractViolation
+from bigscreen_contract.fakes.service import BridgePorts
+from bigscreen_contract.registry import SIGNAL_WINDOW, ContractViolation
 
 from .kit import fake_target, make
 
@@ -190,6 +194,67 @@ async def test_reset_per_component(factory):
         await target.reset()
         assert model.state == "idle" and not model.locked and target.bridge.running
         assert target.signals.state_changed == [] and target.bridge.calls == []
+
+
+@asynccontextmanager
+async def asking_the_bridge(target, turns):
+    """The component asks for the sound and gives it back `turns` times by itself, one after the other."""
+    service = await target.peers()
+    ports = BridgePorts(service)
+
+    async def work():
+        for _ in range(turns):
+            interruption = await ports.begin("assist", "assist_speech")
+            await asyncio.sleep(0.2)
+            await ports.end(interruption)
+
+    task = asyncio.create_task(work())
+    try:
+        await target.wait_for(lambda: target.bridge.calls, 2, "nothing was asked")
+        yield task
+    finally:
+        await task
+        service.disconnect()
+
+
+async def test_reset_waits_until_the_bridge_is_no_longer_asked():
+    async with fake_target(make(AssistModel)) as (target, _model), asking_the_bridge(target, 3) as work:
+        await target.reset()
+        await asyncio.sleep(0.5)
+        assert work.done() and target.bridge.calls == [] and target.bridge.interruptions == {}
+
+
+async def test_reset_waits_for_a_call_that_ends_in_an_error():
+    """`replied` stays None then, so it cannot tell a call that runs from one that is over."""
+    async with fake_target(make(AssistModel)) as (target, _model):
+        answer = asyncio.Event()
+
+        async def hold(_call):
+            await answer.wait()
+            raise DBusError("org.freedesktop.DBus.Error.Failed", "no")
+
+        target.bridge.on_begin = hold
+        beginning = asyncio.create_task(BridgePorts(target.bus).begin("assist", "assist_speech"))
+        await target.wait_for(lambda: target.bridge.calls, 2, "no Begin")
+        resetting = asyncio.create_task(target.reset())
+        await asyncio.sleep(0.3)
+        assert not resetting.done()
+        answer.set()
+        await asyncio.wait_for(resetting, 1)
+        assert await beginning is None and target.bridge.calls == []
+
+
+async def test_reset_goes_on_after_a_while_when_the_sound_is_not_given_back():
+    """Whether it must be is for the checks to say; the same interruption is not waited for again."""
+    async with fake_target(make(AssistModel)) as (target, _model):
+        assert await BridgePorts(target.bus).begin("assist", "assist_speech")
+        started = time.monotonic()
+        await target.reset()
+        assert time.monotonic() - started >= SIGNAL_WINDOW
+        assert target.notes == ["the bridge before this check: fake-1 was not ended within 2 s"]
+        started = time.monotonic()
+        await target.reset()
+        assert time.monotonic() - started < SIGNAL_WINDOW / 2 and len(target.notes) == 1
 
 
 async def test_reset_reports_a_refusal_and_a_lost_owner():

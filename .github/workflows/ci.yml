@@ -51,13 +51,64 @@ jobs:
         files.kde.org
         tests/cross/support/setup-neon.sh
         .github/workflows/neon-live.yml
+      # neon-outage.yml names them to cut them off.
       forbid-hosts-allow: |
         tests/cross/support/setup-neon.sh
         .github/workflows/neon-live.yml
+        .github/workflows/neon-outage.yml
+
+  # Which systems, and whether the cross-repository tests, the changed files need
+  # (.github/ci-plan.toml). It decides about the jobs `cross` and `platforms` only. A run on main, and
+  # one with `refs`, always has `cross` and no other: what is merged was up to date with main, and
+  # platforms.yml tests every system in turn. A manual run without `refs` has all of them.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      required-results: ${{ steps.plan.outputs.required-results }}
+      containers: ${{ steps.split.outputs.containers }}
+      cross: ${{ steps.split.outputs.cross }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: What this change needs
+        id: plan
+        uses: shreyasajj/ci/actions/change-plan@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+        with:
+          targets: tests/platforms/matrix.json
+          mode: ${{ (github.event_name == 'push' || inputs.refs) && 'none' || 'auto' }}
+          force: ${{ (github.event_name == 'push' || inputs.refs) && 'cross-tested' || '' }}
+          check: "true"
+          result-name: ci-tests-integration-{id}-integration
+      - name: The cross-repository tests apart from the others
+        id: split
+        env:
+          MATRIX: ${{ steps.plan.outputs.matrix }}
+        run: python3 packaging/legs.py >> "$GITHUB_OUTPUT"
+      - name: Whether platforms.yml tests enough of them a night
+        uses: shreyasajj/ci/actions/rotation@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+        with:
+          command: check
+          targets: tests/platforms/matrix.json
+          max-legs: "4"
+
+  platforms:
+    needs: plan
+    if: needs.plan.outputs.containers != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/platform-legs.yml
+    with:
+      matrix: ${{ needs.plan.outputs.containers }}
 
   # The real bridge and components at the releases of versions.toml (the tested set), run together
   # on private buses.
   cross:
+    needs: plan
+    if: needs.plan.outputs.cross == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/cross.yml
@@ -111,7 +162,7 @@ jobs:
           as_tv /home/tv/test/bin/python -m pytest -p no:cacheprovider -v tests/integration/test_install.py
 
   report:
-    needs: [ci, cross, package]
+    needs: [ci, plan, platforms, cross, package]
     if: always()
     permissions:
       contents: read
@@ -121,6 +172,8 @@ jobs:
       needs: ${{ toJSON(needs) }}
       gates: combined=100
       strict-results: true
+      # What the plan asked for must be there: a skipped or lost job is no pass.
+      required-results: ${{ needs.plan.outputs.required-results }}
 
   version:
     needs: report

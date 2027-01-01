@@ -1,14 +1,16 @@
 """The probe and the released installer on a real system, without a desktop session: run in a
-container by .github/workflows/platforms.yml, never by a bare `pytest`.
+container by .github/workflows/platform-legs.yml, never by a bare `pytest`.
 
-PLATFORM_EXPECT is a JSON object {fact path: value} the workflow gives for the image, and
-PLATFORM_FAMILY its family of package names; PROBE_REPORT is the file the probe's report is kept in.
+run.py gives what matrix.json says of the system: PLATFORM_EXPECT is a JSON object {fact path: value}
+and PLATFORM_FAMILY its family of package names; PROBE_REPORT is the file the probe's report is kept in.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import platform
+import resource
 import shutil
 import stat
 import subprocess
@@ -50,14 +52,24 @@ def test_the_report_has_no_errors_and_says_what_the_image_is(report):
     assert {path: probe.value(report["facts"], path) for path in EXPECT} == EXPECT
 
 
+def loader_misses_something(path: str) -> bool:
+    done = subprocess.run(["ldd", path], capture_output=True, text=True)
+    return "not found" in done.stdout + done.stderr
+
+
 def test_this_systems_own_programs_fit_this_system():
-    """No false alarm: nothing speaks against any program the system itself installed."""
+    """No false alarm: nothing speaks against any program the system itself installed, unless its loader
+    does too (Arch Linux ships programs whose library is an optional package)."""
+    # One look at everything: the probe keeps each library it has read open, over a thousand here.
+    most = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+    resource.setrlimit(resource.RLIMIT_NOFILE, (min(most, 1 << 16), most))
     host = probe.Host(os.environ)
     programs = [p for p in sorted(Path("/usr/bin").iterdir()) if p.is_file() and os.access(p, os.R_OK)]
     elf = [p for p in programs if p.open("rb").read(4) == b"\x7fELF" and p.stat().st_mode & stat.S_IXUSR]
     assert len(elf) > 5
     wrong = {str(p): found for p in elf if (found := probe.incompatibilities(host, str(p)))}
-    assert wrong == {}
+    print(f"not to be started here: {wrong}")
+    assert {path: found for path, found in wrong.items() if not loader_misses_something(path)} == {}
 
 
 def test_the_real_releases_programs_are_judged_as_the_loader_does(tmp_path):
@@ -74,6 +86,9 @@ def test_the_real_releases_programs_are_judged_as_the_loader_does(tmp_path):
         if EXPECT["libc.kind"] == "musl":
             assert set(fit.codes) == {"binary.libc-mismatch"}
             continue
+        if platform.machine() != "x86_64":
+            assert set(fit.codes) == {"binary.machine-mismatch"}
+            continue
         for path in (p for p in (folder / "unpacked-0").rglob("*") if p.is_file() and not p.is_symlink()):
             if path.open("rb").read(4) != b"\x7fELF":
                 continue
@@ -86,7 +101,7 @@ def test_the_real_releases_programs_are_judged_as_the_loader_does(tmp_path):
             said = probe.incompatibilities(host, str(path))
             print(f"  {path.name}: probe {said}, loader {lacks}")
             assert bool(said) == bool(lacks)
-    assert seen or EXPECT["libc.kind"] == "musl"
+    assert seen or EXPECT["libc.kind"] == "musl" or platform.machine() != "x86_64"
 
 
 def test_a_verdict_and_instructions_for_every_component(report):
@@ -113,7 +128,11 @@ def test_every_package_name_exists(report):
     argv = [*CATALOGUES[family], *sorted(set(names.values()))]
     done = subprocess.run(argv, capture_output=True, text=True, check=True, timeout=600)
     there = set(done.stdout.split())
-    assert {capability: name for capability, name in names.items() if name not in there} == {}
+    missing = {capability: name for capability, name in names.items() if name not in there}
+    if probe.value(report["facts"], "python.typing.no_type_check_decorator"):
+        # Never asked for here: this system's own python3 is one (Fedora 44 has no python3.14 beside it).
+        missing.pop("python-before-3.15", None)
+    assert missing == {}
 
 
 # The program each of these capabilities is wanted for.

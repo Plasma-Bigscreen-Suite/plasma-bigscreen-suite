@@ -225,8 +225,9 @@ to try it.
 
 ## Repeat or add a result
 
-The container results come from [platforms.yml](../.github/workflows/platforms.yml), which keeps
-each probe report as an artifact. To report a result from a real system, open an issue with:
+The container results come from [platforms.yml](../.github/workflows/platforms.yml), which tests the
+systems of [matrix.json](../tests/platforms/matrix.json) in turn and keeps each probe report as an
+artifact. To report a result from a real system, open an issue with:
 
 - the output of `bigscreen-suite probe --json` and `bigscreen-suite doctor --json`. Read both
   first: they contain your user name and paths, though no passwords or tokens;

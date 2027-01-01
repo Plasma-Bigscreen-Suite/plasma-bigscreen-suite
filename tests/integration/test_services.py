@@ -5,7 +5,7 @@ real processes under whatever keeps them here: install, install again, log out a
 update, an upgrade, one that fails and is undone, status, doctor and uninstall.
 
 By itself it uses the supervisor, in a private HOME with recorded facts, and needs nothing. In
-.github/workflows/platforms.yml the real probe looks, and where a service manager runs for the person
+tests/platforms (docs/testing.md) the real probe looks, and where a service manager runs for the person
 (tests/platforms/services.sh prepares it) it is their own HOME:
 
     SERVICES_BACKEND   the backend the suite must choose there

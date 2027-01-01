@@ -3,7 +3,8 @@
 # prepares itself (tests/cross/support/setup-fedora.sh). The components' own setup scripts are never
 # run: those of released tags need the KDE neon archive, and its outages must not stop a merge or a
 # proposal (ci.yml's lint checks this; a scheduled workflow tests the set on neon). Called
-# by ci.yml on every change and by versions.yml before it proposes a new tested set. Ref overrides
+# by ci.yml for every change that can matter to them (.github/ci-plan.toml) and on main, by
+# versions.yml before it proposes a new tested set, and by platforms.yml in turn. Ref overrides
 # also exercise independent single-component advances and peers left behind, using a bounded,
 # deduplicated matrix.
 #
@@ -20,6 +21,10 @@ on:
         description: >-
           Refs overriding the releases of versions.toml, for example
           "plasma-glance=v0.4.0 bigscreen-bridge=main"
+        type: string
+        default: ""
+      blackhole-hosts:
+        description: Hosts the sets cannot reach, for the outage drill (neon-outage.yml). Manual and scheduled runs only.
         type: string
         default: ""
     outputs:
@@ -63,6 +68,7 @@ jobs:
     with: &set
       name: cross-${{ matrix.id }}
       container: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+      blackhole-hosts: ${{ inputs.blackhole-hosts }}
       # Fedora's mirrors can be out of step with each other for a while, so try again.
       bootstrap: |
         for attempt in 1 2 3 4; do

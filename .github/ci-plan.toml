@@ -1,0 +1,133 @@
+# Which systems of tests/platforms/matrix.json a pull request is tested on, from the files it changes
+# (the job `plan` of ci.yml; shreyasajj/ci, change-plan). Everything else in ci.yml always runs, and a
+# push to main always runs the cross-repository tests.
+#
+# A file takes every class it matches. One of no class, and any change of this file or the matrix,
+# needs every system. A new file of the suite therefore needs a line here, or the job fails: list it
+# with `leaf` only when it neither looks at the system nor starts, stops or stores anything.
+# tests/unit/test_ci_plan.py has examples, and checks the classes against what the tests import.
+schema = 1
+
+[classes.docs]
+paths = ["docs/**", "**/*.md", "LICENSE"]
+plan = "none"
+
+[classes.ci]
+paths = [".github/**", "tests/platforms/**", "packaging/legs.py"]
+plan = "expand"
+
+[classes.build]
+paths = ["pyproject.toml", ".gitignore", "get.sh", "packaging/build_release.py", "packaging/check_release.sh", "packaging/versions.py"]
+plan = "expand"
+
+# The contract kit and its fakes.
+[classes.kit]
+paths = ["src/bigscreen_contract/**"]
+capabilities = ["kit", "python", "cross"]
+
+# Works the same under every service manager and without a name of the system.
+[classes.leaf]
+paths = [
+    "src/bigscreen_suite/__init__.py",
+    "src/bigscreen_suite/__main__.py",
+    "src/bigscreen_suite/apps.py",
+    "src/bigscreen_suite/bigscreen_ui.py",
+    "src/bigscreen_suite/fetch.py",
+    "src/bigscreen_suite/findings.py",
+    "src/bigscreen_suite/flatpak.py",
+    "src/bigscreen_suite/selection.py",
+    "src/bigscreen_suite/versions.py",
+]
+capabilities = ["install", "python"]
+
+# What looks at the system, and what an installation's life goes through.
+[classes.life]
+paths = [
+    "src/bigscreen_suite/advice.py",
+    "src/bigscreen_suite/cli.py",
+    "src/bigscreen_suite/components.py",
+    "src/bigscreen_suite/context.py",
+    "src/bigscreen_suite/data/**",
+    "src/bigscreen_suite/doctor.py",
+    "src/bigscreen_suite/install.py",
+    "src/bigscreen_suite/instructions.py",
+    "src/bigscreen_suite/manage.py",
+    "src/bigscreen_suite/paths.py",
+    "src/bigscreen_suite/probe.py",
+    "src/bigscreen_suite/programs.py",
+    "src/bigscreen_suite/requirements.py",
+    "src/bigscreen_suite/selfupdate.py",
+    "src/bigscreen_suite/services/**",
+    "src/bigscreen_suite/state.py",
+    "src/bigscreen_suite/status.py",
+    "src/bigscreen_suite/system.py",
+]
+capabilities = ["install", "unnamed", "services", "python"]
+
+# The releases the cross tests build, and whose programs the containers judge.
+[classes.tested-set]
+paths = ["versions.toml"]
+capabilities = ["cross", "install", "python"]
+
+[classes.cross-tests]
+paths = ["tests/cross/**", "packaging/compatibility.py"]
+capabilities = ["cross"]
+
+[classes.level-tests]
+paths = ["tests/unit/**", "tests/component/**"]
+capabilities = ["python"]
+
+[classes.shared-tests]
+paths = ["tests/__init__.py", "tests/fixtures/**", "tests/integration/**"]
+capabilities = ["kit", "install", "unnamed", "services", "python"]
+
+[classes.unknown]
+plan = "expand"
+
+# Each system always runs all of its tests, so `select` only names the reason.
+
+# The probe, the verdicts and the released installer.
+[capabilities.install]
+needs = [
+    { tags = ["lib64"], select = "install" },
+    { tags = ["musl", "busybox"], select = "install" },
+    { tags = ["television"], select = "install" },
+]
+
+# A system that does not say what it is.
+[capabilities.unnamed]
+needs = [{ tags = ["unnamed"], select = "unnamed" }]
+
+# A whole life under each service manager; the suite's own supervisor is in the containers.
+[capabilities.services]
+needs = [
+    { tags = ["systemd"], select = "services" },
+    { tags = ["runit"], select = "services" },
+    { tags = ["dinit"], select = "services" },
+    { tags = ["musl", "busybox"], select = "services" },
+]
+
+# Newer Python than the television's.
+[capabilities.python]
+needs = [{ tags = ["python-kit"], select = "python" }, { tags = ["python-newest"], select = "python" }]
+
+[capabilities.kit]
+needs = [{ tags = ["kit"], select = "kit" }]
+
+# The real components of versions.toml together (cross.yml).
+[capabilities.cross]
+needs = [{ tags = ["cross"], select = "cross" }]
+
+[tiers]
+pr = [
+    "cross-tested",
+    "fedora-45",
+    "alpine-3.25",
+    "ubuntu-24.04",
+    "no-os-release",
+    "systemd",
+    "runit",
+    "dinit",
+    "python-3.14",
+    "python-3.15",
+]

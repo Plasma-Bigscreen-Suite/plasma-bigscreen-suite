@@ -97,14 +97,18 @@ def test_an_older_python_beside_the_systems_own():
     def lines(**packaging):
         return guide(**packaging).packages(["python-before-3.15"])
 
-    assert lines(primary="dnf") == ["sudo dnf install python3.14"]
+    # Bigscreen Remote compiles evdev for that Python; verified on Fedora 45.
+    assert lines(primary="dnf") == [
+        "sudo dnf install python3.14",
+        "python3.14: Bigscreen Remote needs python3.14-devel with it, to compile evdev",
+    ]
     assert lines(primary="zypper") == ["sudo zypper install python314"]
     assert lines(primary="apt", deb_names="deb-debian") == ["sudo apt install python3.14-venv"]
     assert lines(primary="portage") == ["sudo emerge --ask dev-lang/python:3.14"]
     # These have one Python 3 only: no package is named that would not help.
     for primary in ("apk", "pacman", "xbps"):
         assert lines(primary=primary)[1:] == [
-            "  Python 3.12, 3.13 or 3.14, beside the system's own: https://www.python.org/downloads/"
+            "  Python 3.12, 3.13 or 3.14 with its C headers, beside the system's own: https://www.python.org/downloads/"
         ]
 
 

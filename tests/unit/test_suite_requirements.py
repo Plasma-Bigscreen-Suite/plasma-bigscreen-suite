@@ -5,11 +5,12 @@ from pathlib import Path
 
 import pytest
 
-from bigscreen_suite import apps, components, instructions, probe, requirements
+from bigscreen_suite import apps, components, instructions, probe, requirements, versions
 from bigscreen_suite.requirements import RequirementsError
 
 DATA = Path(requirements.__file__).parent / "data"
 DECLARATIONS = requirements.load((DATA / "requirements.json").read_text())
+PINS = versions.load((DATA.parents[2] / "versions.toml").read_text()).repositories
 KNOWN = instructions.load((DATA / "capabilities.toml").read_text())
 
 
@@ -93,6 +94,22 @@ def test_what_only_the_installation_needs_is_not_asked_later():
     assert judge({"f": False}, item, installed=True).state == "ok"
 
 
+def test_a_requirement_is_not_asked_of_a_release_that_no_longer_has_it():
+    item = need(fact="f", fixed_in="0.10.1", **{"is": True})
+    declaration = {"schema": 1, "component": "c", "requires": [item]}
+    declaration["features"] = [{"id": "v", "title": "v", "without": "w", "requires": [item]}]
+    facts = {"f": probe.fact(False)}
+
+    def state(version: str | None) -> tuple[str, int]:
+        found = requirements.evaluate(requirements.check(declaration), facts, False, version)
+        return found.state, len(found.limited)
+
+    assert [state(version) for version in ("0.9.9", "0.10.0")] == [("blocked", 1)] * 2
+    assert [state(version) for version in ("0.10.1", "0.11.0")] == [("ok", 0)] * 2
+    # A release nobody can name is not taken for a fixed one.
+    assert [state(version) for version in (None, "unknown")] == [("blocked", 1)] * 2
+
+
 def test_conditions_are_written_out():
     condition = {
         "any": [{"not": {"fact": "a", "is": 1}}, {"all": [{"fact": "b", "is": 1}, {"fact": "a", "is": 2}]}]
@@ -118,6 +135,8 @@ def test_conditions_are_written_out():
         ({"fact": "a", "is": 1, "code": "Bad"}, "code must look like"),
         ({"fact": "a", "is": 1, "unknown": "maybe"}, "unknown must be"),
         ({"fact": "a", "is": 1, "when": "later"}, "when must be"),
+        ({"fact": "a", "is": 1, "fixed_in": "0.10"}, "fixed_in must be a release"),
+        ({"fact": "a", "is": 1, "fixed_in": None}, "fixed_in must be a release"),
         ({"fact": "a", "is": 1, "remedy": {"kind": "run"}}, "remedy.kind"),
         ({"fact": "a", "is": 1, "remedy": None}, "remedy.kind"),
         ({"fact": "a", "is": 1, "remedy": {"kind": "package", "then": "x"}}, "remedy.then must be lines"),
@@ -159,6 +178,36 @@ def test_the_suites_own_declarations():
         for capability in item["remedy"].get("capabilities", []):
             assert capability in KNOWN["capabilities"], (name, item["id"])
         assert item["why"][0].islower() and not item["why"].endswith("."), item["why"]
+
+
+def test_what_the_next_release_of_a_component_ends_says_so():
+    """A requirement that is a defect of a component names the release without it (`fixed_in`), so that
+    moving the pin ends it. Remote has no such release yet; it must be added when it has."""
+    waits = [
+        (name, item.get("fixed_in")) for name, item in everything() if item["code"] == "python.no-dbus-next"
+    ]
+    assert waits == [
+        ("bigscreen-bridge", "0.16.1"),
+        ("bigscreen-remote", None),
+        ("plasma-assist", "0.10.1"),
+    ]
+
+
+def test_an_application_is_offered_for_what_its_pinned_release_has():
+    offered = {}
+    for name, item in everything():
+        if item["code"] == "app.no-bundle":
+            assert item["fact"] == "cpu.machine"
+            offered[name] = set(item["in"])
+    # Couchside's signed repository has one reference, app/io.github.shreyasajj.Couchside/x86_64/master.
+    assert offered.pop("couchside") == {"x86_64"}
+    for app in apps.APPS:
+        if isinstance(app, apps.Bundle):
+            machines, pin = offered.pop(app.repo), PINS.get(app.repo)
+            if pin is not None:
+                files = {app.asset.format(arch=each, version=pin.version) for each in machines}
+                assert files == set(pin.pinned()), app.key
+    assert offered == {}
 
 
 def test_every_fact_a_declaration_reads_is_one_the_probe_reports():

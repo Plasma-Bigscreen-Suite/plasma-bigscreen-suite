@@ -82,7 +82,8 @@ Running the line again is safe and is the way to repair or complete an install. 
 command is replaced only by a newer or equal release; a component that is already at its tested
 release or newer is left as it is ("already installed; left as it is"), because its own updater
 keeps it current and the suite never installs an older release over a newer one. A component
-that is missing, or one whose install failed, is installed.
+that is missing, or one whose install failed, is installed. Automatic updates that were switched off
+stay off ([updates.md](updates.md#turning-updates-off-and-on-again)).
 
 ### What each one is, and what the suite does or only prints
 
@@ -91,7 +92,7 @@ that is missing, or one whose install failed, is installed.
 | bridge, glance, ambient, assist | the tested release's own `install.sh`/`get.sh`, checked against versions.toml and `SHA256SUMS` | downloads, checks, runs it | |
 | remote | the tested release's own `get.sh`, checked the same way, once a release carries one (see below) | checks the `input` group and `/dev/uinput`, then downloads, checks, runs it | `sudo usermod -aG input <you>`; the uinput udev rule and `udevadm` reload |
 | stremio-tv | the release's Flatpak bundle for this machine, checked against the SHA-256 pinned in versions.toml (its releases up to 0.8.1 have no `SHA256SUMS`) | adds Flathub for this user (signature checks on), `flatpak install --user --bundle` | |
-| couchside | its signed Flatpak repository: the `.flatpakref` on GitHub Pages, whose signing key must match the SHA-256 pinned in versions.toml | adds Flathub, `flatpak install --user --from` the checked `.flatpakref`; Flatpak checks every download against that key | |
+| couchside | its signed Flatpak repository: the `.flatpakref` on GitHub Pages, whose signing key must match the SHA-256 pinned in versions.toml | only on x86_64, the one processor it is built for: adds Flathub, `flatpak install --user --from` the checked `.flatpakref`; Flatpak checks every download against that key | |
 | vacuumtube | Flathub's VacuumTube for the whole system, and the release's own `install.sh` and `vacuumtube-bridge-update`, checked against `SHA256SUMS` and versions.toml | runs `install.sh` (per user), starts the updater once so it builds now | `sudo flatpak remote-add --system --if-not-exists flathub ...`, `sudo flatpak install --system -y flathub rocks.shy.VacuumTube` |
 | flimmer | upstream [jclsn/flimmer](https://github.com/jclsn/flimmer)'s release bundle, checked against the SHA-256 pinned in versions.toml (upstream publishes no checksums) | nothing yet: upstream has published no release, so nothing is pinned; it says so | |
 | ha-bigscreen-bridge | HACS in Home Assistant | | the HACS steps and the address, at the end |
@@ -267,8 +268,10 @@ Glance, Ambient, Assist and the applications (Flimmer's Flatpak carries its own 
 
 **Where it comes from**, in this order:
 
-1. The distribution's `bigscreen-ui` package, where there is one (Alpine, Fedora Rawhide, Void,
-   openmamba package 0.1.0; KDE neon's user edition, which the televisions run, does not).
+1. The distribution's `bigscreen-ui` package, where there is one (Fedora 44 and newer, Alpine, Void
+   and openmamba package 0.1.0; KDE neon's user edition, which the televisions run, does not):
+   `sudo dnf install bigscreen-ui` on Fedora. `doctor` and `install` print that line there, and the
+   build below only where no package is known.
 2. A build of the pinned commit installed for the whole system by the television's owner (root):
 
    ```sh
@@ -322,8 +325,8 @@ working, and the screen itself shows a message saying what is missing.
 | --- | --- | --- | --- | --- | --- | --- |
 | KDE neon 24.04 user edition, x86_64 (the test television, 10 December 2026) | 6.12.0 | 6.32.0 | 6.8.4 | `ef7d939` | built on the television, installed in `/usr` by its owner | loads with no import path; the upstream pattern tests pass, offscreen |
 | the same | 6.12.0 | 6.32.0 | 6.8.4 | `ef7d939` | private prefix, no root | loads through `QML_IMPORT_PATH`; the same tests pass, offscreen |
-| ARM64 (Raspberry Pi) | | | | | | not run |
-| a distribution that packages it | | | | | | not run |
+| ARM64 hardware (Raspberry Pi) | | | | | | not run |
+| Fedora 45, aarch64, virtual machine (1 January 2027) | 6.12.1 | 6.33.0 | 6.8.4 | 0.1.0 | Fedora's `bigscreen-ui` package | Bridge Status opens in the Bigscreen session; the pattern tests were not run |
 
 ## Flatpak
 

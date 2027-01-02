@@ -154,7 +154,7 @@ class Guide:
         nothing = {"title": capability, "source": "see its project", "packages": {}}
         return self.capabilities.get(capability, nothing)
 
-    def _named(self, capabilities: Iterable[str]) -> bool:
+    def named(self, capabilities: Iterable[str]) -> bool:
         """Whether this system's packages of all of these are known."""
         return bool(self.family) and all(self.family in self._entry(c)["packages"] for c in capabilities)
 
@@ -184,7 +184,7 @@ class Guide:
     def packages(self, capabilities: Iterable[str]) -> list[str]:
         """The lines that say how to install what these capabilities name."""
         capabilities = list(capabilities)
-        if not self._named(capabilities):
+        if not self.named(capabilities):
             return self.missing(capabilities)
         names, checked = self._names(capabilities)
         if self.family == "nix":
@@ -199,7 +199,7 @@ class Guide:
 
     def package(self, capability: str) -> str:
         """The one package that has `capability`, in a sentence: "install the cec-utils package"."""
-        if self._named([capability]):
+        if self.named([capability]):
             (name,), checked = self._names([capability])
             notes = "".join(f" ({note.removeprefix(f'{name}: ')})" for note in self._notes([capability]))
             return f"install the {name} package{notes}" + ("" if checked else f" {UNCHECKED}")

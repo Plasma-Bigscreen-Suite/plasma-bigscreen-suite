@@ -250,6 +250,16 @@ else
 fi
 """
 
+# What the golden records do not have, as the installer's text is in them (`recorded`). The real
+# bridge makes --no-auto-update its setting, keeps that otherwise, and lets it decide about the timer.
+# FAKE_BREAK names a repository whose installer breaks off before it enables anything.
+KEEP = """    ! grep -q '"auto": false' "$config/config.json" 2>/dev/null || auto=0\n"""
+BREAK = """[ "${FAKE_BREAK:-}" != "$repo" ] || { echo "$repo: breaks off as asked" >&2; exit 6; }\n"""
+SINCE = {
+    "    [ $auto = 0 ] || on=true\n": KEEP,
+    'systemctl --user enable --now "$repo.service"\n': BREAK,
+}
+
 # What a component's installer does once it knows of other service managers (docs/contracts.md,
 # section 19): told of one, it leaves its units out, describes its services in services.json, and
 # restarts and checks them through `bigscreen-suite service`, going back to the release before when
@@ -353,9 +363,12 @@ ENTRY = {
 }
 
 
-def installer(repo: str, version: str, portable: bool = False) -> bytes:
+def installer(repo: str, version: str, portable: bool = False, recorded: bool = False) -> bytes:
     pin = ENTRY[repo][2]
     text = INSTALLER
+    for line, before in () if recorded else SINCE.items():
+        assert text.count(line) == 1
+        text = text.replace(line, before + line)
     if portable:
         text = text.replace("case $uninstall in\n", PORTABLE_REMOVE + "case $uninstall in\n")
         text = text[: text.index('mkdir -p "$units"\n')] + PORTABLE
@@ -363,12 +376,14 @@ def installer(repo: str, version: str, portable: bool = False) -> bytes:
     return text.encode()
 
 
-def publish_components(server: ReleaseServer, version: str = "1.0.0", portable: bool = False) -> str:
+def publish_components(
+    server: ReleaseServer, version: str = "1.0.0", portable: bool = False, recorded: bool = False
+) -> str:
     """Publish every component at `version`; returns the versions.toml that pins them. `portable`:
     releases that also run where there is no systemd."""
     lines = ["schema = 1", f'organization = "{ORGANIZATION}"', ""]
     for repo, (asset, run, _) in ENTRY.items():
-        data = installer(repo, version, portable)
+        data = installer(repo, version, portable, recorded)
         server.publish(repo, f"v{version}", {asset: data})
         digest = hashlib.sha256(data).hexdigest()
         lines += [f"[repositories.{repo}]", f'version = "{version}"']

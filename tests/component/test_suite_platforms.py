@@ -247,6 +247,7 @@ def test_one_component_that_cannot_run_leaves_the_others_as_they_are(tmp_path, r
 
 
 ON_DBUS_NEXT = ("bigscreen-bridge", "bigscreen-remote", "plasma-assist")
+OLD = "0.10.0"  # of every component here, older than any without dbus-next
 
 
 def _dbus_next(tv) -> list[dict]:
@@ -264,32 +265,77 @@ def _brings(tv, key: str, **changes) -> Path:
 
 
 def test_a_python_dbus_next_cannot_be_loaded_by(tmp_path, release_server):
-    tv = television(tmp_path, release_server)
+    tv = television(tmp_path, release_server, OLD)
     install.install(tv.ctx, None, True, None)
     assert _dbus_next(tv) == []
-    tv.runs_on("fedora")
-    found = _dbus_next(tv)
+    tv.runs_on("fedora_arm")
+    bridge, remote, assist = found = _dbus_next(tv)
     assert tuple(f["component"] for f in found) == ON_DBUS_NEXT
     for finding in found:
         assert finding["level"] == "warning"
         assert "dbus-next 0.2.3" in finding["message"] and "Python 3.15" in finding["message"]
         assert finding["found"] == "python.typing.no_type_check_decorator=false"
-        lines = finding["remedy"]["lines"]
-        # Waiting comes first; the older Python is a workaround, with what it does and its undoing.
-        assert lines[0].startswith("recommended: wait for a release of it that needs no dbus-next")
-        assert lines[1].startswith("untested workaround: ")
-        assert "changes python3 for everything this user runs" in lines[1]
-        assert lines[2] == "sudo dnf install python3.14"
-        assert "~/.local/bin/python3" in lines[3]
-        assert lines[4].startswith("to undo it, remove the link: rm ~/.local/bin/python3")
-        assert len(lines) == 5
-        assert finding["message"].index("recommended: ") < finding["message"].index("sudo dnf")
+    # No release of Remote is without it: waiting comes first, then the older Python.
+    lines = remote["remedy"]["lines"]
+    assert lines[0].startswith("recommended: wait for a release of it that needs no dbus-next")
+    assert lines[1].startswith("workaround, tried on Fedora 45 only: ")
+    assert "changes python3 for everything this user runs" in lines[1]
+    assert lines[2] == "sudo dnf install python3.14"
+    # Measured: without these headers the install ends where evdev is compiled.
+    assert lines[3].startswith("python3.14: ") and "python3.14-devel" in lines[3]
+    assert "~/.local/bin/python3" in lines[4]
+    assert lines[5].startswith("to undo it, remove the link: rm ~/.local/bin/python3")
+    assert len(lines) == 6
+    # Assist has one, and its own updater does not start, so it is got with its install line.
+    (line,) = assist["remedy"]["lines"]
+    assert "0.10.1" in line
+    assert line.endswith("/plasma-assist/releases/latest/download/get.sh | sh")
     states = {name: about["state"] for name, about in json.loads(tv.text)["components"].items()}
-    assert {name for name, state in states.items() if state == "blocked"} == set(ON_DBUS_NEXT)
+    assert [states[name] for name in ON_DBUS_NEXT] == ["blocked"] * 3
+    # So has the bridge, for one that was installed by itself long ago.
+    (line,) = bridge["remedy"]["lines"]
+    assert "0.16.1" in line
+    assert line.endswith("/bigscreen-bridge/releases/latest/download/install.sh | sh")
+
+
+def test_a_newer_release_ends_the_finding_whether_pinned_or_installed(tmp_path, release_server):
+    tv = television(tmp_path, release_server, OLD)
+    tv.runs_on("fedora")
+
+    def assist() -> str:
+        findings(tv)
+        return json.loads(tv.text)["components"]["plasma-assist"]["state"]
+
+    assert assist() == "blocked", "not installed: the tested release would be"
+    tv.ctx.versions = versions.load(releases.publish_components(release_server, "0.10.2"))
+    assert assist() == "ok"
+    tv.ctx.versions = versions.load(releases.publish_components(release_server, OLD))
+    refusing(tv)
+    assert install.install(tv.ctx, "assist", True, None) == 1
+    assert "plasma-assist: it cannot run here: its library dbus-next" in tv.text
+    del tv.ctx.system.environ["BIGSCREEN_SUITE_ENFORCE"]
+    install.install(tv.ctx, "assist", True, None)
+    # Installed and too old is judged as it is, also when the tested one is past it. Installing the
+    # tested one over it is the way out, so that is not refused.
+    tv.ctx.versions = versions.load(releases.publish_components(release_server, "0.10.2"))
+    assert assist() == "blocked"
+    refusing(tv)
+    assert install.install(tv.ctx, "assist", True, None) == 0
+    assert BY_KEY["assist"].installed(tv.ctx.paths) == "0.10.2"
+    assert assist() == "ok"
+
+
+def test_the_bridge_is_installed_and_updated_on_python_3_15(tmp_path, release_server):
+    tv = television(tmp_path, release_server, "0.16.1")
+    tv.runs_on("fedora_arm")
+    refusing(tv)
+    assert install.install(tv.ctx, "bridge", True, None) == 0
+    assert "it cannot run here" not in tv.text
+    assert manage.update(tv.ctx, "bridge") == 0
 
 
 def test_an_installed_release_lifts_a_requirement_itself(tmp_path, release_server):
-    tv = television(tmp_path, release_server)
+    tv = television(tmp_path, release_server, OLD)
     install.install(tv.ctx, None, True, None)
     tv.runs_on("fedora")
     _brings(tv, "assist")
@@ -297,14 +343,14 @@ def test_an_installed_release_lifts_a_requirement_itself(tmp_path, release_serve
     assert json.loads(tv.text)["components"]["plasma-assist"]["state"] == "ok"
     refusing(tv)
     assert manage.update(tv.ctx, "assist") == 0
-    assert manage.update(tv.ctx, "bridge") == 1
+    assert manage.update(tv.ctx, "remote") == 1
 
 
 def test_an_installed_release_older_than_the_tested_one_is_judged_by_the_suites(tmp_path, release_server):
-    tv = television(tmp_path, release_server)
+    tv = television(tmp_path, release_server, "0.9.0")
     install.install(tv.ctx, None, True, None)
     _brings(tv, "assist")
-    tv.ctx.versions = versions.load(releases.publish_components(release_server, "1.1.0"))
+    tv.ctx.versions = versions.load(releases.publish_components(release_server, OLD))
     tv.runs_on("fedora")
     assert "plasma-assist" in [f["component"] for f in _dbus_next(tv)]
 
@@ -323,7 +369,7 @@ def _unworded(raw: dict) -> dict:
     ],
 )
 def test_a_declaration_that_cannot_be_read_leaves_the_suites(tmp_path, release_server, change, said):
-    tv = television(tmp_path, release_server)
+    tv = television(tmp_path, release_server, OLD)
     install.install(tv.ctx, None, True, None)
     tv.runs_on("fedora")
     path = _brings(tv, "assist")
@@ -334,7 +380,7 @@ def test_a_declaration_that_cannot_be_read_leaves_the_suites(tmp_path, release_s
 
 
 def test_a_declaration_that_asks_nothing(tmp_path, release_server):
-    tv = television(tmp_path, release_server)
+    tv = television(tmp_path, release_server, OLD)
     install.install(tv.ctx, "assist", True, None)
     tv.runs_on("fedora")
     path = BY_KEY["assist"].data(tv.ctx.paths) / "requirements.json"
@@ -459,13 +505,91 @@ def test_a_private_build_in_this_systems_library_folder(tmp_path, release_server
     (finding,) = [f for f in findings(tv) if f["component"] == "bigscreen-ui"]
     assert finding["code"] == "bigscreen-ui.missing"
     assert f"looked in {expected} and {qml}" in finding["message"]
-    text = "\n".join(finding["remedy"]["lines"])
+    pin = tv.ctx.versions.libraries["bigscreen-ui"]
+    text = "\n".join(bigscreen_ui.build_commands(tv.ctx, tv.ctx.host(), pin, system=True, private=True))
     assert f"-DCMAKE_SKIP_INSTALL_RPATH=ON{options}\n" in text
     assert f'> "{expected}/org/kde/bigscreen/ui/BUILD-INFO"' in text
     # A build there is found, whatever the facts say the folder should be.
     module(expected)
     tv.runs_on("neon")
     assert [f for f in findings(tv) if f["component"] == "bigscreen-ui"] == []
+
+
+@pytest.mark.parametrize(
+    ("name", "command"),
+    [("fedora_arm", "sudo dnf install bigscreen-ui"), ("alpine", "doas apk add bigscreen-ui")],
+)
+def test_a_system_that_packages_the_library_is_told_its_package(tmp_path, release_server, name, command):
+    tv = television(tmp_path, release_server)
+    tv.ctx.versions = versions.load(releases.publish_components(release_server) + LIBRARY)
+    tv.ctx.system.environ["FAKE_SCREEN_IMPORTS"] = SCREENS
+    libs, qml = fake_system(tmp_path)
+    tv.ctx.libdirs = (str(libs),)
+    tv.ctx.system.environ["STUB_QT_QML"] = str(qml)
+    install.install(tv.ctx, "bridge", True, None)
+    tv.runs_on(name)
+    (finding,) = [f for f in findings(tv) if f["component"] == "bigscreen-ui"]
+    assert finding["code"] == "bigscreen-ui.missing"
+    assert (finding["remedy"]["kind"], finding["remedy"]["lines"]) == ("package", [command])
+    assert "git clone" not in finding["message"]
+    assert "docs/install.md#kde-bigscreen-ui" in finding["message"], "for a release without the package"
+
+
+def test_fedora_is_told_the_package_that_has_the_qml_program(tmp_path, release_server):
+    """Measured: qt6-qtdeclarative was installed and there was no qml-qt6; its -devel brought it."""
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, "bridge,remote", True, None)
+    tv.runs_on("fedora_arm")
+    told = [f["remedy"]["lines"] for f in findings(tv) if f["code"] == "qt.no-qml-runner"]
+    assert told == [["sudo dnf install qt6-qtdeclarative-devel"]] * 2
+
+
+# Applications and processors.
+
+
+@pytest.mark.parametrize("everything", [False, True])
+def test_couchside_without_a_build_for_this_processor(tmp_path, release_server, everything):
+    """Measured on aarch64: `ok`, then Flatpak's `No such ref`, and its remote left behind."""
+    tv = television(tmp_path, release_server)
+    tv.ctx.machine = "aarch64"
+    tv.runs_on("fedora_arm")
+    before = len(flatpak_changes(tv))
+    assert install.install(tv.ctx, "couchside", True, None, None, everything) == 1
+    assert "couchside: failed" in tv.lines
+    assert "its releases are for x86_64 only" in tv.text
+    assert "couchside: not installed: there is no build of it for aarch64" in tv.text
+    changed = flatpak_changes(tv)[before:]
+    assert not any("--from" in call for call in changed)
+    if everything:
+        assert "stremio-tv: installed" in tv.lines
+    else:
+        assert changed == [], "nothing was asked of Flatpak"
+    assert "couchside" not in releases.flatpak_state(tv.env)["remotes"]
+    doctor.doctor(tv.ctx, as_json=True)
+    about = json.loads(tv.lines[-1])["components"]["couchside"]
+    assert (about["state"], about["unmet"]) == ("blocked", ["app.no-bundle"])
+
+
+def test_enforced_couchside_is_only_left_out_of_all(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    tv.ctx.machine = "aarch64"
+    tv.runs_on("fedora_arm")
+    refusing(tv)
+    assert install.install(tv.ctx, "bridge", True, None, None, True) == 0
+    assert "couchside: not supported here" in tv.lines
+
+
+def test_a_couchside_that_is_there_already_is_left_as_it_is(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, "couchside", True, None)
+    tv.runs_on("fedora_arm")
+    assert install.install(tv.ctx, "couchside", True, None) == 0
+    assert "couchside: kept" in tv.lines
+
+
+def flatpak_changes(tv) -> list[str]:
+    calls = releases.flatpak_calls(tv.env)
+    return [call for call in calls if not call.startswith(("flatpak info ", "flatpak remotes "))]
 
 
 def test_a_copy_in_another_import_folder_counts(tmp_path, release_server):

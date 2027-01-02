@@ -180,6 +180,53 @@ def test_a_life_on_each_backend(tv, name):
     assert list((tv.root / "service").iterdir()) == []
 
 
+@pytest.mark.parametrize("name", ["systemd-user", *OTHERS])
+@pytest.mark.parametrize("key", ["glance", "ambient"])
+def test_updates_that_were_switched_off_stay_off(tv, name, key):
+    tv.on(name)
+    timer, suite = f"plasma-{key}-update.timer", "bigscreen-suite-update.timer"
+    assert run(tv, "install", "--only", key) == 0
+    assert run(tv, "service", "auto-update", timer, "off") == 0
+    assert tv.ctx.services.disable(suite) == 0
+    tv.release("1.1.0")
+    assert run(tv, "install", "--only", f"{key},remote") == 0
+    assert BY_KEY[key].installed(tv.ctx.paths) == "1.1.0"
+    assert units(tv, f"plasma-{key}") == ("active", False)
+    assert units(tv, "bigscreen-remote") == ("active", True), "a first install has them on"
+    assert not tv.ctx.services.unit(suite).enabled
+    # One that does not stay up and goes back changes nothing about it either.
+    (tv.root / "systemd/broken").write_text(f"plasma-{key} 1.2.0\n")
+    tv.release("1.2.0")
+    run(tv, "install", "--only", key)
+    assert not tv.ctx.services.unit(timer).enabled
+    assert run(tv, "service", "auto-update", timer, "on") == 0
+    tv.release("1.3.0")
+    assert run(tv, "install", "--only", key) == 0
+    assert tv.ctx.services.unit(timer).enabled
+
+
+@pytest.mark.parametrize("name", ["systemd-user", *OTHERS])
+def test_updates_that_ambient_recorded_as_switched_off_stay_off(tv, name):
+    """Ambient's own installer, run where nothing ran its timer, notes --no-auto-update in its data
+    folder. The timer that the suite then gives it starts switched off."""
+    tv.on("none")
+    assert run(tv, "install", "--only", "ambient") == 0
+    declined = tv.ctx.paths.data / "plasma-ambient/no-auto-update"
+    declined.write_text("")
+    timer = "plasma-ambient-update.timer"
+    tv.on(name)
+    for version in ("1.0.0", "1.1.0"):
+        tv.release(version)
+        assert ask_again(tv, "install", "--only", "ambient") == 0
+        assert not tv.ctx.services.unit(timer).enabled
+        assert "switched off before: plasma-ambient" in tv.text
+    # Switched on since, in whatever way: a note that is still there does not count any more.
+    assert run(tv, "service", "auto-update", timer, "on") == 0
+    tv.release("1.2.0")
+    assert run(tv, "install", "--only", "ambient") == 0
+    assert tv.ctx.services.unit(timer).enabled
+
+
 @pytest.mark.parametrize("name", OTHERS)
 def test_an_upgrade_that_does_not_stay_up_goes_back(tv, name):
     tv.on(name)
@@ -224,6 +271,7 @@ def test_moving_from_one_backend_to_another(tv, before, after):
     tv.on(before)
     assert run(tv, "install", "--only", "glance,remote") == 0
     assert run(tv, "service", "auto-update", "bigscreen-remote-update.timer", "off") == 0
+    assert tv.ctx.services.disable("bigscreen-suite-update.timer") == 0
     old = tv.ctx.services
 
     tv.on(after)
@@ -238,6 +286,7 @@ def test_moving_from_one_backend_to_another(tv, before, after):
     now = tv.ctx.services
     assert now.auto_update_enabled(BY_KEY["glance"])
     assert not now.auto_update_enabled(BY_KEY["remote"])
+    assert not now.unit("bigscreen-suite-update.timer").enabled
     assert [now.unit(f"{repo}.service").active for repo in ("plasma-glance", "bigscreen-remote")] == [
         "active"
     ] * 2
@@ -252,6 +301,34 @@ def test_moving_from_one_backend_to_another(tv, before, after):
 def _doctor(tv) -> str:
     run(tv, "doctor", "--json")
     return tv.text
+
+
+def test_a_move_is_judged_by_the_release_that_moves(tv):
+    """Moving takes the services of the installed release over and installs no newer one."""
+    tv.release("0.10.0")
+    tv.on("xdg-supervisor")
+    assert run(tv, "install", "--only", "assist") == 0
+    tv.release("0.10.2")
+    tv.on("runit-user")
+    facts = json.loads((tv.root / "facts.json").read_text())["facts"]
+    facts["python"]["typing"]["no_type_check_decorator"] = probe.fact(False)
+    tv.has(facts)
+    ask_again(tv, "install")
+    assert BY_KEY["assist"].installed(tv.ctx.paths) == "0.10.0"
+    assert "plasma-assist: it may not run here: its library dbus-next" in tv.text
+    assert record(tv)["verdicts"]["plasma-assist"]["state"] == "blocked"
+
+
+def test_moving_switches_on_what_could_not_be_before(tv):
+    tv.on("systemd-user")
+    tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"] = "enable"
+    assert run(tv, "install", "--only", "remote") == 1
+    del tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"]
+    assert "bigscreen-suite" in record(tv)["auto_update_failed"]
+    tv.on("xdg-supervisor")
+    ask_again(tv, "install", "--only", "glance")
+    assert tv.ctx.services.unit("bigscreen-suite-update.timer").enabled
+    assert record(tv)["auto_update_failed"] == []
 
 
 def test_moving_with_releases_that_know_systemd_only(tv):
@@ -998,7 +1075,11 @@ def test_systemd_that_is_gone_is_read_from_its_links(tv):
     tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"] = "show enable disable daemon-reload"
     on = tv.ctx.services.leave()
     del tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"]
-    assert on == {"plasma-glance-update.timer": True, "bigscreen-remote-update.timer": False}
+    assert on == {
+        "plasma-glance-update.timer": True,
+        "bigscreen-remote-update.timer": False,
+        "bigscreen-suite-update.timer": False,
+    }
     assert [path.name for path in wants.iterdir()] == ["mine.timer"], "the owner's own"
 
 

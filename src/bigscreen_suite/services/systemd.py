@@ -4,6 +4,7 @@ suite writes its timer and service from the files in data/, byte for byte what i
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 
 from ..components import COMPONENTS, Component
 from ..paths import SERVICE, TIMER
@@ -79,17 +80,21 @@ class Systemd(Backend):
         names = (name for c in COMPONENTS for name in (c.service, c.updater, c.timer))
         return any((self.ctx.paths.units / name).exists() for name in names)
 
+    def _on(self, timer: str, links: list[Path]) -> bool:
+        return any(link.name == timer for link in links) or self.unit(timer).enabled
+
     def leave(self) -> dict[str, bool]:
         """systemd may be gone already, so what was enabled is read from the links it made."""
         units, on = self.ctx.paths.units, {}
         ours = {name for c in COMPONENTS for name in (c.service, c.updater, c.timer)} | {TIMER}
         links = [link for link in units.glob("*.wants/*") if link.is_symlink() and link.name in ours]
+        if (units / TIMER).exists():
+            on[TIMER] = self._on(TIMER, links)
         for component in COMPONENTS:
             names = (component.service, component.updater, component.timer)
             there = [name for name in names if (units / name).exists()]
             if component.timer in there:
-                linked = any(link.name == component.timer for link in links)
-                on[component.timer] = linked or self.unit(component.timer).enabled
+                on[component.timer] = self._on(component.timer, links)
             for name in there:
                 self.disable(name)
                 (units / name).unlink()

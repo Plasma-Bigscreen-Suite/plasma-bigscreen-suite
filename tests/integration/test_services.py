@@ -228,3 +228,11 @@ def test_no_automatic_updates_from_the_start(tv):
     tv.run("bigscreen-suite service auto-update plasma-glance-update.timer on")
     assert tv.rows("updates") == {"plasma-glance": "on", "bigscreen-remote": "off"}
     assert set(before) <= set(tv.programs())
+
+    # The same line without the option, with newer releases: nothing that was off goes on.
+    tv.publish("1.1.0", "1.0.1")
+    out = tv.run(f"{tv.line} -s -- --only glance,remote")
+    assert "off where they were switched off before: bigscreen-remote, bigscreen-suite." in out
+    assert set(tv.rows("installed").values()) == {"1.1.0"}
+    assert tv.rows("updates") == {"plasma-glance": "on", "bigscreen-remote": "off"}
+    assert tv.status()["suite"]["updates"] == "off"

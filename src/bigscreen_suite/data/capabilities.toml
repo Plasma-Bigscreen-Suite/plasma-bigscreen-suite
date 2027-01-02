@@ -36,7 +36,7 @@ portage = "dev-lang/python"
 nix = "python3"
 
 [capabilities."python-before-3.15"]
-title = "Python 3.12, 3.13 or 3.14, beside the system's own"
+title = "Python 3.12, 3.13 or 3.14 with its C headers, beside the system's own"
 source = "https://www.python.org/downloads/"
 absent = ["apk", "pacman", "xbps"]
 [capabilities."python-before-3.15".packages]
@@ -46,6 +46,8 @@ rpm-fedora = "python3.14"
 rpm-suse = "python314"
 portage = "dev-lang/python:3.14"
 nix = "python314"
+[capabilities."python-before-3.15".notes]
+rpm-fedora = "Bigscreen Remote needs python3.14-devel with it, to compile evdev"
 
 [capabilities.python-venv]
 title = "Python's venv module"
@@ -291,13 +293,24 @@ source = "https://download.qt.io/official_releases/qt/"
 [capabilities.qml-runner.packages]
 deb = "qt6-declarative"
 deb-debian = "qml-qt6"
-rpm-fedora = "qt6-qtdeclarative"
+# /usr/bin/qml-qt6: qt6-qtdeclarative itself has only the libraries and modules.
+rpm-fedora = "qt6-qtdeclarative-devel"
 rpm-suse = "qt6-declarative-tools"
 apk = "qt6-qtdeclarative"
 pacman = "qt6-declarative"
 xbps = "qt6-declarative-tools"
 portage = "dev-qt/qtdeclarative"
 nix = "kdePackages.qtdeclarative"
+
+# Of the others no published package was found on 1 January 2027.
+[capabilities.bigscreen-ui]
+title = "KDE Bigscreen UI (QML module org.kde.bigscreen.ui)"
+source = "https://invent.kde.org/libraries/bigscreen-ui"
+absent = ["deb", "deb-debian", "rpm-suse", "pacman", "portage", "nix"]
+[capabilities.bigscreen-ui.packages]
+rpm-fedora = "bigscreen-ui"
+apk = "bigscreen-ui"
+xbps = "bigscreen-ui"
 
 [capabilities.cec-client]
 title = "cec-client, from libcec"

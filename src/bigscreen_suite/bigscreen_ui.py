@@ -243,18 +243,25 @@ def diagnose(ctx: Context, components: Iterable[Component], found) -> None:
             )
     copy = find(ctx, qml, host)
     if copy is None:
-        fix = build_commands(ctx, host, pin, system=True, private=True)
+        packaged = ctx.guide().named([NAME])
+        if packaged:
+            fix = ctx.guide().packages([NAME])
+            get = f"Install your distribution's package (without one, build it: {DOCS}#kde-bigscreen-ui):"
+        else:
+            fix = build_commands(ctx, host, pin, system=True, private=True)
+            get = (
+                "Install your distribution's bigscreen-ui package if it has one (KDE neon's user edition "
+                f"has none); otherwise build the tested commit {short} ({DOCS}#kde-bigscreen-ui):"
+            )
         looked = " and ".join(str(folder) for folder in (prefix_qml(ctx, host), qml) if folder)
         found.add(
             WARNING,
             NAME,
             f"{names} will not open: KDE Bigscreen UI ({MODULE}) is not installed (looked in "
-            f"{looked}). {unaffected} Install your "
-            "distribution's bigscreen-ui package if it has one (KDE neon's user edition has none); "
-            f"otherwise build the tested commit {short} ({DOCS}#kde-bigscreen-ui):",
+            f"{looked}). {unaffected} {get}",
             block(fix),
             code="bigscreen-ui.missing",
-            kind="build",
+            kind="package" if packaged else "build",
             fix=fix,
         )
         return

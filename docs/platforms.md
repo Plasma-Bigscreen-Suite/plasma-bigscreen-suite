@@ -31,7 +31,8 @@ run. Any other value, or none, leaves it off. The full rules are in
 [contracts.md](contracts.md), sections 15 to 17.
 
 The probe checks for what it knows to look for, so a component can be `ok` and still fail. What a
-test turns up is added, as the Python 3.15 problem under [Fedora](#fedora-kde-45) was.
+test turns up is added, as the Python 3.15 problem under [Fedora](#fedora-kde-45) was. A requirement that a
+component's own release brings or ends names that release, so it ends with it.
 
 ## Ask your own system
 
@@ -73,7 +74,7 @@ may not answer, and components are reported as blocked for that reason alone.
 
 ## What has been tested
 
-As of 31 December 2026.
+As of 1 January 2027.
 
 | Status | Meaning |
 | --- | --- |
@@ -83,22 +84,24 @@ As of 31 December 2026.
 | failed | it was run and did not work |
 | untested | nobody has run it there; no claim either way |
 
-Nothing is `verified` yet. A container has no real login, screen, sound, remote or CEC adapter, so
-a container test alone never counts as more than `partial`.
+No component is `verified` as a whole yet; single checks are, and are listed below. A container has no
+real login, screen, sound, remote or CEC adapter, so a container test alone never counts as more than
+`partial`. A virtual machine has a real login and a session, but virtual graphics and sound.
 
 A fresh install starts from the releases in [versions.toml](../versions.toml), which can be older
 than the versions below; each component then updates itself.
 
-| Component | KDE neon 24.04 | Fedora KDE 45 | Nura v26.12 | aarch64 |
+| Component | KDE neon 24.04, x86_64 television | Fedora 45, aarch64 virtual machine | Fedora 45, x86_64 containers | Nura v26.12 |
 | --- | --- | --- | --- | --- |
-| `bigscreen-suite` command | partial | partial | untested | untested |
-| Bigscreen Bridge | partial | blocked | untested | untested |
-| Bigscreen Remote | partial | blocked | untested | untested |
-| Plasma Glance | partial | partial | untested | untested |
-| Plasma Ambient | partial | partial | untested | untested |
-| Plasma Assist | partial | blocked | untested | untested |
-| Stremio TV | partial | untested | untested | untested |
-| Couchside, VacuumTube | untested | untested | untested | untested |
+| `bigscreen-suite` command | partial | partial | partial | untested |
+| Bigscreen Bridge | partial | partial | partial | untested |
+| Bigscreen Remote | partial | blocked | blocked | untested |
+| Plasma Glance | partial | partial | partial | untested |
+| Plasma Ambient | partial | partial | partial | untested |
+| Plasma Assist | partial | partial from 0.10.1, failed before | partial | untested |
+| Stremio TV | partial | partial | untested | untested |
+| Couchside | untested | blocked | untested | untested |
+| VacuumTube | untested | partial | untested | untested |
 | Flimmer | blocked | blocked | blocked | blocked |
 
 Flimmer is blocked everywhere because upstream has published no release to install. The Home
@@ -126,49 +129,98 @@ its live packages for those days.
 
 ### Fedora KDE 45
 
-glibc 2.44, Python 3.15.3, Qt 6.12.1, KDE Frameworks 6.33.0, Plasma Bigscreen 6.8.4, systemd.
-**Tested in x86_64 containers only.** Nobody has run the suite in a real Bigscreen session on
-Fedora.
+glibc 2.44, Python 3.15.3, Qt 6.12.1, KDE Frameworks 6.33.0, Plasma Bigscreen 6.8.4, systemd 262.
+
+**In a real Bigscreen session: on aarch64, in a virtual machine, on 1 January 2027.** Suite 0.12.4 and
+the component releases below ran under Plasma Bigscreen with a login, a reboot, updates and
+rollbacks, with SELinux enforcing. The newest one in each row is what suite 0.13.0
+installs; that suite itself was not run there. Graphics were drawn in software on a virtual screen, and sound went
+nowhere. **Nobody has run the suite on a Fedora television**, and the prebuilt x86_64 programs have run
+on Fedora in containers only.
+
+| Component | Status | Versions tested | What was run there | Gap |
+| --- | --- | --- | --- | --- |
+| `bigscreen-suite` command | partial | 0.12.4, updated from 0.12.3 | verified: `--only`, `--apps`, `--all`, `--no-auto-update`, its own update, uninstalling while the nightly run is busy. partial: `probe`, `doctor` and installing again, which gave some wrong answers, corrected after 0.12.4 | A failing update of the suite; x86_64 |
+| Bigscreen Bridge | partial | 0.16.1, 0.16.2 | verified: installs, runs, `/health`, after logout and reboot, updates, goes back when a release does not start; Bridge Status opens. partial: removal, whose printed steps leave files | A real Home Assistant, pairing, playback |
+| Bigscreen Remote | blocked | 0.11.2 | failed: its service does not start with Python 3.15 (`dbus-next`, below). partial: it runs with Python 3.14, tried with a keyboard. failed: Remote Settings looks for `qml6`, and Fedora's is `qml-qt6` | A real receiver, CEC, suspend |
+| Plasma Glance | partial | 0.7.0, 0.8.1 | verified: built from source in 50 seconds, messages, quick menu and settings on screen, update, going back, uninstall | Real screen, cameras, hardware decoding; its prebuilt program |
+| Plasma Ambient | partial | 0.8.0, 0.9.1 | verified: built from source, starts by command and when idle, settings, update, going back, uninstall. partial: an update without a compiler keeps the old release and names a wrong reason | Real screen; its prebuilt program |
+| Plasma Assist | partial from 0.10.1 | 0.10.0, 0.10.1, 0.10.2 | failed: 0.10.0 does not start with Python 3.15, nor does its updater. verified with 0.10.2: installs, runs after a reboot, goes back. partial: one whole voice turn with a stand-in for Home Assistant. failed: an update without a compiler loses the picture on screen | A real microphone, wake word, captions, Home Assistant |
+| Stremio TV | partial | 0.17.0 | verified: its aarch64 Flatpak installs and shows its home screen | Playback |
+| Couchside | blocked on aarch64 | 0.18.2 | Its repository has an x86_64 build only | On x86_64: everything |
+| VacuumTube | partial | Flathub 2.1.1 | Flathub's application runs. The Bigscreen Bridge build is refused for that version, as intended | The Bigscreen Bridge build, playback |
+
+Also not covered by it: Intel and AMD graphics, HDMI sound, HDR, 4K, CEC, Secure Boot, Fedora's own KDE
+installer, and a night of real use (the updaters were started by hand or at the start of a session).
+
+**How it was run, to repeat it.** A virtual machine (QEMU with the host's own processor, 4 cores, 6 GB,
+UEFI, `virtio-gpu-pci`, `virtio-sound-pci`) from Fedora's
+`Fedora-Cloud-Base-Generic-45-1.4.aarch64.qcow2`, its checksum and signature checked. In it, as an
+administrator:
+
+```sh
+sudo dnf install @kde-desktop plasma-bigscreen kernel-modules
+sudo touch /etc/plasma-setup-done        # no first-run wizard
+```
+
+The login manager was set to log an unprivileged user in to `plasma-bigscreen-wayland`. Then, as that
+user: the check [without installing anything](#ask-your-own-system), the
+[install line](migrating.md#4-restore-the-settings-then-install), the printed steps for root, the
+install line again, and the [checklist](migrating.md#5-check-everything). Going back was provoked by a
+systemd drop-in that fails for the new release only, a failed build by removing `gcc-c++`. Attempts to
+start an x86_64 program were logged and refused (`binfmt_misc`).
+
+**In x86_64 containers**, without a login or a session:
 
 | Component | Status | Versions tested | Method | Gap |
 | --- | --- | --- | --- | --- |
 | `bigscreen-suite` command | partial | the change released as 0.9.0 | [Container](https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/actions/runs/52821017352): the probe, the installer with stand-in components, every package name it prints | Real login, services and nightly update |
-| Bigscreen Bridge | blocked | 0.13.0 | Passes the [cross-repository tests](https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/actions/runs/52849855997) in a Fedora container, but only with Python 3.12 added | Python 3.15, see below |
-| Bigscreen Remote | blocked | 0.11.0 | The same | The same |
+| Bigscreen Bridge | partial | 0.13.0 | Passes the [cross-repository tests](https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/actions/runs/52849855997) in a Fedora container with Python 3.12 added | 0.16.1 and newer with Fedora's own Python on x86_64 |
+| Bigscreen Remote | blocked | 0.11.0 | The same | Python 3.15, see below |
 | Plasma Glance | partial | 0.6.6 source | [Container](https://github.com/Plasma-Bigscreen-Suite/plasma-glance/actions/runs/52875664819): its installer builds it from source, the program loads, and its tests pass, with windows on a virtual KWin screen | Real session, screen, cameras, hardware decoding |
 | Plasma Ambient | partial | 0.7.7 source | [Container](https://github.com/Plasma-Bigscreen-Suite/plasma-ambient/actions/runs/52876709984): the prebuilt program and a source build both install and start, and starting when idle works on a virtual KWin screen | Real session and screen |
-| Plasma Assist | blocked | 0.9.9 source | [Container](https://github.com/Plasma-Bigscreen-Suite/plasma-assist/actions/runs/52869371301): the overlay's tests pass, with the service on Python 3.12 | Python 3.15, see below |
+| Plasma Assist | partial | 0.9.9 source | [Container](https://github.com/Plasma-Bigscreen-Suite/plasma-assist/actions/runs/52869371301): the overlay's tests pass, with the service on Python 3.12 | 0.10.1 and newer with Fedora's own Python on x86_64 |
 | Stremio TV, Couchside, VacuumTube | untested | | | Everything |
 
-Two things to know before trying it:
+Things to know before trying it:
 
-- **Bridge, Remote and Assist do not work with Fedora's own Python yet.** All three use the library
+- **Bigscreen Remote does not work with Fedora's own Python yet**, as of 0.11.2. It uses the library
   `dbus-next` 0.2.3, which
-  [cannot be imported on Python 3.15](https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/actions/runs/52811239906).
-  It needs `typing.no_type_check_decorator`, which Python 3.15 removed. The probe looks for exactly
-  that, and `doctor --json` reports the three as `blocked` with the code `python.no-dbus-next`, on
-  any system whose `python3` lacks it (after suite 0.10.0; that release and older ones do not name it).
+  [cannot be imported on Python 3.15](https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/actions/runs/52811239906):
+  it needs `typing.no_type_check_decorator`, which Python 3.15 removed. The probe looks for exactly that,
+  and `doctor --json` reports `blocked` with the code `python.no-dbus-next` on any system whose
+  `python3` lacks it. **Recommended: wait** for a release without the library.
 
-  **Recommended: wait** for component releases that no longer need the library. A fix for the bridge
-  is in progress. The finding ends when an installed release says itself that it does not need the
-  library, or with the suite's next release that knows it.
+  Bridge no longer uses it from 0.16.1 on, nor does Assist from 0.10.1 on. Suite 0.13.0 calls these
+  blocked all the same, as older ones do, and with `BIGSCREEN_SUITE_ENFORCE=1` refuses them. A suite
+  that says so for Bridge 0.16.1 or Assist 0.10.1 is too old: update it.
+- **Assist needs 0.10.1 or newer there.** Suite 0.13.0 and newer install 0.10.2 or newer. Over an
+  installed 0.10.0, run the suite's `install` again or Assist's
+  [own line](install.md#one-component-with-one-line): that release's own updater does not start either.
+- **Workaround for Remote: an older Python beside Fedora's.** Tried in the virtual machine with Remote
+  0.11.2 only. It **changes `python3` for everything this user runs**, not only for the suite.
 
-  **Untested workaround: an older Python beside Fedora's.** Nobody has run the real components or
-  their nightly updates this way; a container test covers only that the library loads. It also
-  **changes `python3` for everything this user runs**, not only for the suite.
-
-  1. `sudo dnf install python3.14`
+  1. `sudo dnf install python3.14 python3.14-devel gcc kernel-headers` (the headers and the compiler are
+     for Remote's `evdev` library, which is compiled during the installation).
   2. Link it: `ln -s /usr/bin/python3.14 ~/.local/bin/python3`. `~/.local/bin` must come first in
      `PATH` for the whole login, because the nightly updates look for `python3` too.
-  3. Install the three. Uninstall Remote and Assist first if they are there (their settings stay),
-     since they keep the Python environment they have.
+  3. Install Remote. If it is there, uninstall it first (its settings stay), since it keeps the Python
+     environment it has. After an install that failed, delete `~/.local/share/bigscreen-remote` instead:
+     its uninstaller is not there yet.
 
-  To undo it, remove the link: `rm ~/.local/bin/python3`. What was installed through the link stops
-  working then and has to be installed again.
+  To undo it, remove the link: `rm ~/.local/bin/python3`. Everything that was installed while the link
+  was there, Bridge and Assist included, stops working then and has to be installed again.
 - **Glance has to be built on the television.** Its prebuilt program needs a private part of Qt
   under the name `Qt_6_PRIVATE_API`; Fedora's Qt calls it `Qt_6.12_PRIVATE_API`. The installer
-  notices that the program does not start and builds from source, for which you need the
-  [packages listed in the migration guide](migrating.md#fedora-kde-45).
+  notices that the program does not fit and builds from source, for which you need the
+  [packages listed in the migration guide](migrating.md#fedora-kde-45). On aarch64 that holds for
+  Ambient and for Assist's picture on screen too.
+- **The settings screens of Bridge and Remote** need `sudo dnf install qt6-qtdeclarative-devel
+  bigscreen-ui`: the first has the program `qml-qt6` that opens them.
+- **The firewall may keep Home Assistant out.** In the virtual machine, whose firewall had the zone
+  `public`, another computer reached the bridge only after
+  `sudo firewall-cmd --permanent --add-port=8765-8766/tcp && sudo firewall-cmd --reload`. Fedora's KDE
+  edition comes with other firewall settings, which were not tested.
 
 ### Nura v26.12
 
@@ -194,8 +246,10 @@ real components.
 
 ### aarch64 (64-bit ARM)
 
-Untested. Glance, Ambient and Assist's overlay have no prebuilt aarch64 programs and must be built
-from source. Stremio TV publishes an aarch64 Flatpak.
+Tested on [Fedora 45 in a virtual machine](#fedora-kde-45), never on a board such as a Raspberry Pi.
+Glance, Ambient and Assist's overlay have no prebuilt aarch64 programs and are built from source.
+Stremio TV publishes an aarch64 Flatpak. Couchside has none: `doctor --json` says `blocked` with
+`app.no-bundle`, and installing it fails with that reason.
 
 ### Systems without systemd
 

@@ -3,7 +3,8 @@
 Whole lives of an installation, command by command: what each prints, its exit status, every call
 of systemctl, and every file under HOME with its contents and mode. tests/fixtures/golden/
 neon-*.json were recorded by running this file with RECORD_GOLDEN=1 on main before the service
-backends existed (commit ceafbda). The records may gain keys (ADDED); nothing else may differ.
+backends existed (commit ceafbda). The records may gain keys (ADDED), and systemctl may be asked about
+more units (ASKED), which changes nothing; nothing else may differ.
 """
 
 import json
@@ -21,7 +22,8 @@ from tests.fixtures import platforms, programs, releases
 
 GOLDEN = Path(__file__).resolve().parents[1] / "fixtures/golden"
 TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
-ADDED = {"install.json": {"verdicts", "probe", "service_backend", "programs"}}
+ADDED = {"install.json": {"verdicts", "probe", "service_backend", "programs", "auto_update_failed"}}
+ASKED = "--user show --property=LoadState,ActiveState,UnitFileState "
 LIVES = {
     "neon-default": [
         ["install"],
@@ -58,9 +60,23 @@ def files(home: Path) -> dict:
     return found
 
 
+def without_new_questions(now: list[str], before: list[str]) -> list[str]:
+    """The calls of `now` without the questions about a unit that `before` does not have there."""
+    kept, left = [], list(before)
+    for call in now:
+        if left and call == left[0]:
+            left.pop(0)
+        elif call.startswith(ASKED):
+            continue
+        kept.append(call)
+    return kept
+
+
 def live(tmp_path, server, commands) -> list[dict]:
-    text = releases.publish_components(server)
+    text = releases.publish_components(server, recorded=True)
     programs.publish(server)
+    # Recorded without a release of the suite; other tests publish some on the server they share.
+    server.latest.pop("plasma-bigscreen-suite", None)
     releases.system_vacuumtube(env := releases.television(tmp_path, server))
     neon = tmp_path / "neon"
     neon.mkdir()
@@ -117,4 +133,5 @@ def test_every_command_does_what_it_did(tmp_path, release_server, name, monkeypa
             if added and where in before["files"]:
                 record = {k: v for k, v in json.loads(about[1]).items() if k not in added}
                 about[1] = json.dumps(record, indent=2, sort_keys=True) + "\n"
+        step["systemctl"] = without_new_questions(step["systemctl"], before["systemctl"])
         assert step == before, step["command"]

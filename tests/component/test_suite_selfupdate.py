@@ -151,7 +151,7 @@ def test_timers_follow_each_components_own_setting(tmp_path, release_server):
     install.install(tv.ctx, None, True, None)
     current = stub_state(tv)
     # Glance: switched off in its settings (the unit file is disabled). Ambient: enabled but not
-    # running. Assist: its timer file is gone. Bridge: its config says on, the unit is disabled.
+    # running. Assist: its timer file is gone. Bridge: its config says on, the unit was disabled.
     current["enabled"].remove("plasma-glance-update.timer")
     current["enabled"].remove("bigscreen-bridge-update.timer")
     current["active"]["plasma-ambient-update.timer"] = "inactive"
@@ -163,11 +163,42 @@ def test_timers_follow_each_components_own_setting(tmp_path, release_server):
     assert found["plasma-ambient"] == "on: it was enabled but not running, so it was started"
     assert found["plasma-assist"].startswith("missing: its update timer is not installed")
     assert "releases/latest/download/get.sh | sh" in found["plasma-assist"]
-    assert found["bigscreen-bridge"] == "enabled: its setting says on, so it was enabled"
+    assert (
+        found["bigscreen-bridge"] == "off: its timer was switched off, though its setting says on; left off"
+    )
     after = stub_state(tv)
     assert "plasma-glance-update.timer" not in after["enabled"]
-    assert "bigscreen-bridge-update.timer" in after["enabled"]
+    assert "bigscreen-bridge-update.timer" not in after["enabled"]
     assert after["active"]["plasma-ambient-update.timer"] == "active"
+
+
+def test_a_timer_that_could_not_be_switched_on_is_tried_again_at_night(tmp_path, release_server):
+    """The record tells it from one that the owner disabled, which has the same unit state."""
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, "bridge,remote,glance", True, None)
+    names = ["bigscreen-bridge", "plasma-glance", "bigscreen-suite"]
+    record = tv.ctx.paths.state / "install.json"
+    assert state.read(record)["auto_update_failed"] == []
+    state.write(record, {**state.read(record), "auto_update_failed": names})
+    for name in (*names, "bigscreen-remote"):
+        tv.ctx.services.disable(f"{name}-update.timer")
+    tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"] = "enable"
+    selfupdate.check_timers(tv.ctx)
+    assert timers(tv)["bigscreen-bridge"] == "off: it was never switched on, and that failed again"
+    assert state.read(record)["auto_update_failed"] == sorted(names)
+    del tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"]
+    selfupdate.check_timers(tv.ctx)
+    found = timers(tv)
+    assert found["bigscreen-bridge"] == "on: it was never switched on, so that was done now"
+    assert found["plasma-glance"] == found["bigscreen-bridge"]
+    assert found["bigscreen-remote"].startswith("off: turned off")
+    assert "bigscreen-suite-update.timer: on: it was never switched on, so that was done now" in tv.lines
+    assert stub_state(tv)["enabled"].count("bigscreen-suite-update.timer") == 1
+    # From here on one that is off was switched off.
+    assert state.read(record)["auto_update_failed"] == []
+    tv.ctx.services.disable("bigscreen-bridge-update.timer")
+    selfupdate.check_timers(tv.ctx)
+    assert timers(tv)["bigscreen-bridge"].startswith("off: its timer was switched off")
 
 
 def test_a_bridge_turned_off_in_its_config_is_left_off(tmp_path, release_server):
@@ -179,17 +210,13 @@ def test_a_bridge_turned_off_in_its_config_is_left_off(tmp_path, release_server)
 
 def test_repairs_that_fail_are_reported(tmp_path, release_server):
     tv = television(tmp_path, release_server)
-    install.install(tv.ctx, "bridge,glance", True, None)
+    install.install(tv.ctx, "glance", True, None)
     current = stub_state(tv)
-    current["enabled"].remove("bigscreen-bridge-update.timer")
     current["active"]["plasma-glance-update.timer"] = "inactive"
     set_stub(tv, current)
-    tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"] = "enable start"
+    tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"] = "start"
     selfupdate.check_timers(tv.ctx)
-    assert timers(tv) == {
-        "bigscreen-bridge": "off: its setting says on, but enabling it failed",
-        "plasma-glance": "stopped: starting it failed",
-    }
+    assert timers(tv) == {"plasma-glance": "stopped: starting it failed"}
 
 
 def test_timers_when_systemctl_cannot_be_asked(tmp_path, release_server):

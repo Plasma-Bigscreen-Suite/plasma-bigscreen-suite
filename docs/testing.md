@@ -492,7 +492,7 @@ is told, and where that is documented:
 |---|---|---|---|
 | dnf | `minrate`: 200 KiB a second, for ten seconds | `timeout` | dnf5.conf(5) |
 | zypper | `download.min_download_speed`, `..._time`: the same | the same, `download.connect_timeout` | zypp.conf(5) |
-| apt | no setting (`Dl-Limit` is a maximum): the attempt ends after two minutes | `Acquire::http::Timeout`: ten seconds, then the next of `apt-transport-mirror` | apt-transport-http(1), apt-transport-mirror(1) |
+| apt | no setting (`Dl-Limit` is a maximum): the attempt ends after two minutes | `Acquire::http::Timeout`: ten seconds for each file, then the next of `apt-transport-mirror`; with many files the two minutes end it | apt-transport-http(1), apt-transport-mirror(1) |
 | apk | no setting: the attempt ends after two minutes | `timeout`: ten seconds | apk(8) |
 | pacman | no setting: the attempt ends after two minutes | fixed: ten seconds, then the next `Server` | pacman.conf(5), `DisableDownloadTimeout` |
 | xbps | no setting: the attempt ends after two minutes | the same; `CONNECTION_TIMEOUT` is for connecting only | xbps-install(1) |

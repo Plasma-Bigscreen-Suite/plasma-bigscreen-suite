@@ -10,9 +10,9 @@
 #            a slow mirror                  a silent one              the next mirror
 #   dnf      minrate                        timeout                   at once, of Fedora's list
 #   zypper   download.min_download_speed    the same                  at the next attempt
-#   apt      no setting                     Acquire::http::Timeout    when silent at once
+#   apt      no setting                     Acquire::http::Timeout    at once, but for each file anew
 #   apk      no setting                     timeout                   at the next attempt
-#   pacman   no setting, 1 byte/s is fixed  fixed, 10 seconds         when silent at once
+#   pacman   no setting, 1 byte/s is fixed  fixed, 10 seconds         at once, of the list below
 #   xbps     no setting                     only CONNECTION_TIMEOUT   at the next attempt
 #
 # Where there is no setting, the first two attempts are stopped after `attempt_seconds`. dnf itself

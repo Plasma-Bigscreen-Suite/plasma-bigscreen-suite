@@ -54,6 +54,30 @@ def machine(monkeypatch):
     return Machine(monkeypatch)
 
 
+@pytest.mark.parametrize("library", ["dbus-next==0.2.3", "dbus-fast>=5.2,<6"])
+def test_the_remote_gets_the_bus_library_its_checkout_declares(tmp_path, machine, monkeypatch, library):
+    """dbus-next up to 0.11.4, dbus-fast since 0.11.5: the tests run with either pin."""
+    run = machine.run
+
+    def checked_out(argv, cwd=None, env=None):
+        if argv[:2] == ["git", "checkout"]:
+            evdev = "evdev>=1.7; sys_platform == 'linux'"
+            (cwd / "pyproject.toml").write_text(f'[project]\ndependencies = ["{evdev}", "{library}"]\n')
+        return run(argv, cwd, env)
+
+    monkeypatch.setattr(builds, "_run", checked_out)
+    built = builds.Builds(tmp_path).get("bigscreen-remote")
+    pip = built.paths["python"].with_name("pip")
+    (install,) = machine.ran(str(pip))
+    assert install[-3:] == ["--no-deps", str(built.source), library]
+
+
+def test_a_remote_without_a_bus_library_is_not_built(tmp_path):
+    (tmp_path / "pyproject.toml").write_text('[project]\ndependencies = ["evdev>=1.7"]\n')
+    with pytest.raises(builds.BuildFailed, match="declares no single D-Bus library"):
+        builds.dbus_library(tmp_path)
+
+
 @pytest.fixture
 def fresh_job(tmp_path, machine):
     """A new job at the same work folder path, as every CI job has: nothing left but the store."""

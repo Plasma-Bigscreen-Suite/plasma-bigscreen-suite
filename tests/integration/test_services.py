@@ -194,12 +194,12 @@ def test_the_whole_life_of_services_that_run(tv):
     assert tv.run("bigscreen-suite --version").strip() == "bigscreen-suite 1.0.2"
     assert tv.all_active()
 
-    # The release that failed works after all, and the suite's automatic updates go off.
+    # The release that failed works after all, and every automatic update goes off: also of what is at
+    # its release already and is left as it is.
     (Path(tv.env["STUB_SYSTEMD"]) / "broken").unlink()
     tv.run("bigscreen-suite install --no-auto-update")
     assert set(tv.rows("installed").values()) == {"1.2.0"}
-    assert tv.rows("updates")["plasma-glance"] == "off"
-    assert tv.rows("updates")["bigscreen-remote"] == "on", "installed before: left as it was"
+    assert set(tv.rows("updates").values()) == {"off"}
     assert tv.status()["suite"]["updates"] == "off"
     relogin(tv)
     assert tv.status()["suite"]["updates"] == "off"

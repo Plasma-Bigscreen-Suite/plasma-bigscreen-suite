@@ -252,10 +252,18 @@ fi
 
 # What the golden records do not have, as the installer's text is in them (`recorded`). The real
 # bridge makes --no-auto-update its setting, keeps that otherwise, and lets it decide about the timer.
-# FAKE_BREAK names a repository whose installer breaks off before it enables anything.
+# FAKE_BREAK names a repository whose installer breaks off before it enables anything, FAKE_HALF one
+# whose installer breaks off when the release is there and its units are not, nor an uninstaller.
 KEEP = """    ! grep -q '"auto": false' "$config/config.json" 2>/dev/null || auto=0\n"""
 BREAK = """[ "${FAKE_BREAK:-}" != "$repo" ] || { echo "$repo: breaks off as asked" >&2; exit 6; }\n"""
+HALF = """[ "${FAKE_HALF:-}" != "$repo" ] || {
+    rm -f "$data/uninstall.sh"
+    echo "$repo: breaks off half way as asked" >&2
+    exit 7
+}
+"""
 SINCE = {
+    'mkdir -p "$units"\n': HALF,
     "    [ $auto = 0 ] || on=true\n": KEEP,
     'systemctl --user enable --now "$repo.service"\n': BREAK,
 }

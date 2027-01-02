@@ -4,7 +4,8 @@ Whole lives of an installation, command by command: what each prints, its exit s
 of systemctl, and every file under HOME with its contents and mode. tests/fixtures/golden/
 neon-*.json were recorded by running this file with RECORD_GOLDEN=1 on main before the service
 backends existed (commit ceafbda). The records may gain keys (ADDED), and systemctl may be asked about
-more units (ASKED), which changes nothing; nothing else may differ.
+more units (ASKED), which changes nothing; nothing else may differ. One line was changed since, in the
+records too: what `doctor` advises for an Assist without its overlay, which did not help.
 """
 
 import json
@@ -22,7 +23,9 @@ from tests.fixtures import platforms, programs, releases
 
 GOLDEN = Path(__file__).resolve().parents[1] / "fixtures/golden"
 TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
-ADDED = {"install.json": {"verdicts", "probe", "service_backend", "programs", "auto_update_failed"}}
+ADDED = {
+    "install.json": {"verdicts", "probe", "service_backend", "programs", "auto_update_failed", "unfinished"}
+}
 ASKED = "--user show --property=LoadState,ActiveState,UnitFileState "
 LIVES = {
     "neon-default": [

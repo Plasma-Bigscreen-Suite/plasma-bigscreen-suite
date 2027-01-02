@@ -6,6 +6,7 @@ from pathlib import Path
 
 from bigscreen_suite import doctor, install, state
 from bigscreen_suite.components import BY_KEY
+from bigscreen_suite.system import Unit
 from tests.component.suite_support import television
 
 
@@ -152,3 +153,76 @@ def test_nothing_installed_is_no_problem(tmp_path, release_server):
     tv = television(tmp_path, release_server)
     assert doctor.doctor(tv.ctx) == 0
     assert tv.lines == ["No problems found."]
+
+
+def test_a_service_that_does_not_start_at_login(tmp_path, release_server):
+    """Measured after an install that was killed: disabled, running all the same, `No problems found.`"""
+    tv = everything(tmp_path, release_server)
+    bridge_sees(tv, {key: {"present": True} for key in ("glance", "ambient", "assist")})
+
+    def change(value):
+        value["enabled"].remove("plasma-glance.service")
+        value["enabled"].remove("plasma-ambient.service")
+        value["active"]["plasma-ambient.service"] = "inactive"
+
+    edit_stub(tv, change)
+    found = {(f[1], f.code): f for f in doctor.diagnose(tv.ctx)}
+    for repo, now in (("plasma-glance", "active"), ("plasma-ambient", "inactive")):
+        finding = found[repo, "service.disabled"]
+        enable = f"systemctl --user enable --now {repo}.service"
+        assert finding[2] == (
+            f"{repo}.service is switched off, so it does not start when you log in (now it is {now}); "
+            f"to switch it on: {enable}"
+        )
+        assert finding.as_json()["remedy"]["lines"] == [enable]
+    assert ("plasma-ambient", "service.not-running") not in found
+
+
+def test_a_component_that_was_not_installed_completely(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    tv.ctx.system.environ["FAKE_HALF"] = "bigscreen-remote"
+    install.install(tv.ctx, "remote", True, None)
+    tv.lines.clear()
+    assert doctor.doctor(tv.ctx) == 1
+    assert (
+        "problem: bigscreen-remote: its files are here but bigscreen-remote.service is not: its "
+        "installation did not end; run it again: bigscreen-suite install --only remote" in tv.lines
+    )
+    assert "start it" not in tv.text and "its update timer is missing" not in tv.text
+
+
+def test_an_assist_without_its_overlay_is_told_what_brings_it_back(tmp_path, release_server):
+    """Its installer does nothing for a release that is installed already, so running it again did not."""
+    tv = everything(tmp_path, release_server)
+    again = "bigscreen-suite uninstall --only assist && bigscreen-suite install --only assist"
+
+    def finding():
+        return next(f for f in doctor.diagnose(tv.ctx) if f.code == "binary.no-overlay")
+
+    assert finding()[2].endswith(f"then remove it and install it again (its settings stay): {again}")
+    assert finding().as_json()["remedy"]["lines"] == [again]
+    tv.ctx.services.disable("plasma-assist-update.timer")
+    off = "systemctl --user disable --now plasma-assist-update.timer"
+    assert finding()[2].endswith(f"{again}; that switches its updates on, so then: {off}")
+    assert finding().as_json()["remedy"]["lines"] == [again, off]
+
+
+def test_what_an_install_of_a_newer_release_left_needs_its_own_line(tmp_path, release_server):
+    newer = television(tmp_path, release_server, "1.1.0")
+    newer.ctx.system.environ["FAKE_HALF"] = "bigscreen-remote"
+    install.install(newer.ctx, "remote", True, None)
+    tv = television(tmp_path, release_server, "1.0.0")
+    (finding,) = [f for f in doctor.diagnose(tv.ctx) if f.code == "service.missing"]
+    line = BY_KEY["remote"].one_line(tv.ctx.versions.organization)
+    assert finding.as_json()["remedy"]["lines"] == [line], "the suite installs no older release over it"
+
+
+def test_a_masked_service_is_unmasked_first(tmp_path, release_server):
+    tv = everything(tmp_path, release_server)
+    asked, masked = tv.ctx.system.unit, Unit("masked", "inactive", "masked")
+    tv.ctx.system.unit = lambda name: masked if name == "plasma-glance.service" else asked(name)
+    (finding,) = [f for f in doctor.diagnose(tv.ctx) if f.code == "service.disabled"]
+    assert finding.as_json()["remedy"]["lines"] == [
+        "systemctl --user unmask plasma-glance.service",
+        "systemctl --user enable --now plasma-glance.service",
+    ]

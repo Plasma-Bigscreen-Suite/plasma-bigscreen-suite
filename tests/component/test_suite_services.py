@@ -1008,6 +1008,29 @@ def test_an_install_that_was_cut_off_is_known(tv, monkeypatch):
     assert shutil.which("sh")
 
 
+@pytest.mark.parametrize("name", OTHERS)
+def test_an_install_that_was_killed_before_its_services_were_taken_over(tv, monkeypatch, name):
+    tv.on(name)
+    with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
+        patch.setattr(Stored, "adopt", lambda *args: (_ for _ in ()).throw(KeyboardInterrupt))
+        run(tv, "install", "--only", "glance")
+    assert run(tv, "install", "--only", "glance") == 0, tv.text
+    assert "plasma-glance: kept" in tv.lines
+    assert units(tv, "plasma-glance") == ("active", True)
+    assert record(tv)["unfinished"] == []
+
+
+def test_an_install_that_was_killed_before_it_described_its_services(tv, monkeypatch):
+    tv.on("xdg-supervisor")
+    with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
+        patch.setattr(Stored, "adopt", lambda *args: (_ for _ in ()).throw(KeyboardInterrupt))
+        run(tv, "install", "--only", "glance")
+    (BY_KEY["glance"].data(tv.ctx.paths) / "services.json").unlink()
+    assert run(tv, "install", "--only", "glance") == 0, tv.text
+    assert "plasma-glance: installed" in tv.lines
+    assert units(tv, "plasma-glance") == ("active", True)
+
+
 @pytest.mark.parametrize("name", ["runit-user", "dinit-user"])
 def test_a_new_session_restarts_what_belongs_to_one(tv, name):
     tv.on(name)

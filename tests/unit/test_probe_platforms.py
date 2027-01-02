@@ -172,6 +172,7 @@ def test_fedora_on_aarch64_is_what_was_measured_there(reports):
     [  # Measured: those of `last` do not start there, the others do. Bridge 0.16.0 pins dbus-next.
         ("plasma-assist", "0.10.0", "0.10.1", "0.10.2"),
         ("bigscreen-bridge", "0.16.0", "0.16.1", "0.16.2"),
+        ("bigscreen-remote", "0.11.4", "0.11.5", "0.11.6"),
     ],
 )
 def test_a_requirement_ends_with_the_release_that_lifts_it(reports, name, last, first, later):

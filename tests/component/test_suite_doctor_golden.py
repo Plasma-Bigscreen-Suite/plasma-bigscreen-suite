@@ -2,7 +2,8 @@
 
 The files in tests/fixtures/golden were recorded with the release before the probe (commit
 aa1ff12) by running this file with RECORD_GOLDEN=1. Every line in them must still be printed,
-unchanged and in the same order; lines may only be added, and only as `limitation:` findings.
+unchanged and in the same order; lines may only be added, and only as `limitation:` findings. The one for
+an Assist without its overlay was changed since, because what it advised did not help.
 """
 
 import dataclasses

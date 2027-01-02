@@ -133,6 +133,16 @@ def recipe() -> str:
     return digest.hexdigest()
 
 
+def dbus_library(source: Path) -> str:
+    """The D-Bus library a checkout of the remote declares: dbus-next up to 0.11.4, dbus-fast since."""
+    with (source / "pyproject.toml").open("rb") as handle:
+        declared = tomllib.load(handle)["project"]["dependencies"]
+    found = [requirement for requirement in declared if requirement.startswith("dbus-")]
+    if len(found) != 1:
+        raise BuildFailed(f"{source} declares no single D-Bus library: {declared}")
+    return found[0]
+
+
 class Rejected(ValueError):
     """A bundle that is damaged, or is not what its name says."""
 
@@ -363,7 +373,8 @@ class Builds:
 
     def _bigscreen_remote(self, built: Built, fresh: bool) -> None:
         # The remote's action runner and state cache only: no evdev, no uinput, no CEC.
-        venv = self._venv("bigscreen-remote", fresh, "--no-deps", str(built.source), "dbus-next==0.2.3")
+        library = dbus_library(built.source)
+        venv = self._venv("bigscreen-remote", fresh, "--no-deps", str(built.source), library)
         built.paths["python"] = venv / "bin" / "python"
 
 

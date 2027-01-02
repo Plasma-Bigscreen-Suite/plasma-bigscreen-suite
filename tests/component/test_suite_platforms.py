@@ -275,18 +275,11 @@ def test_a_python_dbus_next_cannot_be_loaded_by(tmp_path, release_server):
         assert finding["level"] == "warning"
         assert "dbus-next 0.2.3" in finding["message"] and "Python 3.15" in finding["message"]
         assert finding["found"] == "python.typing.no_type_check_decorator=false"
-    # No release of Remote is without it: waiting comes first, then the older Python.
-    lines = remote["remedy"]["lines"]
-    assert lines[0].startswith("recommended: wait for a release of it that needs no dbus-next")
-    assert lines[1].startswith("workaround, tried on Fedora 45 only: ")
-    assert "changes python3 for everything this user runs" in lines[1]
-    assert lines[2] == "sudo dnf install python3.14"
-    # Measured: without these headers the install ends where evdev is compiled.
-    assert lines[3].startswith("python3.14: ") and "python3.14-devel" in lines[3]
-    assert "~/.local/bin/python3" in lines[4]
-    assert lines[5].startswith("to undo it, remove the link: rm ~/.local/bin/python3")
-    assert len(lines) == 6
-    # Assist has one, and its own updater does not start, so it is got with its install line.
+    # Each has a release without it. Remote's and Assist's own updaters do not start, so those are got
+    # with their install lines.
+    (line,) = remote["remedy"]["lines"]
+    assert line.startswith("release 0.11.5 and newer need no dbus-next; install the newest one")
+    assert line.endswith("/bigscreen-remote/releases/latest/download/get.sh | sh")
     (line,) = assist["remedy"]["lines"]
     assert "0.10.1" in line
     assert line.endswith("/plasma-assist/releases/latest/download/get.sh | sh")
@@ -332,6 +325,29 @@ def test_the_bridge_is_installed_and_updated_on_python_3_15(tmp_path, release_se
     assert install.install(tv.ctx, "bridge", True, None) == 0
     assert "it cannot run here" not in tv.text
     assert manage.update(tv.ctx, "bridge") == 0
+
+
+@pytest.mark.parametrize(
+    ("pinned", "state", "said"), [("0.11.2", "blocked", True), ("0.11.5", "limited", False)]
+)
+def test_remote_on_python_3_15_before_and_after_its_pin_moves(tmp_path, release_server, pinned, state, said):
+    tv = television(tmp_path, release_server, pinned)
+    tv.runs_on("fedora_arm")
+    tv.ctx.system.environ["FAKE_HALF"] = "bigscreen-remote" if said else ""
+    assert install.install(tv.ctx, "remote", True, None) == (1 if said else 0)
+    assert ("release 0.11.5 and newer need no dbus-next" in tv.text) is said
+    assert "wait for a release" not in tv.text
+    tv.lines.clear()
+    doctor.doctor(tv.ctx, as_json=True)
+    about = json.loads(tv.text)["components"]["bigscreen-remote"]
+    assert (about["installed"], about["state"]) == (pinned, state)
+    if said:  # the next tested release goes over what the failed one left
+        tv.ctx.versions = versions.load(releases.publish_components(release_server, "0.11.5"))
+        tv.ctx.system.environ["FAKE_HALF"] = ""
+        tv.lines.clear()
+        assert install.install(tv.ctx, "remote", True, None) == 0
+        assert "dbus-next" not in tv.text
+        assert BY_KEY["remote"].installed(tv.ctx.paths) == "0.11.5"
 
 
 def test_an_installed_release_lifts_a_requirement_itself(tmp_path, release_server):

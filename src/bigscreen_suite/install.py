@@ -4,7 +4,8 @@ application its own documented way, then the suite.
 For every chosen component the release named in the tested set is used: its installer asset is
 downloaded, checked against the hash recorded in versions.toml and against the release's
 SHA256SUMS, and only then run, with no terminal input. A component that is already at that release
-or newer is left alone: its own updater keeps it current. One failure does not stop the others.
+or newer is left alone: its own updater keeps it current. What a failed or killed install left is
+not installed: it is installed again, or gets its services. One failure does not stop the others.
 What needs root is printed, never run; such a component or application is reported as waiting
 for those steps, which is not a failure (exit status 1 is for failures only).
 """
@@ -29,6 +30,7 @@ from .selection import Selection, choose
 from .versions import newer
 
 NOTHING_OFF: Mapping[str, str] = {}
+UNFINISHED = "unfinished"  # in install.json: whose first install began and did not end
 
 
 def switched_off(ctx: Context, components: list[Component], never_on: Collection[str] = ()) -> dict[str, str]:
@@ -52,6 +54,21 @@ def switched_off(ctx: Context, components: list[Component], never_on: Collection
     return found
 
 
+def _left_on(ctx: Context, chosen: Selection) -> dict[str, str]:
+    """What --no-auto-update does not reach because it was not chosen, and updates itself at night:
+    {name: its word for --only}. Moving to another service manager takes every component along."""
+    before = services.previous(ctx)
+    if before is None or before.name != ctx.services.name:
+        return {}
+    others = [c for c in COMPONENTS if c not in chosen.components and c.installed(ctx.paths) is not None]
+    on = {c.repo: c.key for c in others if ctx.services.unit(c.timer).enabled}
+    for app in apps.APPS:
+        timed = isinstance(app, apps.Overlay) and app not in chosen.apps
+        if timed and ctx.services.unit(app.timer).enabled:
+            on[app.key] = app.key
+    return on
+
+
 def plan(ctx: Context, chosen: Selection, auto_update: bool, off: Mapping[str, str] = NOTHING_OFF) -> None:
     pins = ctx.versions.repositories
     ctx.out(f"Plasma Bigscreen Suite {__version__}: installing for {getpass.getuser()}, without root.")
@@ -69,6 +86,12 @@ def plan(ctx: Context, chosen: Selection, auto_update: bool, off: Mapping[str, s
             ctx.out(f"    {how}")
     elif auto_update:
         ctx.out("Automatic updates: on (each component's own nightly update, and the suite's).")
+    elif left := _left_on(ctx, chosen):
+        ctx.out(
+            "Automatic updates: off (--no-auto-update) for what was chosen and for the suite. Still on for "
+            f"{', '.join(left)}, which were not chosen; to switch those off too:"
+        )
+        ctx.out(f"    bigscreen-suite install --no-auto-update --only {','.join(left.values())}")
     else:
         ctx.out("Automatic updates: off (--no-auto-update): no component's timer and not the suite's.")
 
@@ -87,6 +110,38 @@ def _setting_kept(ctx: Context, component: Component, keep: bool) -> Iterator[No
             state.write(path, {**now, "update": {**now["update"], "auto": True}})
 
 
+def _updates_off(ctx: Context, component: Component) -> bool:
+    """--no-auto-update for a component whose installer did not run to its end, or had no reason to:
+    what that would have done. False when its timer is still on."""
+    path = component.config(ctx.paths) / "config.json"
+    timer = ctx.services.unit(component.timer)
+    if component.key == "bridge" and component.automatic(ctx.paths, timer) and (now := state.read(path)):
+        state.write(path, {**now, "update": {**state.part(now, "update", dict), "auto": False}})
+    if timer.idle or ctx.services.set_auto_update(component, False) == 0:
+        return True
+    ctx.out(
+        f"{component.repo}: its automatic updates are still on: {component.timer} could not be switched "
+        f"off; try: {ctx.services.command('disable', component.timer)}"
+    )
+    return False
+
+
+def _kept(ctx: Context, component: Component, auto_update: bool, again: bool) -> str:
+    """The result for a component that is left as it is: "failed" when it does not run. `again`: its
+    last install did not end or could not start its services."""
+    if again and not ctx.services.finish(component, auto_update):
+        return "failed"
+    name, service = component.service, ctx.services.unit(component.service)
+    if service.active == "failed":
+        logs, restart = ctx.services.logs(name, 50), ctx.services.command("restart", name)
+        ctx.out(f"{component.repo}: {name} has failed; see {logs}, then {restart}")
+        return "failed"
+    if service.off:
+        enable = ctx.services.command("enable", name)
+        ctx.out(f"{component.repo}: {name} is switched off and stays off; to switch it on: {enable}")
+    return "kept"
+
+
 def install_component(
     ctx: Context,
     component: Component,
@@ -95,12 +150,14 @@ def install_component(
     made: dict | None = None,
     again: bool = False,
     timer_only: bool = False,
+    incomplete: bool = False,
 ) -> str:
     """Install one component; returns "installed", "kept", "failed", or that it waits for root
     steps or a release the suite can check. `moving`: its services were left behind with another
-    service manager. `made` is told where its compiled programs came from. `again`: the last install
-    could not start its services, so that is tried once more. `timer_only`: its updates are off by its
-    timer, and its own setting still says on."""
+    service manager. `made` is told where its compiled programs came from. `again`: its last install
+    did not end or could not start its services, so that is tried once more. `timer_only`: its updates
+    are off by its timer, and its own setting still says on. `incomplete`: what is there is not an
+    installation that works (Backend.incomplete)."""
     pin = ctx.versions.repositories[component.repo]
     have = component.installed(ctx.paths)
     if have is not None and moving and not (have == pin.version and ctx.services.needs_installer(component)):
@@ -112,13 +169,20 @@ def install_component(
             )
             return "failed"
         return "kept" if ctx.services.adopt(component, auto_update) else "failed"
-    if have is not None and not moving and (have == "unknown" or not newer(pin.version, have)):
+    if incomplete and have != "unknown" and newer(have, pin.version):
+        ctx.out(
+            f"{component.repo} {have}: its files are here but not its service, and it is newer than the "
+            f"tested {pin.version}; install it with its own line: "
+            f"{component.one_line(ctx.versions.organization)}"
+        )
+        return "failed"
+    if incomplete:
+        ctx.out(f"{component.repo} {have}: its files are here but not its service, so it is installed again.")
+    elif have is not None and not moving and (have == "unknown" or not newer(pin.version, have)):
         ctx.out(
             f"{component.repo} {have} is already installed; left as it is (its own updater keeps it current)."
         )
-        if again and not ctx.services.needs_installer(component):
-            return "kept" if ctx.services.adopt(component, auto_update) else "failed"
-        return "kept"
+        return _kept(ctx, component, auto_update, again)
     if pin.entry is None:
         ctx.out(
             f"{component.repo}: not installed: the tested release {pin.version} has no installer the suite "
@@ -230,6 +294,21 @@ def _coming(ctx: Context, component: Component, moving: bool) -> str:
     return have
 
 
+def _unfinished(record: dict) -> set[str]:
+    """Whose first install the record says did not end. Suites up to 0.13 named only those whose timer
+    was not reached; its service comes before that."""
+    names = state.part(record, UNFINISHED if UNFINISHED in record else selfupdate.NEVER_ON, list)
+    return {c.repo for c in COMPONENTS if c.repo in names}
+
+
+def _note(ctx: Context, unfinished: set[str]) -> None:
+    """Keep that in install.json at once, for when this install is killed."""
+    path = ctx.paths.state / "install.json"
+    record = state.read(path)
+    if record.get(UNFINISHED) != sorted(unfinished):
+        state.write(path, {**record, UNFINISHED: sorted(unfinished)})
+
+
 def _on(ctx: Context, component: Component, result: str) -> bool:
     """Whether the timer of a component whose updates are wanted is on after its install ended with
     `result`; switched on here when its installer had no reason to run again."""
@@ -283,18 +362,28 @@ def install(
         settings = move(ctx, chosen)
         failed: set[str] = set()  # by the last install; systemd's units are their installers' work
         record = state.read(ctx.paths.state / "install.json")
+        unfinished = _unfinished(record)
+        if ctx.services.name != services.Systemd.name:
+            failed = {n for n, r in state.part(record, "results", dict).items() if r == "failed"}
+        incomplete = {
+            c.repo
+            for c in chosen.components
+            if settings is None
+            and c.installed(ctx.paths) is not None
+            and ctx.services.incomplete(c, c.repo in failed | unfinished)
+        }
         # Until its updates are on, each that is new here counts as one whose timer was not reached,
         # unless they are not wanted.
-        new = {c.repo for c in chosen.components if c.installed(ctx.paths) is None}
+        new = incomplete | {c.repo for c in chosen.components if c.installed(ctx.paths) is None}
         if ctx.services.unit(TIMER).missing:
             new.add(NAME)
         told = {NAME, *(c.repo for c in chosen.components)}
         waits = (never_on | new) - set(off) if auto_update else never_on - told
         begun = {**record, selfupdate.NEVER_ON: selfupdate.to_record(ctx, waits)}
+        begun[UNFINISHED] = sorted(unfinished)
         if ctx.services.name != services.Systemd.name:
             # Known from here on: the components' installers ask for it, and so does whoever
             # clears up after an install that was cut off.
-            failed = {n for n, r in state.part(record, "results", dict).items() if r == "failed"}
             begun["service_backend"] = ctx.services.name
         state.write(ctx.paths.state / "install.json", begun)
         ctx.services.prepare()
@@ -307,7 +396,7 @@ def install(
             return auto_update and name not in off and on
 
         for component in chosen.components:
-            have = component.installed(ctx.paths) is not None
+            have = component.installed(ctx.paths) is not None and component.repo not in incomplete
             moving = have and settings is not None
             version = _coming(ctx, component, moving)
             verdicts[component.repo] = advice.judge(ctx, component.repo, have, version)
@@ -320,11 +409,20 @@ def install(
                 and component.key == "bridge"
                 and component.automatic(ctx.paths, ctx.services.unit(component.timer))
             )
-            again = have and component.repo in failed
+            again = have and component.repo in failed | unfinished
+            if not have:
+                unfinished.add(component.repo)
+                _note(ctx, unfinished)
             result = _refused(ctx, chosen, component, have, version) or install_component(
-                ctx, component, automatic, moving, made, again, timer_only
+                ctx, component, automatic, moving, made, again, timer_only, component.repo in incomplete
             )
             if result == advice.NOT_HERE and (component.repo in chosen.named or not ctx.enforce):
+                result = "failed"
+            there = component.installed(ctx.paths) is not None
+            if result != "failed" or not there:
+                unfinished.discard(component.repo)
+            _note(ctx, unfinished)
+            if not auto_update and there and not _updates_off(ctx, component):
                 result = "failed"
             results[component.repo] = result
             late.discard(component.repo)

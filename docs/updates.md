@@ -90,6 +90,9 @@ is switched on, and VacuumTube's timer is turned off.
 | VacuumTube's bridge build | `systemctl --user disable --now vacuumtube-bridge-update.timer` | `... enable --now vacuumtube-bridge-update.timer` |
 | `bigscreen-suite` | `systemctl --user disable --now bigscreen-suite-update.timer` | `systemctl --user enable --now bigscreen-suite-update.timer` |
 
+`--no-auto-update` also switches off what is installed already and up to date. With `--only` or `--apps`
+it holds for what you name and for the suite, and `install` lists what else still updates itself.
+
 **Once off, they stay off.** Running the install line again without `--no-auto-update`, or having the
 suite install a newer release over an older one, does not turn on what was switched off, however that
 was done; `install` names what is off, with the command that switches it on. A component that was not

@@ -1731,7 +1731,8 @@ It fails with that reason, before anything is downloaded or a remote is added.
 beside what was always there: `verdicts` (for each component and application the `state`, the ids of
 the `unmet` requirements, and the `plan`), `probe` (its `version` and the values of the `facts` the
 verdicts were made from), `auto_update_failed` (the components, and `bigscreen-suite`, whose timer
-is off because enabling it failed or was not reached; section 20), `programs` (for each component with compiled programs the `version`, `from`:
+is off because enabling it failed or was not reached; section 20), `unfinished` (the components whose
+first install began and did not end; section 19), `programs` (for each component with compiled programs the `version`, `from`:
 `prebuilt` or `build`, and the codes of the builds `refused`) and `service_backend` (section 19). A
 reader treats a key it does not find as unknown: older releases wrote none of them, and ignore them.
 
@@ -1775,6 +1776,8 @@ the text. A code keeps its meaning for ever; new ones may be added:
 | `dbus.no-session-bus` | the session's D-Bus does not answer |
 | `service.no-user-manager` | no user service manager the releases support answers |
 | `service.no-timers` | nothing here starts a nightly update |
+| `service.missing` | the component's files are here and its service is not: its installation did not end |
+| `service.disabled` | the component's service is installed and switched off, whether it runs now or not |
 | `service.failed` | the component's service has failed |
 | `service.not-running` | the component's service is not active, and does not only wait for a login (section 19) |
 | `service.no-backend` | nothing here starts services or nightly updates |
@@ -2013,6 +2016,16 @@ done, and a restart of what is enabled left to the next login.
 waits until the autostart has handed the session's variables over (`$XDG_RUNTIME_DIR/bigscreen-suite/
 session.json`, for the user only), and is restarted in each new one; it is not stopped at logout.
 
+**What an install that did not end left.** With systemd, a component whose files are here and whose
+service unit is not is not installed: `install` runs its installer again, and fails, naming the
+component's own line, when the files are of a release newer than the tested one. Without systemd the same
+holds for one whose last install did not end and that left no `services.json`. `install.json` names in
+`unfinished` each component whose first install has begun, until it ends well. Its units may be here all
+the same, switched off because that is how they begin: then installing again switches its service on. A
+service that is switched off and not named there was switched off by somebody, and stays off; `install` and
+`doctor` say so. A component that is left as it is and whose service has failed makes `install` fail.
+Records of suites up to 0.13 have no `unfinished`; `auto_update_failed` stands in for it.
+
 ## 20. The automatic-update setting
 
 Additive within version 1. Everything that shows or changes the setting goes through two calls:
@@ -2023,7 +2036,10 @@ Additive within version 1. Everything that shows or changes the setting goes thr
 - Every other backend keeps the setting in the suite's `services/settings.json`.
 - From outside: `bigscreen-suite service auto-update plasma-glance-update.timer` prints `on` or `off`;
   with `on` or `off` after it, it sets it.
-- `--no-auto-update` is `set_auto_update(false)`. The bridge keeps its own `update.auto`.
+- `--no-auto-update` is `set_auto_update(false)`. The bridge keeps its own `update.auto`. It holds for
+  every component and application that is chosen, also one that is left as it is because it is up to date, or
+  whose installer fails, and for the suite. When a timer cannot be switched off, that is said and the exit
+  status is 1. What `--only` leaves out is not touched; `install` names what of it still updates itself.
 - **Where each component says that its updates are off.** Bigscreen Bridge: `update.auto` in its
   config.json, or its timer. Plasma Glance, Plasma Assist and Bigscreen Remote: their timer alone. Plasma
   Ambient, from 0.9.2: its timer, and the file `no-auto-update` in its data folder, which its installer

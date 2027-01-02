@@ -1193,7 +1193,7 @@
   ],
   "code": 1,
   "printed": [
-   "warning: plasma-assist: its overlay is not installed: the release's overlay does not run with this television's Qt and could not be built here, so it works by voice without visuals; install cmake, g++ and the Qt 6 and LayerShellQt development packages, then run its installer again",
+   "warning: plasma-assist: its overlay is not installed: the release's overlay does not run with this television's Qt and could not be built here, so it works by voice without visuals; install cmake, g++ and the Qt 6 and LayerShellQt development packages, then remove it and install it again (its settings stay): bigscreen-suite uninstall --only assist && bigscreen-suite install --only assist",
    "problem: bigscreen-bridge: its status cannot be read on the session bus (org.bigscreen.Bridge); see journalctl --user -u bigscreen-bridge.service -n 50"
   ],
   "systemctl": [

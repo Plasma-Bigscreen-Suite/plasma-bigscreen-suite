@@ -36,6 +36,11 @@ class Unit:
         """Installed and switched off. One that is missing or cannot be asked about is neither."""
         return self.load == "masked" or self.file in ("disabled", "masked")
 
+    @property
+    def idle(self) -> bool:
+        """For a timer: it starts nothing, now or after the next login."""
+        return self.load == "not-found" or (self.off and self.active != "active")
+
 
 BRIDGE = ("org.bigscreen.Bridge", "/org/bigscreen/Bridge")
 STATUS = "org.bigscreen.Bridge.Status"

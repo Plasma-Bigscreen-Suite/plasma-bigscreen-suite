@@ -156,7 +156,7 @@ user, follow [Without installing anything](platforms.md#ask-your-own-system). Th
   `root_steps` lists what an administrator still has to do.
 
 Stop here if Bigscreen itself is not running properly; the suite cannot fix that. On Fedora,
-Remote is reported as blocked (`python.no-dbus-next`) and does not work yet.
+Remote before 0.11.5 is reported as blocked (`python.no-dbus-next`) and does not work.
 
 ## 4. Restore the settings, then install
 
@@ -190,12 +190,12 @@ Options go after `sh -s --`:
 | `--all` | every application as well |
 | `--no-auto-update` | leave every automatic update off |
 
-On Fedora 45, leave Remote out for now, and install Assist with its own line, which brings its latest
-release, not the one the suite was tested with:
+On Fedora 45, when the plan that `install` prints names a Remote older than 0.11.5, leave it out and install
+it with its own line, which brings its latest release, not the one the suite was tested with:
 
 ```sh
-curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/releases/latest/download/get.sh | sh -s -- --only bridge,glance,ambient
-curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-assist/releases/latest/download/get.sh | sh
+curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/releases/latest/download/get.sh | sh -s -- --only bridge,glance,ambient,assist
+curl -fsSL https://github.com/Plasma-Bigscreen-Suite/bigscreen-remote/releases/latest/download/get.sh | sh
 ```
 
 Steps that need root are printed, never run. Run the printed commands yourself, log out and in if
@@ -229,8 +229,8 @@ number from `wpctl status`. Compare with `sound.txt` from the old system.
 - [ ] Volume changes the television or receiver, not the PC.
 - [ ] With the television off, a press turns it on and switches to the PC.
 
-On Fedora 45 only the first can pass, because Bigscreen Remote does not run there yet. The receiver
-acts as a plain keyboard without it.
+On Fedora 45 only the first can pass with a Bigscreen Remote older than 0.11.5, which does not run there. The
+receiver acts as a plain keyboard without it.
 
 If buttons do nothing special, look at `bigscreen-suite doctor`: Remote needs the `input` group and
 a writable `/dev/uinput`. To see what a button sends:

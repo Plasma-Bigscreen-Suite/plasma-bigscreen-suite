@@ -82,7 +82,9 @@ Running the line again is safe and is the way to repair or complete an install. 
 command is replaced only by a newer or equal release; a component that is already at its tested
 release or newer is left as it is ("already installed; left as it is"), because its own updater
 keeps it current and the suite never installs an older release over a newer one. A component
-that is missing, or one whose install failed, is installed. Automatic updates that were switched off
+that is missing, or one whose install failed or was cut off, is installed or gets its service. One that is
+installed and whose service has failed is reported as `failed`, with exit status 1. A service you switched
+off yourself stays off. Automatic updates that were switched off
 stay off ([updates.md](updates.md#turning-updates-off-and-on-again)).
 
 ### What each one is, and what the suite does or only prints
@@ -136,6 +138,7 @@ curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-glance/releases/late
 curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-ambient/releases/latest/download/get.sh | sh
 curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-assist/releases/latest/download/get.sh | sh
 curl -fsSL https://github.com/Plasma-Bigscreen-Suite/bigscreen-bridge/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/Plasma-Bigscreen-Suite/bigscreen-remote/releases/latest/download/get.sh | sh
 ```
 
 Each takes `sh -s -- --no-auto-update`. The suite's `status`, `update`, `doctor` and `uninstall`
@@ -161,11 +164,12 @@ bigscreen-suite uninstall [--only a,b]
 the suite keeps no copy of them.
 
 `doctor` looks for the problems televisions have had: an update timer that is missing, or off
-(reported, not changed: it may be off on purpose); a service that failed; a settings folder or
+(reported, not changed: it may be off on purpose); a service that failed, is switched off, or is missing
+because an installation did not end; a settings folder or
 credentials file that other users can read, or that belongs to root after an installer was run
 with sudo; programs built for a newer Qt than the television has (the component's installer then
 builds it from source, which needs development packages), or Assist's overlay missing for the
-same reason; the bridge not seeing a component that runs, or a bridge too old to know the
+same reason (Assist then has to be removed and installed again); the bridge not seeing a component that runs, or a bridge too old to know the
 components; Bigscreen Remote without the `input` group or a writable `/dev/uinput` (with the
 commands), or without `cec-client`; Couchside still pointing at its repository's old address (with
 the `flatpak remote-modify` that fixes it); VacuumTube without Flathub's system-wide application,

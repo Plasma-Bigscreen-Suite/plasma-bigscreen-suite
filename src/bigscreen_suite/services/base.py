@@ -80,6 +80,16 @@ class Backend:
         installation moves to this backend."""
         return True
 
+    def incomplete(self, component: Component, unfinished: bool = False) -> bool:
+        """Whether only a part of an installation is here, which its own installer has to make whole.
+        `unfinished`: its last install failed or was cut off."""
+        return unfinished and self.needs_installer(component)
+
+    def finish(self, component: Component, auto_update: bool) -> bool:
+        """Give a component whose first install did not end the services that it would have; False
+        when that failed."""
+        return self.adopt(component, auto_update)
+
     def adopt(self, component: Component, auto_update: bool) -> bool:
         """Take over the services a component's installer left; False when that failed."""
         raise NotImplementedError

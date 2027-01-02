@@ -235,19 +235,10 @@
      "fact": "python.typing.no_type_check_decorator",
      "is": true,
      "why": "its library dbus-next 0.2.3 cannot be loaded by this python3, which lacks typing.no_type_check_decorator (removed in Python 3.15)",
+     "fixed_in": "0.11.5",
      "remedy": {
-      "kind": "package",
-      "first": [
-       "recommended: wait for a release of it that needs no dbus-next",
-       "workaround, tried on Fedora 45 only: an older Python beside this one. It changes python3 for everything this user runs, and what is installed while it is there stops when it is removed:"
-      ],
-      "capabilities": [
-       "python-before-3.15"
-      ],
-      "then": [
-       "then link that python as ~/.local/bin/python3, with ~/.local/bin first in PATH from the login on, and uninstall it if it is there (its settings stay) and install it again",
-       "to undo it, remove the link: rm ~/.local/bin/python3; what was installed through it stops working and has to be installed again"
-      ]
+      "kind": "text",
+      "text": "release 0.11.5 and newer need no dbus-next; install the newest one with its own line, because the updater of an older one does not start here either: curl -fsSL https://github.com/Plasma-Bigscreen-Suite/bigscreen-remote/releases/latest/download/get.sh | sh"
      }
     },
     {

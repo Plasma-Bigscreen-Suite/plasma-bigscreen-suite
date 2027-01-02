@@ -10,6 +10,7 @@ from bigscreen_suite.components import BY_KEY, UsageError
 from bigscreen_suite.services.systemd import Systemd
 from bigscreen_suite.system import Unit
 from tests.component.suite_support import television
+from tests.fixtures import releases
 from tests.fixtures.releases import ENTRY, flatpak_calls
 
 
@@ -265,6 +266,197 @@ def test_ambients_own_note_of_an_unfinished_install_counts_too(tmp_path, release
     (data / "no-auto-update").unlink()
     assert install.install(tv.ctx, "ambient", True, None) == 0
     assert "plasma-ambient" in timers(tv)
+
+
+def service(tv, key: str) -> Unit:
+    return tv.ctx.services.unit(BY_KEY[key].service)
+
+
+@pytest.mark.parametrize("key", ["remote", "bridge", "glance"])
+def test_what_a_failed_install_left_is_not_called_installed(tmp_path, release_server, key):
+    """Measured with Remote 0.11.2 on Python 3.15: its environment was there, its service was not, and
+    the second run said `already installed`, `kept`, exit status 0."""
+    repo = BY_KEY[key].repo
+    tv = television(tmp_path, release_server)
+    tv.ctx.system.environ["FAKE_HALF"] = repo
+    assert install.install(tv.ctx, key, True, None) == 1
+    assert BY_KEY[key].installed(tv.ctx.paths) == "1.0.0"
+    tv.lines.clear()
+    assert install.install(tv.ctx, key, True, None) == 1, "still not working"
+    assert "already installed" not in tv.text
+    assert f"{repo} 1.0.0: its files are here but not its service, so it is installed again." in tv.lines
+    assert f"{repo}: failed" in tv.lines
+    assert len(tv.installs()) == 2
+    del tv.ctx.system.environ["FAKE_HALF"]
+    assert install.install(tv.ctx, key, True, None) == 0
+    assert f"{repo}: installed" in tv.lines
+    assert (service(tv, key).enabled, service(tv, key).active) == (True, "active")
+    assert repo in timers(tv)
+
+
+def test_what_a_failed_install_of_a_newer_release_left_is_not_replaced_by_an_older_one(
+    tmp_path, release_server
+):
+    newer = television(tmp_path, release_server, "1.1.0")
+    newer.ctx.system.environ["FAKE_HALF"] = "bigscreen-remote"
+    assert install.install(newer.ctx, "remote", True, None) == 1
+    tv = television(tmp_path, release_server, "1.0.0")
+    assert install.install(tv.ctx, "remote", True, None) == 1
+    assert len(tv.installs()) == 1
+    line = BY_KEY["remote"].one_line(tv.ctx.versions.organization)
+    assert (
+        "bigscreen-remote 1.1.0: its files are here but not its service, and it is newer than the tested "
+        f"1.0.0; install it with its own line: {line}" in tv.lines
+    )
+
+
+def test_an_installed_component_that_does_not_run_is_a_failure(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    assert install.install(tv.ctx, "glance,ambient", True, None) == 0
+    path = Path(tv.env["STUB_SYSTEMD"]) / "state.json"
+    value = json.loads(path.read_text())
+    value["active"]["plasma-glance.service"] = "failed"
+    path.write_text(json.dumps(value))
+    tv.lines.clear()
+    assert install.install(tv.ctx, "glance,ambient", True, None) == 1
+    assert (
+        "plasma-glance: plasma-glance.service has failed; see journalctl --user -u plasma-glance.service "
+        "-n 50, then systemctl --user restart plasma-glance.service" in tv.lines
+    )
+    assert "plasma-glance: failed" in tv.lines and "plasma-ambient: kept" in tv.lines
+
+
+def killed_in(tmp_path, server, monkeypatch, only: str, repo: str):
+    """An install that is killed while `repo`'s installer runs, before its service is enabled."""
+    tv = television(tmp_path, server)
+    tv.ctx.system.environ["FAKE_BREAK"] = repo
+    script = tv.ctx.system.script
+
+    def killed(*args, **kwargs):
+        if script(*args, **kwargs) != 0:
+            raise KeyboardInterrupt
+        return 0
+
+    monkeypatch.setattr(tv.ctx.system, "script", killed)
+    with pytest.raises(KeyboardInterrupt):
+        install.install(tv.ctx, only, True, None)
+    return television(tmp_path, server)
+
+
+@pytest.mark.parametrize("by", ["this release", "0.13"])
+def test_an_install_that_was_killed_gets_its_service_back(tmp_path, release_server, monkeypatch, by):
+    """Measured: the retry said `kept`, and plasma-glance.service stayed disabled."""
+    tv = killed_in(tmp_path, release_server, monkeypatch, "bridge,glance", "plasma-glance")
+    assert service(tv, "glance").file == "disabled"
+    if by != "this release":  # its record says whose timer was not reached, and no more
+        path = tv.ctx.paths.state / "install.json"
+        state.write(path, {k: v for k, v in state.read(path).items() if k != "unfinished"})
+    assert install.install(tv.ctx, "bridge,glance", True, None) == 0
+    assert (service(tv, "glance").enabled, service(tv, "glance").active) == (True, "active")
+    assert "plasma-glance: its first install did not end; its service is switched on now." in tv.lines
+    assert timers(tv) == {"bigscreen-bridge", "plasma-glance", "bigscreen-suite"}
+    assert state.read(tv.ctx.paths.state / "install.json")["unfinished"] == []
+    # From here on it is the owner's.
+    tv.ctx.services.disable("plasma-glance.service")
+    assert install.install(tv.ctx, "bridge,glance", True, None) == 0
+    assert service(tv, "glance").file == "disabled"
+
+
+def test_only_what_did_not_end_is_switched_on_after_a_kill(tmp_path, release_server, monkeypatch):
+    tv = killed_in(tmp_path, release_server, monkeypatch, "bridge,glance", "plasma-glance")
+    tv.ctx.services.disable("bigscreen-bridge.service")
+    assert install.install(tv.ctx, "bridge,glance", True, None) == 0
+    assert service(tv, "bridge").file == "disabled", "its install had ended, so somebody did that"
+    assert (
+        "bigscreen-bridge: bigscreen-bridge.service is switched off and stays off; to switch it on: "
+        "systemctl --user enable --now bigscreen-bridge.service" in tv.lines
+    )
+
+
+def test_a_service_that_cannot_be_switched_on_is_a_failure(tmp_path, release_server, monkeypatch):
+    tv = killed_in(tmp_path, release_server, monkeypatch, "glance", "plasma-glance")
+    tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"] = "enable"
+    assert install.install(tv.ctx, "glance", True, None) == 1
+    assert "plasma-glance: plasma-glance.service could not be started; see journalctl" in tv.text
+    del tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"]
+    assert install.install(tv.ctx, "glance", True, None) == 0
+    assert service(tv, "glance").enabled
+
+
+def test_a_masked_service_stays_masked_after_a_kill(tmp_path, release_server, monkeypatch):
+    tv = killed_in(tmp_path, release_server, monkeypatch, "glance", "plasma-glance")
+    asked, masked = tv.ctx.system.unit, Unit("masked", "inactive", "masked")
+    tv.ctx.system.unit = lambda name: masked if name == "plasma-glance.service" else asked(name)
+    assert install.install(tv.ctx, "glance", True, None) == 0
+    assert "--user enable --now plasma-glance.service" not in tv.calls()
+    assert "plasma-glance.service is switched off and stays off" in tv.text
+
+
+def test_no_auto_update_over_what_is_installed_switches_it_off(tmp_path, release_server):
+    """Measured: it said that no component's timer is on, and three were."""
+    tv = television(tmp_path, release_server)
+    assert install.install(tv.ctx, None, True, None) == 0
+    assert len(timers(tv)) == 6
+    tv.lines.clear()
+    assert install.install(tv.ctx, None, False, None) == 0
+    assert len(tv.installs()) == 5, "every one was kept"
+    assert timers(tv) == set()
+    assert "Automatic updates: off (--no-auto-update): no component's timer and not the suite's." in tv.lines
+    config = tv.ctx.paths.home / ".config/bigscreen-bridge/config.json"
+    assert json.loads(config.read_text()) == {"token": "x", "update": {"auto": False}}
+    assert config.stat().st_mode & 0o777 == 0o600
+    # As after a first install with the option: it stays so.
+    assert install.install(tv.ctx, None, True, None) == 0
+    assert timers(tv) == set()
+
+
+def test_no_auto_update_also_holds_when_the_installer_fails(tmp_path, release_server):
+    install.install(television(tmp_path, release_server).ctx, "glance", True, None)
+    tv = television(tmp_path, release_server, "1.1.0")
+    tv.ctx.system.environ["FAKE_FAIL"] = "plasma-glance"
+    assert install.install(tv.ctx, "glance", False, None) == 1
+    assert BY_KEY["glance"].installed(tv.ctx.paths) == "1.0.0"
+    assert timers(tv) == set()
+
+
+def test_a_timer_that_cannot_be_switched_off_is_said(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, "glance", True, None)
+    tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"] = "disable"
+    assert install.install(tv.ctx, "glance", False, None) == 1
+    assert (
+        "plasma-glance: its automatic updates are still on: plasma-glance-update.timer could not be "
+        "switched off; try: systemctl --user disable --now plasma-glance-update.timer" in tv.lines
+    )
+    assert "plasma-glance: failed" in tv.lines
+
+
+def test_no_auto_update_for_some_names_the_others_that_stay_on(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    releases.system_vacuumtube(tv.env)
+    install.install(tv.ctx, "bridge,glance,ambient,vacuumtube", True, None)
+    tv.ctx.services.disable("plasma-ambient-update.timer")
+    tv.lines.clear()
+    assert install.install(tv.ctx, "glance", False, None) == 0
+    assert timers(tv) == {"bigscreen-bridge", "vacuumtube-bridge"}
+    assert (
+        "Automatic updates: off (--no-auto-update) for what was chosen and for the suite. Still on for "
+        "bigscreen-bridge, vacuumtube, which were not chosen; to switch those off too:" in tv.lines
+    )
+    assert "    bigscreen-suite install --no-auto-update --only bridge,vacuumtube" in tv.lines
+    assert "no component's timer" not in tv.text
+    assert install.install(tv.ctx, "bridge,vacuumtube", False, None) == 0
+    assert timers(tv) == set()
+
+
+def test_a_vacuumtube_timer_that_cannot_be_switched_off_is_said(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    releases.system_vacuumtube(tv.env)
+    install.install(tv.ctx, "vacuumtube", True, None)
+    tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"] = "disable"
+    assert install.install(tv.ctx, "vacuumtube", False, None) == 1
+    assert "vacuumtube: failed" in tv.lines
+    assert "vacuumtube-bridge-update.timer could not be switched off" in tv.text
 
 
 def older_record(tv, **values) -> None:

@@ -532,6 +532,121 @@ second while listening; `Transcript(s text, b final)`; `Response(s text)`. Since
 release of Assist also the signal `Playback(s status)`: `"failed"` when the spoken answer could
 not be played (the answer text stays on screen).
 
+### Input from Couchloom Cast
+
+Added by the next release of Assist. It lets Couchloom Cast (section 14) hand Assist one turn: the
+sound of a paired phone's microphone, or a typed request. Assist stays the only assistant and opens
+no network listener. A client tells an older Assist by the missing `remote_input` in `get_state`.
+The contract-test kit checks this part when the key is there and skips it otherwise.
+
+**Members.** A second interface on `/org/bigscreen/Assist`, `org.bigscreen.Assist.Input`:
+
+- Method `Open(s request, h stream) -> s reply`. `request` and `reply` use the envelope, the limits
+  and the error codes of `Execute` (section 1), without `command`. `stream` is one end of a
+  `socketpair(AF_UNIX, SOCK_STREAM)`; both sides connect to the bus with file descriptor passing.
+  Replies are not remembered: a stream cannot be answered twice, so a repeated `id` is a new request.
+
+On `org.bigscreen.Assist`, a read-only property `Origin` (`s`, with `PropertiesChanged`): the `label`
+of the turn that is on screen, `""` for a turn started at the television and when nothing is on
+screen. It exists for the overlay ("from Pixel 8").
+
+`get_state` adds `remote_input`; `StateChanged` is emitted when it changes:
+
+```json
+"remote_input": {"protocol": 1, "audio": true, "text": true, "busy": false,
+                 "destinations": ["tv", "silent"], "live_transcription": false,
+                 "listen_timeout": 15, "max_hold": 30, "reply_window": 30,
+                 "conversation_window": 300, "max_text": 500}
+```
+
+- `audio` and `text`: Home Assistant is configured and connected and the session is not locked.
+  They do not depend on the television's microphone, nor on `set_muted`.
+- `busy`: a turn runs, whoever started it, a silent one included.
+- The times are seconds and may have a fraction. `capabilities` does not change: it lists `Execute` commands.
+
+**The request.**
+
+```json
+{"id": "7f3c", "input": "audio", "mode": "listen", "destination": "tv",
+ "conversation_id": null, "label": "Pixel 8"}
+```
+
+| Key | Rule |
+| --- | --- |
+| `id` | As in section 1. |
+| `input` | `audio` or `text`. |
+| `mode` | With `audio` only, required there: `listen` (Home Assistant decides when the speech ends) or `hold` (the caller does, with `end`). |
+| `text` | With `text` only, required there: 1..500 characters on one line, not only spaces, no control characters. |
+| `destination` | `tv` or `silent`. |
+| `conversation_id` | A string of at most 128 characters, or `null` for a new conversation. |
+| `label` | 1..40 characters, not only spaces, no control characters. The device's name, for the overlay. |
+
+The result is `{"state": "listening"}` for `audio` and `{"state": "processing"}` for `text`. Errors, in
+the order they are checked: `invalid_request`, or `unsupported` for a `destination` that is not in
+`destinations`; `untrusted` (the caller's connection does not own `org.bigscreen.Cast` at the moment of
+the call); `locked`; then `busy` or `unavailable` (Home Assistant not configured or not connected).
+After an error Assist closes its end at once, and nothing on the television has changed.
+
+**The stream.** Both directions carry frames of 1 byte type, 2 bytes payload length (big-endian) and
+the payload:
+
+| Type | Direction | Payload |
+| --- | --- | --- |
+| `0x01` | Cast to Assist | PCM, signed 16-bit little-endian, 16 kHz, mono; an even length of at most 3200 bytes |
+| `0x02` | both | one JSON object, UTF-8, at most 32768 bytes |
+
+Any other type, a longer payload, or JSON other than the two objects below cancels the turn and closes
+the stream.
+
+- Cast to Assist: `{"type": "end"}` (no more audio) and `{"type": "cancel"}`.
+- Assist to Cast: `{"type": "state", "state"}` (`listening`, `processing`, `executing`, `responding`);
+  `{"type": "transcript", "text", "final"}`; `{"type": "response", "text", "final"}` (the whole text so
+  far). Then exactly one of these, after which Assist closes its end:
+  - `{"type": "result", "transcript", "response", "action", "follow_up", "conversation_id", "spoken"}`:
+    `action` is true when Home Assistant reported an action, `follow_up` when the assistant asked a
+    question back, `spoken` is `tv` or `none`;
+  - `{"type": "cancelled", "reason"}`: `caller`, `tv`, `locked` or `shutdown`;
+  - `{"type": "error", "code", "reason", "message", "sent"}`: `code` from section 1; `reason` one of
+    `no_speech`, `timeout`, `speech`, `intent`, `overflow`, `disconnected`, `internal`; `sent` is true
+    when the request had reached the agent. `message` never contains what was said or typed.
+- Cast's end closes while the turn listens and before `end`: the turn is cancelled. A broken stream is
+  never the end of the speech. After `end`, or for `text`, the turn runs to its end and its events are
+  dropped.
+- Assist's end closes without one of the three last objects: Assist stopped, and the turn with it.
+  Neither side repeats a request after a restart.
+
+**Where the answer goes.** With `tv` the turn is shown, speaks and offers cards like any other, and
+`Origin` names the phone. A typed request is shown as the question: Assist emits `Transcript` with the
+text and `final` true. Unlike a turn at the television it does not take the sound (section 5, "Who
+takes the sound") or pause what plays, so "pause" and "next" find the player playing. Other sound is turned down instead: while the phone listens and until
+the answer has been spoken, for a typed request only while the answer is spoken. With Assist's `ducking`
+off, players are paused for the spoken answer alone (if `pause_playback` is on).
+
+With `silent` Assist itself shows and says nothing: `State`, `Presented` and every other property stay as
+they were, no signal of the overlay is emitted, nothing is ducked or paused, and no card is offered.
+Only `remote_input.busy` changes. What the request does still happens.
+
+**Who gets the turn.** One turn runs at a time.
+
+1. While the session is locked every start is refused, and locking cancels the running turn.
+2. `Open` while a turn runs is `busy`. A phone never interrupts anything.
+3. While a phone's turn runs, the television's remote wins: `cancel` and `back` cancel it, and `toggle`
+   cancels it and then does what it does when idle. The phone is told `cancelled` with the reason `tv`.
+   `activate` and `prepare` do what they do during any turn, and `finish` does nothing.
+4. The wake word is not listened for during a phone's turn. A wake word run of Home Assistant that is
+   open when it starts is ended first and opened again afterwards.
+5. `set_muted` concerns the television's microphone and the wake word. It neither refuses nor cancels
+   a phone's turn.
+6. An answer still on screen, or a question waiting for a press, is `idle`: a phone's `tv` turn starts
+   and replaces it.
+
+**Conversations.** The turn continues `conversation_id` and returns the id to give next time. It
+neither reads nor changes the conversation of the television's own remote and wake word, and it never
+opens a follow-up turn by itself: `follow_up` only reports the question.
+
+`cast` is how Assist names such a turn's source in its log. It is not a value of the `source` argument
+of `activate` and `toggle`. The log has no audio, transcript, typed text, answer or conversation id.
+
 ## 5. Media interruptions
 
 Owned by the bridge, which already pauses and resumes players with receipts
@@ -713,7 +828,8 @@ differently is said below and in section 14.
 | Glance, fullscreen, `pause_media` absent or `true`, also a silent card (`timer`, `weather`) | take the sound |
 | Glance, fullscreen, `pause_media: false` given explicitly | `Guard` (the sounds mix through PipeWire if they can) |
 | Glance, `tv-controls` fullscreen (focus only), whatever `pause_media` says | `Guard` |
-| Assist, a turn | take the sound at the start of the exchange, held across its follow-ups |
+| Assist, a turn at the television | with `pause_playback` on (the default), take the sound at the start of the exchange, held across its follow-ups |
+| Assist, a phone's turn (section 4, "Input from Couchloom Cast") | none: other sound is only turned down. With Assist's `ducking` off and `pause_playback` on, a `tv` turn takes the sound once its spoken answer is ready, and gives it back when the turn ends. A `silent` turn never does. |
 | Ambient, started by a person's request (`start`) | take the sound |
 | Ambient, started by idle | none (idle already waits for playback) |
 | Couchloom Cast, before any session that makes sound (AirPlay: as it shows up) | take the sound, `resume` from its setting (section 14) |
@@ -1573,6 +1689,17 @@ list), then calls `End`. When the decision starts playback elsewhere, focus is n
 Passive notices (an item added to the queue) are Glance `notification` overlays with
 `presentation` `passive` (section 2), shown only when Glance lists `show`, and dropped when Glance
 refuses them (for example `locked`).
+
+Voice from a paired phone goes to Assist, never to Home Assistant directly. Couchloom Cast is the only
+caller of `org.bigscreen.Assist.Input` (section 4): Assist asks the bus who owns `org.bigscreen.Cast`
+at every `Open`. Couchloom Cast calls nothing else on Assist but `get_state`; it follows Assist with
+`NameOwnerChanged` and `StateChanged`. It decides which phone may speak or type (permissions the
+television's owner grants, off by default), limits what a phone sends, passes a turn's events only to
+the phone that started it, and never passes a `conversation_id` to any phone. A voice turn is not in
+`get_state`, the queue or the history, makes no `State` of its own, and calls neither `Begin` nor
+`Guard`: Assist itself turns other sound down and pauses nothing while the phone speaks (section 4,
+"Where the answer goes"). Its Flatpak needs `--talk-name=org.bigscreen.Assist` and no filesystem
+permission for this. Taking the permission or the device away ends a running turn at once.
 
 Before a session that makes sound it takes the sound output as section 5 describes ("Who owns the
 sound output"), with owner `cast`, and ends that interruption when the session ends. It gives

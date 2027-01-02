@@ -99,7 +99,7 @@ def check(
 
 def load() -> dict[str, Check]:
     """Every check of the kit."""
-    from .checks import ambient, assist, common, glance  # noqa: F401 - registers the checks
+    from .checks import ambient, assist, assist_input, common, glance  # noqa: F401 - registers the checks
 
     return REGISTRY
 

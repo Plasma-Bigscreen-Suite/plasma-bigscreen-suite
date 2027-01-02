@@ -145,8 +145,8 @@ checked": that it maps nothing before the bridge answers is proven only by its o
 The fakes follow "Who takes the sound" (section 5) and list `sound_takeover` in `features`. The fake
 Glance takes the sound (fullscreen, unless `pause_media` is false or it is `tv-controls`) or calls
 `Guard` (other focused overlays) before it changes `State`, and calls `End` after it gives focus back;
-`GlanceModel`'s `default_pause_media` is the stored setting. The fake Assist holds the sound for a turn,
-the fake Ambient from `start` to `stop`. The fake Glance forwards a camera without `sources` through
+`GlanceModel`'s `default_pause_media` is the stored setting. The fake Assist holds the sound for a turn
+at the television (never for a phone's), the fake Ambient from `start` to `stop`. The fake Glance forwards a camera without `sources` through
 `Requests.Glance`. It shows cards (section 2 "Cards") without paging: `Select` stands in for the
 remote, and a delivered selection dismisses the card.
 
@@ -159,6 +159,11 @@ that does not list it. It has no WebSocket: `forward_card` answers what the brid
 given the `get_state` of Glance, and `forwarded` lists the cards it let through. The fake Assist activates when it
 has a microphone and Home Assistant and stays `listening` until `cancel`. The fake Ambient starts on
 an explicit `start` whatever else runs; only the lock refuses it.
+
+The fake Assist also takes a turn from a phone (section 4, "Input from Couchloom Cast"): own
+`org.bigscreen.Cast` on the bus and call `Open` with one end of a socket pair, on a connection that
+passes file descriptors. It recognises nothing: after `end`, or for a typed request, it answers
+"Fake answer" a moment later.
 
 From Python, `bigscreen_contract.fakes.service.serve(bus, model)` serves a model on a `dbus-next`
 connection, and `bigscreen_contract.bus.PrivateBus` gives a private bus in a test.
@@ -211,6 +216,16 @@ Generated with `bigscreen-contract list --markdown`. Sections are those of contr
 | `assist.begin_timed_out` | 5 | assist | bridge | Begin without a clear answer: a late id is held while the asker is active, else List; one End. |
 | `assist.sound_in_state` | 4 | assist | bridge | get_state.sound says free, busy or unknown while the sound is held, and null otherwise. |
 | `s9.lock` | 9 | assist | lock | Locked: activate is refused. |
+| `s4.input.state` | 4 | assist | - | remote_input has its keys, and Origin is empty while nothing is on screen. |
+| `s4.input.interface` | 4 | assist | - | org.bigscreen.Assist.Input has Open(s, h) -> s, and Origin is a read-only string. |
+| `s4.input.caller` | 4 | assist | peers | Open from a connection that does not own org.bigscreen.Cast is untrusted and starts nothing. |
+| `s4.input.rules` | 4 | assist | peers | Every request outside the table is invalid_request; values at the bounds are accepted. |
+| `s4.input.turn` | 4 | assist | peers | A phone's turn on the television: State and Origin show it, a second one is busy, cancel ends it. |
+| `s4.input.television` | 4 | assist | peers | cancel at the television ends a phone's turn, and the phone is told so. |
+| `s4.input.stream` | 4 | assist | peers | A stream that closes before end, or breaks the frame rules, cancels the turn. |
+| `s4.input.silent` | 4 | assist | peers | A silent turn changes only remote_input.busy, and a typed request is answered on the stream. |
+| `assist.phone_takes_no_sound` | 5 | assist | bridge, peers | A phone's turn, spoken or typed, asks the bridge for nothing, also while its answer is spoken. |
+| `s9.input-lock` | 9 | assist | lock, peers | Locking cancels a phone's turn, and Open while locked is refused. |
 | `g2.show-notification` | 2 | glance | - | show of a notification: an overlay_id, State passive, active describes it. |
 | `g2.content-rules` | 2 | glance | - | Content rules of section 2: types, message length, item and camera counts. |
 | `g2.url-rules` | 2 | glance | - | URLs: http or https, no user-info, a trusted origin, else refused. |

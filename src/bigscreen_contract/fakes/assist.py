@@ -6,13 +6,14 @@ from collections.abc import Sequence
 from typing import Any
 
 from .. import spec
-from .model import ComponentModel, Refusal
+from .assist_input import RemoteInput
+from .model import Refusal
 
 # The order a session walks through with `step()`.
 WALK = {"wake": "listening", "listening": "processing", "processing": "responding", "responding": "idle"}
 
 
-class AssistModel(ComponentModel):
+class AssistModel(RemoteInput):
     FEATURES = (spec.SOUND_TAKEOVER,)
     INTERRUPTS = frozenset({"cancel"})
 
@@ -45,6 +46,7 @@ class AssistModel(ComponentModel):
             "conversation": False,
             "partial_transcription": False,
             "last_outcome": self.last_outcome,
+            "remote_input": self.remote_input(),
         }
 
     async def handle(self, command: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -53,6 +55,8 @@ class AssistModel(ComponentModel):
                 raise Refusal("locked", "the session is locked")
             if not self.microphone or not self.home_assistant:
                 raise Refusal("unavailable", "no microphone or no Home Assistant")
+            if self.remote is not None:
+                return {}  # nothing starts while a phone's turn runs
             starting = self.session == "idle"
             self.session = "listening"
             if starting:  # one hold from the start of the exchange to its end

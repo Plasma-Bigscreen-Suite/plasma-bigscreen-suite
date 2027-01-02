@@ -6,6 +6,7 @@ import pytest
 from dbus_next import MessageType
 
 from bigscreen_contract import spec
+from bigscreen_contract.fakes import service
 from bigscreen_contract.fakes.ambient import AmbientModel
 from bigscreen_contract.fakes.glance import GlanceModel
 from bigscreen_contract.fakes.screensaver import FakeScreenSaver
@@ -143,6 +144,24 @@ async def test_the_fake_follows_the_screensaver(private_bus, connection, client)
     assert model2.locked
     await served2.close()
     third.disconnect()
+
+
+async def test_a_lock_while_the_fake_asks_for_it_counts(connection, client, monkeypatch):
+    saver = await FakeScreenSaver(client).start()
+    ask = service.call
+
+    async def overtaken(bus, message):
+        reply = await ask(bus, message)
+        assert reply.body == [False]
+        saver.set_active(True)
+        await until(lambda: model.locked)
+        return reply
+
+    model = AmbientModel()
+    monkeypatch.setattr(service, "call", overtaken)
+    served = await serve(connection, model)
+    assert model.locked
+    await served.close()
 
 
 async def test_bridge_ports_without_a_bridge(connection):

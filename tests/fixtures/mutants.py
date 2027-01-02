@@ -411,6 +411,79 @@ class StartRefusedForRemote(AmbientModel):
 # --- Assist faults ------------------------------------------------------------------------------
 
 
+# --- faults in the input from Couchloom Cast ------------------------------------------------------
+
+
+class LacksMaxText(AssistModel):
+    def remote_input(self):
+        state = super().remote_input()
+        del state["max_text"]
+        return state
+
+
+class HidesTheOrigin(AssistModel):
+    origin = ""
+
+
+class AnyCallerOpens(AssistModel):
+    def check_open(self, request, trusted):
+        super().check_open(request, True)
+
+
+class CutsLongText(AssistModel):
+    def check_open(self, request, trusted):
+        text = request.get("text")
+        super().check_open({**request, "text": text[:500]} if isinstance(text, str) else request, trusted)
+
+
+class TwoTurnsAtOnce(AssistModel):
+    def check_open(self, request, trusted):
+        session, self.session = self.session, "idle"
+        remote, self.remote = self.remote, None
+        try:
+            super().check_open(request, trusted)
+        finally:
+            self.session, self.remote = session, remote
+
+
+class KeepsTheStreamOpen(AssistModel):
+    def open_remote(self, request, send, close):
+        return super().open_remote(request, send, lambda: None)
+
+
+class BlamesThePhone(AssistModel):
+    def finish_remote(self, last, outcome):
+        super().finish_remote({**last, "reason": "caller"} if "reason" in last else last, outcome)
+
+
+class BrokenStreamGoesOn(AssistModel):
+    def remote_closed(self, broken=False):
+        pass
+
+
+class SilentTurnShows(AssistModel):
+    def _show(self, state):
+        self.session = state
+
+
+class PhoneTakesTheSound(AssistModel):
+    def open_remote(self, request, send, close):
+        self.asking_bridge = asyncio.ensure_future(self.take_sound("assist_speech"))
+        return super().open_remote(request, send, close)
+
+
+class PhonesAnswerTakesTheSound(AssistModel):
+    """As with `ducking` off, which is not the default."""
+
+    def finish_remote(self, last, outcome):
+        super().finish_remote(last, outcome)
+        if last["type"] == "result":
+            asyncio.get_running_loop().call_later(0.1, self._speak)
+
+    def _speak(self):
+        self.asking_bridge = asyncio.ensure_future(self.take_sound("assist_speech"))
+
+
 class MuteNotReflected(AssistModel):
     def extra_state(self):
         state = super().extra_state()
@@ -435,6 +508,16 @@ class WrongOutcome(AssistModel):
 class NoMicrophone(AssistModel):
     def __init__(self, **kw):
         super().__init__(microphone=False, **kw)
+
+
+class GoesOnByItself(AssistModel):
+    """Moves from "listening" to "processing" just after a get_state."""
+
+    async def _dispatch(self, request):
+        result = await super()._dispatch(request)
+        if request.get("command") == "get_state" and self.session == "listening":
+            self.step()
+        return result
 
 
 class SlowCancel(AssistModel):
@@ -1009,6 +1092,29 @@ MUTANTS = {
     "MuteNotReflected": (MuteNotReflected, None, "s4.mute", "must follow set_muted"),
     "ListensWhileLocked": (ListensWhileLocked, None, "s9.lock", "refused with locked"),
     "WrongOutcome": (WrongOutcome, None, "s4.activate-cancel", "must be cancelled"),
+    "LacksMaxText": (LacksMaxText, None, "s4.input.state", "lacks 'max_text'"),
+    "NoOrigin": (AssistModel, WritableVersionInterface, "s4.input.interface", "no property Origin"),
+    "HidesTheOrigin": (HidesTheOrigin, None, "s4.input.turn", "must be the label"),
+    "AnyCallerOpens": (AnyCallerOpens, None, "s4.input.caller", "expected untrusted"),
+    "CutsLongText": (CutsLongText, None, "s4.input.rules", "expected invalid_request"),
+    "TwoTurnsAtOnce": (TwoTurnsAtOnce, None, "s4.input.turn", "expected busy"),
+    "KeepsTheStreamOpen": (KeepsTheStreamOpen, None, "s4.input.turn", "did not end and close"),
+    "BlamesThePhone": (BlamesThePhone, None, "s4.input.television", "must end with cancelled, tv"),
+    "BrokenStreamGoesOn": (BrokenStreamGoesOn, None, "s4.input.stream", "busy must be false"),
+    "SilentTurnShows": (SilentTurnShows, None, "s4.input.silent", "changed get_state"),
+    "PhoneTakesTheSound": (
+        PhoneTakesTheSound,
+        None,
+        "assist.phone_takes_no_sound",
+        "before its last object, got ['Begin']",
+    ),
+    "PhonesAnswerTakesTheSound": (
+        PhonesAnswerTakesTheSound,
+        None,
+        "assist.phone_takes_no_sound",
+        "with ducking on the answer",
+    ),
+    "BlamesThePhoneLocked": (BlamesThePhone, None, "s9.input-lock", "must end with cancelled, locked"),
 }
 
 # Released before section 5's policy: (model, the checks that must be skipped).
@@ -1032,5 +1138,6 @@ PASSING = {
     "NoMicrophoneTakeover": (NoMicrophone, SPEECH, None),
     "OtherEndsAround": (OtherEndsAround, "g5.interruption", "State seen during Begin"),
     "LateInterruption": (LateInterruption, "g5.interruption", "State seen during Begin"),
+    "GoesOnByItself": (GoesOnByItself, "c1.state-property", ""),
     "SlowCancel": (SlowCancel, "s4.activate-cancel", "activate: ok"),
 }

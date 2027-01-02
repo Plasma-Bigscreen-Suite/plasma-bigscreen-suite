@@ -71,8 +71,17 @@ def declaration_of(ctx: Context, repo: str, installed: bool) -> Mapping | None:
     return ours
 
 
-def verdict(ctx: Context, repo: str, installed: bool = False) -> Verdict:
-    """What this system can do for one component or application; "ok" when it declares nothing."""
+def _release(ctx: Context, repo: str, installed: bool) -> str | None:
+    """The release a verdict is about: the installed one, else the tested one."""
+    if installed:
+        return next((c.installed(ctx.paths) for c in COMPONENTS if c.repo == repo), None)
+    pin = ctx.versions.repositories.get(repo)
+    return pin.version if pin else None
+
+
+def verdict(ctx: Context, repo: str, installed: bool = False, version: str | None = None) -> Verdict:
+    """What this system can do for one component or application; "ok" when it declares nothing.
+    `version`: the release it is about, when that is not the one that is there now."""
     declaration = declaration_of(ctx, repo, installed)
     if declaration is None:
         return Verdict(repo, OK)
@@ -81,7 +90,8 @@ def verdict(ctx: Context, repo: str, installed: bool = False) -> Verdict:
         needs = declaration.get("requires", [])
         kept = [item for item in needs if item["code"] != "service.no-user-manager"]
         declaration = {**declaration, "requires": kept}
-    judged = requirements.evaluate(declaration, ctx.facts(), installed)
+    version = version or _release(ctx, repo, installed)
+    judged = requirements.evaluate(declaration, ctx.facts(), installed, version)
     return dataclasses.replace(judged, plan=plan(ctx, declaration))
 
 
@@ -143,6 +153,7 @@ def check(data) -> None:
         *bigscreen_ui.BUILD,
         *bigscreen_ui.FRAMEWORKS.values(),
         bigscreen_ui.KIRIGAMI_PACKAGE,
+        bigscreen_ui.NAME,
         "cec-client",
     }
     declarations = requirements.load((data / "requirements.json").read_text(encoding="utf-8"))
@@ -167,11 +178,11 @@ def faults(ctx: Context, found: Findings) -> None:
     ctx.faults_told = len(ctx.faults)
 
 
-def judge(ctx: Context, repo: str, installed: bool) -> Verdict:
+def judge(ctx: Context, repo: str, installed: bool, version: str | None = None) -> Verdict:
     """`verdict`, or that it cannot be told when working it out fails."""
     judged = Verdict(repo, UNSURE)
     with ctx.guarded():
-        judged = verdict(ctx, repo, installed)
+        judged = verdict(ctx, repo, installed, version)
     return judged
 
 
@@ -226,13 +237,13 @@ def tell(ctx: Context, found: Findings) -> None:
         ctx.out(f"{level}: {subject}: {message}")
 
 
-def refused(ctx: Context, repo: str, name: str, installed: bool) -> bool:
+def refused(ctx: Context, repo: str, name: str, installed: bool, version: str | None = None) -> bool:
     """Say what `repo` (called `name`) cannot do here; True when enforcement is on and it must not
     be touched."""
     judged = Verdict(repo, OK)
     found = Findings()
     with ctx.guarded():
-        judged = verdict(ctx, repo, installed)
+        judged = verdict(ctx, repo, installed, version)
         explain(ctx, name, judged, found)
     faults(ctx, found)
     tell(ctx, found)

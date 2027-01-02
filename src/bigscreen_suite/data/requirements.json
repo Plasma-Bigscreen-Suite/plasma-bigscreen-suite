@@ -73,27 +73,6 @@
      }
     },
     {
-     "id": "dbus-next",
-     "code": "python.no-dbus-next",
-     "fact": "python.typing.no_type_check_decorator",
-     "is": true,
-     "why": "its library dbus-next 0.2.3 cannot be loaded by this python3, which lacks typing.no_type_check_decorator (removed in Python 3.15)",
-     "remedy": {
-      "kind": "package",
-      "first": [
-       "recommended: wait for a release of it that needs no dbus-next; a fix is in progress",
-       "untested workaround: an older Python beside this one. It changes python3 for everything this user runs, and the components and their nightly updates were never tried with it:"
-      ],
-      "capabilities": [
-       "python-before-3.15"
-      ],
-      "then": [
-       "then link that python as ~/.local/bin/python3, with ~/.local/bin first in PATH from the login on, and run its installer again",
-       "to undo it, remove the link: rm ~/.local/bin/python3; what was installed through it stops working and has to be installed again"
-      ]
-     }
-    },
-    {
      "id": "venv",
      "code": "python.no-venv",
      "fact": "python.venv",
@@ -248,7 +227,7 @@
       "kind": "package",
       "first": [
        "recommended: wait for a release of it that needs no dbus-next",
-       "untested workaround: an older Python beside this one. It changes python3 for everything this user runs, and the components and their nightly updates were never tried with it:"
+       "workaround, tried on Fedora 45 only: an older Python beside this one. It changes python3 for everything this user runs, and what is installed while it is there stops when it is removed:"
       ],
       "capabilities": [
        "python-before-3.15"
@@ -686,19 +665,10 @@
      "fact": "python.typing.no_type_check_decorator",
      "is": true,
      "why": "its library dbus-next 0.2.3 cannot be loaded by this python3, which lacks typing.no_type_check_decorator (removed in Python 3.15)",
+     "fixed_in": "0.10.1",
      "remedy": {
-      "kind": "package",
-      "first": [
-       "recommended: wait for a release of it that needs no dbus-next",
-       "untested workaround: an older Python beside this one. It changes python3 for everything this user runs, and the components and their nightly updates were never tried with it:"
-      ],
-      "capabilities": [
-       "python-before-3.15"
-      ],
-      "then": [
-       "then link that python as ~/.local/bin/python3, with ~/.local/bin first in PATH from the login on, and uninstall it if it is there (its settings stay) and install it again",
-       "to undo it, remove the link: rm ~/.local/bin/python3; what was installed through it stops working and has to be installed again"
-      ]
+      "kind": "text",
+      "text": "release 0.10.1 and newer need no dbus-next; install the newest one with its own line, because the updater of an older one does not start here either: curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-assist/releases/latest/download/get.sh | sh"
      }
     },
     {
@@ -904,13 +874,12 @@
      "code": "app.no-bundle",
      "fact": "cpu.machine",
      "in": [
-      "x86_64",
-      "aarch64"
+      "x86_64"
      ],
-     "why": "its releases are for x86_64 and aarch64 only",
+     "why": "its releases are for x86_64 only",
      "remedy": {
       "kind": "text",
-      "text": "There is no build for this processor."
+      "text": "Couchside has no build for this processor yet. Everything else of the suite works without it."
      }
     }
    ],

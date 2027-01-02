@@ -18,7 +18,7 @@ from .apps import APPS, FAILED, Bundle
 from .components import COMPONENTS
 from .context import SUITE_REPO, Context
 from .fetch import FetchError, IntegrityError
-from .paths import NAME
+from .paths import NAME, TIMER
 from .versions import VERSION, newer
 
 BUSY = 75
@@ -140,9 +140,9 @@ def self_update(ctx: Context) -> int:
 def check_timers(ctx: Context) -> list[dict]:
     """Each installed component's update timer, against that component's own setting.
 
-    A timer that is off because the person turned it off (in the component's settings, or with
-    --no-auto-update) is left off. One whose setting says on but that is not enabled (the bridge
-    keeps that setting in its config) is enabled; one that is enabled but not running is started.
+    A timer that is off because the person turned it off (in the component's settings, with
+    --no-auto-update, or the timer itself) is left off, also when the component keeps a setting of its
+    own that says on (the bridge, in its config). One that is enabled but not running is started.
     A missing timer cannot be repaired from here: the component's own installer puts it back.
     """
     findings = []
@@ -159,13 +159,7 @@ def check_timers(ctx: Context) -> list[dict]:
         elif not component.automatic(ctx.paths, timer):
             found, action = "off", f"turned off in {component.settings_app}; left off"
         elif not timer.enabled:
-            ok = ctx.services.set_auto_update(component, True) == 0
-            found = "enabled" if ok else "off"
-            action = (
-                "its setting says on, so it was enabled"
-                if ok
-                else "its setting says on, but enabling it failed"
-            )
+            found, action = "off", "its timer was switched off, though its setting says on; left off"
         elif timer.active != "active":
             ok = ctx.services.start(component.timer) == 0
             found = "on" if ok else "stopped"
@@ -182,8 +176,10 @@ def check_timers(ctx: Context) -> list[dict]:
 
 def follow_apps(ctx: Context) -> int:
     """Move each installed bundle (Stremio TV, Flimmer) to the release the suite has tested, unless
-    automatic updates were turned off at install. Exit status 1 when one failed."""
-    if state.read(ctx.paths.state / "install.json").get("auto_update") is not True:
+    automatic updates were turned off at install and the suite's timer was not switched on since.
+    Exit status 1 when one failed."""
+    on = state.read(ctx.paths.state / "install.json").get("auto_update") is True
+    if not on and not ctx.services.unit(TIMER).enabled:
         return 0
     results = [app.follow(ctx) for app in APPS if isinstance(app, Bundle)]
     return 1 if FAILED in results else 0

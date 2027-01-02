@@ -21,6 +21,12 @@ if TYPE_CHECKING:
 SUITE_REPO = "plasma-bigscreen-suite"
 
 
+def say(text: str) -> None:
+    """Print a line at once: what an installer prints must come after what was said before it ran, also
+    when the output is a pipe or a file."""
+    print(text, flush=True)
+
+
 @dataclass
 class Context:
     paths: Paths
@@ -28,7 +34,7 @@ class Context:
     system: System
     fetcher: fetch.Fetcher
     github: str
-    out: Callable[[str], None] = print
+    out: Callable[[str], None] = say
     python: str = sys.executable
     # Where the shared libraries are (Qt's, KDE Frameworks'); None: where the probe finds them.
     libdirs: tuple[str, ...] | None = None

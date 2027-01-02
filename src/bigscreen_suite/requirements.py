@@ -23,6 +23,7 @@ USABLE = {OK: "usable", LIMITED: "usable with limitations", BLOCKED: "not usable
 OPERATORS = ("is", "in", "min", "max_exclusive", "matches")
 COMBINATORS = ("all", "any", "not")
 REMEDIES = ("package", "system-update", "root-step", "build", "text")
+RELEASE = re.compile(r"\d+\.\d+\.\d+")
 CODE = re.compile(r"[a-z][a-z0-9-]*\.[a-z0-9-]+")
 # A step for root that is still to be done is not a reason to refuse: the suite prints it and
 # waits ("needs root steps"), so it never decides the state.
@@ -103,6 +104,8 @@ def _requirement(at: str, item: Mapping) -> None:
         raise RequirementsError(f"{at}: unknown must be assume or require")
     if item.get("when", "always") not in ("always", "install"):
         raise RequirementsError(f"{at}: when must be always or install")
+    if "fixed_in" in item and not RELEASE.fullmatch(str(item["fixed_in"])):
+        raise RequirementsError(f"{at}: fixed_in must be a release, like 1.2.3")
     if (item.get("remedy") or {}).get("kind") not in REMEDIES:
         raise RequirementsError(f"{at}: remedy.kind must be one of {', '.join(REMEDIES)}")
     for key in ("first", "then"):
@@ -209,15 +212,24 @@ def _found(item: Mapping, facts: Mapping) -> str:
     return ", ".join(f"{n}={json.dumps(probe.value(facts, n))}" for n in dict.fromkeys(_names(item)))
 
 
-def evaluate(declaration: Mapping, facts: Mapping, installed: bool = False) -> Verdict:
+def _lifted(item: Mapping, version: str | None) -> bool:
+    """Whether release `version` is one that no longer has this requirement."""
+    known = version is not None and probe.leading_version(version) is not None
+    return "fixed_in" in item and known and not _below(str(version), item["fixed_in"])
+
+
+def evaluate(
+    declaration: Mapping, facts: Mapping, installed: bool = False, version: str | None = None
+) -> Verdict:
     """What this system can do for one component. `installed`: it is there already, so what only
-    its installation needs (`when: install`) is not asked."""
+    its installation needs (`when: install`) is not asked. `version`: the release it is about; what
+    a release before it was rid of (`fixed_in`) is not asked. None: every requirement is."""
     assumed: list[str] = []
 
     def unmet(items) -> list[Unmet]:
         found = []
         for item in items:
-            if installed and item.get("when") == "install":
+            if (installed and item.get("when") == "install") or _lifted(item, version):
                 continue
             met = _met(item, facts)
             if met is None and item.get("unknown", "assume") == "assume":

@@ -12,20 +12,21 @@ from pathlib import Path
 
 import pytest
 
-from bigscreen_suite import instructions, probe, requirements
+from bigscreen_suite import instructions, probe, requirements, versions
 from tests.fixtures import platforms
 
 DATA = Path(requirements.__file__).parent / "data"
 DECLARATIONS = requirements.load((DATA / "requirements.json").read_text())
 KNOWN = instructions.load((DATA / "capabilities.toml").read_text())
 FACTS = Path(__file__).resolve().parents[1] / "fixtures/facts/neon.json"
-ON_DBUS_NEXT = ["bigscreen-bridge", "bigscreen-remote", "plasma-assist"]
+PINS = versions.load((DATA.parents[2] / "versions.toml").read_text()).repositories
+ON_DBUS_NEXT = ["bigscreen-remote", "plasma-assist"]
 APPS = ["stremio-tv", "couchside", "flimmer", "VacuumTube"]
 
 
 @pytest.fixture(scope="module")
 def reports() -> dict[str, dict]:
-    return {name: platforms.look(name) for name in platforms.ALL}
+    return {name: platforms.look(name) for name in platforms.EVERY}
 
 
 def verdicts(report: dict) -> dict[str, requirements.Verdict]:
@@ -133,6 +134,63 @@ def test_fedora_has_lib64_other_tool_names_and_no_running_session(reports):
 @pytest.mark.parametrize("name", platforms.ALL)
 def test_what_dbus_next_needs_is_looked_for_and_not_told_from_the_version(reports, name):
     assert values(reports[name], "python.typing.no_type_check_decorator") == [name != "fedora"]
+
+
+def test_fedora_on_aarch64_is_what_was_measured_there(reports):
+    report = reports["fedora_arm"]
+    assert report["context"]["errors"] == []
+    assert values(
+        report,
+        *("cpu.machine", "libc.loader", "libc.version", "libraries.install_libdir", "qt.runtime_version"),
+        *("qt.tools.qml", "qt.tools.qdbus", "qt.modules.org_kde_bigscreen_ui.present", "kde.kf6.version"),
+        *("session.state", "media.tools.wpctl", "media.tools.pw_record", "flatpak.arch", "python.headers"),
+        *("python.modules.evdev", "python.typing.no_type_check_decorator", "security.selinux"),
+        *("packaging.primary", "build.cxx", "build.system_headers"),
+    ) == [
+        *("aarch64", "/lib/ld-linux-aarch64.so.1", "2.44", "lib64", "6.12.1"),
+        *(False, True, False, "6.33.0"),
+        *("bigscreen-running", True, False, "aarch64", False),
+        *(False, False, "enforcing"),
+        *("dnf", False, False),
+    ]
+    found = verdicts(report)
+    codes = {name: [unmet.code for unmet in v.unmet] for name, v in found.items() if v.unmet}
+    assert codes == {
+        "bigscreen-remote": ["python.no-dbus-next", "python.no-evdev"],
+        "plasma-glance": ["binary.no-program"],
+        "plasma-ambient": ["binary.no-program"],
+        "plasma-assist": ["python.no-dbus-next", "media.no-pipewire-tools"],
+        "couchside": ["app.no-bundle"],
+    }
+    # Bridge 0.16.1 ran there (it uses dbus-fast); only its screen wanted the qml program.
+    assert [lost.feature for lost in found["bigscreen-bridge"].limited] == ["status-screen"]
+
+
+def test_a_requirement_ends_with_the_release_that_lifts_it(reports):
+    facts, assist = reports["fedora_arm"]["facts"], DECLARATIONS["plasma-assist"]
+
+    def codes(version: str | None) -> list[str]:
+        return [unmet.code for unmet in requirements.evaluate(assist, facts, False, version).unmet]
+
+    # Measured: 0.10.0 does not start there, 0.10.1 and 0.10.2 do.
+    assert "python.no-dbus-next" in codes("0.10.0")
+    for version in ("0.10.1", "0.10.2", "1.0.0"):
+        assert "python.no-dbus-next" not in codes(version)
+
+
+def test_no_pinned_release_is_blocked_by_what_it_no_longer_needs(reports):
+    """Fails when versions.toml has reached a requirement's `fixed_in` and it still blocks."""
+    for name, declaration in DECLARATIONS.items():
+        pin = PINS.get(name)
+        lifted = {
+            item["id"]
+            for item in requirements.every({name: declaration})
+            if pin and "fixed_in" in item and not versions.newer(item["fixed_in"], pin.version)
+        }
+        for system, report in reports.items():
+            found = requirements.evaluate(declaration, report["facts"], False, pin and pin.version)
+            lost = [unmet.id for each in found.limited for unmet in each.unmet]
+            assert lifted.isdisjoint([*(unmet.id for unmet in found.unmet), *lost]), (name, system)
 
 
 def test_musl_with_systemd_loses_two_features_and_nothing_else(reports):

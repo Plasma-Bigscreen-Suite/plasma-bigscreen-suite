@@ -7,6 +7,7 @@ import pytest
 
 from bigscreen_suite import install, state, status
 from bigscreen_suite.components import BY_KEY, UsageError
+from bigscreen_suite.system import Unit
 from tests.component.suite_support import television
 from tests.fixtures.releases import ENTRY, flatpak_calls
 
@@ -111,6 +112,86 @@ def test_the_suite_timer_that_cannot_be_enabled_is_reported(tmp_path, release_se
     tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"] = "enable"
     assert install.install(tv.ctx, "glance", True, None) == 1
     assert "bigscreen-suite-update.timer could not be enabled" in tv.text
+
+
+def timers(tv) -> set[str]:
+    """The update timers that are on."""
+    enabled = json.loads((Path(tv.env["STUB_SYSTEMD"]) / "state.json").read_text())["enabled"]
+    return {name.removesuffix("-update.timer") for name in enabled if name.endswith(".timer")}
+
+
+def test_updates_switched_off_at_install_stay_off_in_the_next(tmp_path, release_server):
+    """Measured: the next install without the option turned the suite's timer on again, and said that
+    every component's updates are on."""
+    tv = television(tmp_path, release_server)
+    assert install.install(tv.ctx, "bridge,glance", False, None) == 0
+    assert timers(tv) == set()
+    tv.lines.clear()
+    assert install.install(tv.ctx, "bridge,glance", True, None) == 0
+    assert timers(tv) == set()
+    assert (
+        "Automatic updates: on, but off where they were switched off before: bigscreen-bridge, "
+        "plasma-glance, bigscreen-suite." in tv.lines
+    )
+    assert "    systemctl --user enable --now bigscreen-suite-update.timer" in tv.lines
+    # The nightly run that is off leaves the applications alone too.
+    assert state.read(tv.ctx.paths.state / "install.json")["auto_update"] is False
+    # So does a newer release installed over them; what is new here starts with its updates on.
+    newer = television(tmp_path, release_server, "1.1.0")
+    assert install.install(newer.ctx, "bridge,glance,ambient", True, None) == 0
+    assert BY_KEY["glance"].installed(newer.ctx.paths) == "1.1.0"
+    assert newer.installs()[-3:] == [
+        "bigscreen-bridge 1.1.0 args=--version 1.1.0 --no-auto-update pin=",
+        "plasma-glance 1.1.0 args=--no-auto-update pin=v1.1.0",
+        "plasma-ambient 1.1.0 args= pin=v1.1.0",
+    ]
+    assert timers(newer) == {"plasma-ambient"}
+    # Switched on by hand, they are on from then on.
+    for name in ("plasma-glance", "bigscreen-suite"):
+        newer.ctx.services.enable(f"{name}-update.timer")
+    newest = television(tmp_path, release_server, "1.2.0")
+    assert install.install(newest.ctx, "bridge,glance", True, None) == 0
+    assert timers(newest) == {"plasma-glance", "plasma-ambient", "bigscreen-suite"}
+    assert state.read(newest.ctx.paths.state / "install.json")["auto_update"] is True
+
+
+def test_a_bridge_switched_off_in_its_own_settings_stays_off(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, "bridge", True, None)
+    config = tv.ctx.paths.home / ".config/bigscreen-bridge/config.json"
+    config.write_text('{"update": {"auto": false}}')
+    newer = television(tmp_path, release_server, "1.1.0")
+    assert install.install(newer.ctx, "bridge", True, None) == 0
+    assert json.loads(config.read_text())["update"] == {"auto": False}
+    assert timers(newer) == {"bigscreen-suite"}
+
+
+def test_a_masked_timer_is_switched_off_and_a_missing_one_is_not(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, "glance,ambient", True, None)
+    (tv.ctx.paths.units / "plasma-ambient-update.timer").unlink()
+    asked = tv.ctx.system.unit
+    masked = Unit("masked", "inactive", "masked")
+    newer = television(tmp_path, release_server, "1.1.0")
+    newer.ctx.system.unit = lambda name: masked if name == "plasma-glance-update.timer" else asked(name)
+    install.install(newer.ctx, "glance,ambient", True, None)
+    assert newer.installs()[-2:] == [
+        "plasma-glance 1.1.0 args=--no-auto-update pin=v1.1.0",
+        "plasma-ambient 1.1.0 args= pin=v1.1.0",
+    ]
+
+
+def test_a_suite_timer_that_could_not_be_enabled_was_not_switched_off(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"] = "enable"
+    assert install.install(tv.ctx, "glance", True, None) == 1
+    del tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"]
+    assert install.install(tv.ctx, "glance", True, None) == 0
+    assert "bigscreen-suite" in timers(tv)
+    # From here on a timer that is off is off because somebody wanted it.
+    tv.ctx.services.disable("bigscreen-suite-update.timer")
+    assert install.install(tv.ctx, "glance", True, None) == 0
+    assert "bigscreen-suite" not in timers(tv)
 
 
 @pytest.mark.parametrize("verb", ["disable", "daemon-reload"])

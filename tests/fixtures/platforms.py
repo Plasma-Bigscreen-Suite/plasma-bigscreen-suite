@@ -301,20 +301,21 @@ def desktop(
     plasma: str = "6.8.4",
     tag: str = "Qt_6_PRIVATE_API",
     loader: str = GLIBC,
+    machine: int = X86,
 ) -> None:
     """Qt, KDE Frameworks and Plasma in one library folder."""
-    tree.library(libs, "libQt6Core.so.6", qt, defines=["Qt_6", "Qt_6.11", "Qt_6.12", tag])
-    tree.library(libs, "libQt6WaylandClient.so.6", qt)
+    tree.library(libs, "libQt6Core.so.6", qt, machine=machine, defines=["Qt_6", "Qt_6.11", "Qt_6.12", tag])
+    tree.library(libs, "libQt6WaylandClient.so.6", qt, machine=machine)
     for name in FRAMEWORKS:
-        tree.library(libs, name, kf)
+        tree.library(libs, name, kf, machine=machine)
     for name in ("libkworkspace6.so.6", "libkwin.so.6", "libLayerShellQtInterface.so.6"):
-        tree.library(libs, name, plasma)
-    tree.library(libs, "libstdc++.so.6", "6.0.33", defines=["GLIBCXX_3.4", "GLIBCXX_3.4.33"])
-    tree.library(libs, "libei.so.1", "1.6.0")
-    tree.library(libs, "libpulse-simple.so.0", "0.1.1")
-    tree.library(libs, "libcec.so.6", "6.0.2")
+        tree.library(libs, name, plasma, machine=machine)
+    tree.library(libs, "libstdc++.so.6", "6.0.33", defines=["GLIBCXX_3.4", "GLIBCXX_3.4.33"], machine=machine)
+    tree.library(libs, "libei.so.1", "1.6.0", machine=machine)
+    tree.library(libs, "libpulse-simple.so.0", "0.1.1", machine=machine)
+    tree.library(libs, "libcec.so.6", "6.0.2", machine=machine)
     for name in ("plasmashell", "kwin_wayland"):
-        tree.file(f"{bin}/{name}", elf(interpreter=loader, needed=["libQt6Core.so.6"]), 0o755)
+        tree.file(f"{bin}/{name}", elf(machine, interpreter=loader, needed=["libQt6Core.so.6"]), 0o755)
     # Qt's own modules carry no version, and LayerShellQt's plugin no note of its Qt.
     note = qt_note(6, int(qt.split(".")[1]))
     for uri in ("QtMultimedia", "QtQuick"):
@@ -355,7 +356,9 @@ def python(tree: Tree, version: str, loader: str, path: str = "", stdlib: str = 
     tree.file(f"{stdlib}/EXTERNALLY-MANAGED")
 
 
-def tools(tree: Tree, *leave: str, pipewire: str = "1.6.0", flatpak: str = "1.16.1") -> None:
+def tools(
+    tree: Tree, *leave: str, pipewire: str = "1.6.0", flatpak: str = "1.16.1", arch: str = "x86_64"
+) -> None:
     """The programs the components call, without the ones named in `leave`."""
     names = [
         *(
@@ -381,7 +384,7 @@ def tools(tree: Tree, *leave: str, pipewire: str = "1.6.0", flatpak: str = "1.16
             "/usr/bin/flatpak",
             {
                 "--version": f"Flatpak {flatpak}",
-                "--default-arch": "x86_64",
+                "--default-arch": arch,
                 "remotes --columns=name,url": flathub,
                 "remotes --user --columns=name,url": flathub,
             },
@@ -489,6 +492,41 @@ def fedora(root: Path) -> dict[str, str]:
     tree.file("/sys/fs/selinux/enforce", "1")
     tree.file("/proc/self/attr/current", "unconfined_u:unconfined_r:unconfined_t:s0\0")
     os_release(tree, ID="fedora", VERSION_ID="45", VARIANT_ID="kde", PRETTY_NAME="Fedora Linux 45")
+    return environment(tree)
+
+
+def fedora_arm(root: Path) -> dict[str, str]:
+    """Fedora 45 on aarch64 with Plasma Bigscreen running, as it is after its packages and before
+    the suite's printed root steps: no qml program, compiler, Python headers or PipeWire tools, and no
+    KDE Bigscreen UI. Agrees with a probe report made on such a system (1 January 2027)."""
+    tree = Tree(root)
+    libs, qml, loader = "/usr/lib64", "/usr/lib64/qt6/qml", "/lib/ld-linux-aarch64.so.1"
+    tree.folder(libs, "/usr/lib")
+    tree.link("/lib", "usr/lib")
+    tree.link("/lib64", "usr/lib64")
+    tree.library(libs, "libc.so.6", machine=ARM, defines=["GLIBC_2.17", "GLIBC_2.44"])
+    tree.file("/usr/lib/ld-linux-aarch64.so.1", elf(machine=ARM), 0o755)
+    python(tree, "3.15", loader, stdlib="/usr/lib64/python3.15", machine=ARM, needed=["libc.so.6"])
+    for path in ("/usr/include/python3.15/Python.h", "/usr/include/stdio.h", "/usr/include/linux/input.h"):
+        tree.remove(path)
+    desktop(tree, libs, qml, qt="6.12.1", kf="6.33.0", tag="Qt_6.12_PRIVATE_API", loader=loader, machine=ARM)
+    tree.remove(f"{qml}/org/kde/bigscreen/ui/qmldir")
+    qtpaths(tree, "/usr/bin/qtpaths6", qml, libs, qt="6.12.1")
+    bigscreen(tree)
+    absent = ("qml6", "qdbus6", "pw-dump", "pw-record", "pw-play", "mpv", "ffmpeg", "cmake", "cc", "c++")
+    tools(tree, *absent, pipewire="1.6.12", flatpak="1.18.6", arch="aarch64")
+    tree.tools("/usr/bin", "qdbus-qt6", "dnf", "dnf5")
+    devices(tree)
+    portals(tree)
+    systemd(tree, running(tree))
+    session = "/usr/share/wayland-sessions/plasma-bigscreen-wayland.desktop"
+    tree.tool("/usr/bin/rpm", {f"-qf {session}": "plasma-bigscreen-6.8.4-2.fc45.aarch64"})
+    tree.file("/usr/sbin/usermod", "", 0o755)
+    tree.file("/sys/fs/selinux/enforce", "1")
+    tree.file("/proc/self/attr/current", "unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023\0")
+    os_release(
+        tree, ID="fedora", VERSION_ID="45", VARIANT_ID="cloud", PRETTY_NAME="Fedora Linux 45 (Cloud Edition)"
+    )
     return environment(tree)
 
 
@@ -627,6 +665,8 @@ def unknown(root: Path) -> dict[str, str]:
 
 
 ALL = {f.__name__: f for f in (neon, fedora, alpine, void, nixos, custom_prefix, unknown)}
+# Of another processor than the others.
+EVERY = {**ALL, fedora_arm.__name__: fedora_arm}
 
 
 def look(name: str) -> dict:
@@ -634,6 +674,6 @@ def look(name: str) -> dict:
     # A socket's path may have 108 bytes, so not pytest's long folder.
     with tempfile.TemporaryDirectory(prefix="probe-", dir="/tmp") as folder:
         root = Path(folder).resolve()
-        environ = ALL[name](root)
+        environ = EVERY[name](root)
         with session_bus(Tree(root)):
             return report(environ)

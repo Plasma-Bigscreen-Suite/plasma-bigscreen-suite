@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import getpass
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
 
 from . import __version__, advice, apps, bigscreen_ui, programs, selfupdate, services, state
@@ -20,12 +21,37 @@ from .components import COMPONENTS, Component, remote_root_steps
 from .context import Context
 from .fetch import FetchError, IntegrityError
 from .findings import Findings
-from .paths import TIMER
+from .paths import NAME, TIMER
+from .probe import value
+from .requirements import Verdict
 from .selection import Selection, choose
 from .versions import newer
 
+NOTHING_OFF: Mapping[str, str] = {}
 
-def plan(ctx: Context, chosen: Selection, auto_update: bool) -> None:
+
+def switched_off(ctx: Context, components: list[Component]) -> dict[str, str]:
+    """The automatic updates an earlier installation has and somebody switched off, with what
+    switches each on again: {repository: how}. They stay off (docs/contracts.md, section 20)."""
+    before, found = services.previous(ctx) or ctx.services, {}
+    for component in components:
+        if component.installed(ctx.paths) is None:
+            continue
+        timer = before.unit(component.timer)
+        enable = ctx.services.command("enable", component.timer)
+        if component.key == "bridge" and not component.automatic(ctx.paths, timer):
+            config = component.config(ctx.paths) / "config.json"
+            found[component.repo] = f'"update": {{"auto": true}} in {config}, then {enable}'
+        elif timer.off:
+            found[component.repo] = enable
+    # One that could not be enabled was not switched off: that is tried again.
+    failed = state.read(ctx.paths.state / "install.json").get("auto_update_failed") is True
+    if before.unit(TIMER).off and not failed:
+        found[NAME] = ctx.services.command("enable", TIMER)
+    return found
+
+
+def plan(ctx: Context, chosen: Selection, auto_update: bool, off: Mapping[str, str] = NOTHING_OFF) -> None:
     pins = ctx.versions.repositories
     ctx.out(f"Plasma Bigscreen Suite {__version__}: installing for {getpass.getuser()}, without root.")
     for component in chosen.components:
@@ -35,7 +61,12 @@ def plan(ctx: Context, chosen: Selection, auto_update: bool) -> None:
     for app in chosen.apps:
         ctx.out(f"  {app.plan(ctx)}")
     ctx.out(f"  the suite's command in {ctx.paths.suite}, and {TIMER}")
-    if auto_update:
+    if off:
+        ctx.out(f"Automatic updates: on, but off where they were switched off before: {', '.join(off)}.")
+        ctx.out("To switch them on again:")
+        for how in off.values():
+            ctx.out(f"    {how}")
+    elif auto_update:
         ctx.out("Automatic updates: on (each component's own nightly update, and the suite's).")
     else:
         ctx.out("Automatic updates: off (--no-auto-update): no component's timer and not the suite's.")
@@ -172,11 +203,31 @@ def next_steps(ctx: Context, installed: list[str]) -> None:
         ctx.out(f'{ctx.paths.bin} is not on PATH; add it: export PATH="{ctx.paths.bin}:$PATH"')
 
 
-def _refused(ctx: Context, chosen: Selection, item: Component | apps.App, have: bool) -> str:
+def _coming(ctx: Context, component: Component) -> str:
+    """The release that is there when `component` has been installed: never an older one."""
+    have, pin = component.installed(ctx.paths), ctx.versions.repositories[component.repo]
+    if have is None or (have != "unknown" and newer(pin.version, have)):
+        return pin.version
+    return have
+
+
+def _no_build(ctx: Context, app: apps.App, judged: Verdict) -> str:
+    """Says so and is "failed" when the application's release has nothing for this processor; "" to go
+    on. Not only advice: asking Flatpak for it can only fail."""
+    if all(unmet.code != "app.no-bundle" for unmet in judged.unmet):
+        return ""
+    machine = value(ctx.facts(), "cpu.machine")
+    ctx.out(f"{app.key}: not installed: there is no build of it for {machine}; nothing was downloaded")
+    return "failed"
+
+
+def _refused(
+    ctx: Context, chosen: Selection, item: Component | apps.App, have: bool, version: str | None = None
+) -> str:
     """Why `item` is not installed on a system that cannot run it: a failure when it was asked for
     by name, else only left out; "" to go on (always, unless enforcement is on)."""
     name = item.key if isinstance(item, apps.App) else item.repo
-    if not advice.refused(ctx, item.repo, name, have):
+    if not advice.refused(ctx, item.repo, name, have, version):
         return ""
     return "failed" if item.repo in chosen.named else advice.NOT_HERE
 
@@ -193,7 +244,8 @@ def install(
     status 0, or 1 when anything failed."""
     chosen = choose(only, apps_wanted, everything)
     ctx.services = services.settle(ctx)
-    plan(ctx, chosen, auto_update)
+    off = switched_off(ctx, chosen.components) if auto_update else {}
+    plan(ctx, chosen, auto_update, off)
     with ctx.locked():
         have = selfupdate.installed(ctx)
         if program is not None and have is not None and newer(have, __version__):
@@ -212,14 +264,14 @@ def install(
         results, verdicts, made = {}, {}, {}
         for component in chosen.components:
             have = component.installed(ctx.paths) is not None
-            verdicts[component.repo] = advice.judge(ctx, component.repo, have)
+            version = _coming(ctx, component)
+            verdicts[component.repo] = advice.judge(ctx, component.repo, have, version)
             moving = have and settings is not None
-            # Moving is no reason to turn on what was turned off.
-            automatic = auto_update and (settings or {}).get(component.timer, True)
+            # Neither moving nor installing again is a reason to turn on what was turned off.
+            automatic = auto_update and component.repo not in off
+            automatic = automatic and (settings or {}).get(component.timer, True)
             again = have and component.repo in failed
-            if again and not ctx.services.unit(component.timer).missing:
-                automatic = auto_update and ctx.services.auto_update_enabled(component)
-            result = _refused(ctx, chosen, component, have) or install_component(
+            result = _refused(ctx, chosen, component, have, version) or install_component(
                 ctx, component, automatic, moving, made, again
             )
             if result == advice.NOT_HERE and (component.repo in chosen.named or not ctx.enforce):
@@ -227,18 +279,26 @@ def install(
             results[component.repo] = result
         for app in chosen.apps:
             have = app.installed(ctx) is not None
-            verdicts[app.repo] = advice.judge(ctx, app.repo, have)
-            results[app.key] = _refused(ctx, chosen, app, have) or app.install(ctx, auto_update)
-        units = ctx.services.install_suite(auto_update)
+            judged = verdicts[app.repo] = advice.judge(ctx, app.repo, have)
+            results[app.key] = (
+                _refused(ctx, chosen, app, have)
+                or ("" if have else _no_build(ctx, app, judged))
+                or app.install(ctx, auto_update)
+            )
+        nightly = auto_update and NAME not in off and (settings or {}).get(TIMER, True)
+        units = ctx.services.install_suite(nightly)
         record = state.read(ctx.paths.state / "install.json")
-        judged = advice.record(ctx, verdicts)
-        record["verdicts"] = {**state.part(record, "verdicts", dict), **judged["verdicts"]}
+        record.pop("auto_update_failed", None)
+        if nightly and not units:
+            record["auto_update_failed"] = True
+        kept = advice.record(ctx, verdicts)
+        record["verdicts"] = {**state.part(record, "verdicts", dict), **kept["verdicts"]}
         record["programs"] = {**state.part(record, "programs", dict), **made}
-        record["probe"] = judged["probe"]
+        record["probe"] = kept["probe"]
         record["service_backend"] = ctx.services.name
         if services.VARIABLE in ctx.system.environ:
             record["service_backend_asked"] = services.asked(ctx)
-        record.update(at=state.now(), auto_update=auto_update, suite=__version__)
+        record.update(at=state.now(), auto_update=nightly, suite=__version__)
         record["results"] = {**state.part(record, "results", dict), **results}
         # The applications the suite installed: a plain `uninstall` removes these and no others.
         now = {a.key for a in chosen.apps if results[a.key] == apps.INSTALLED}

@@ -1698,6 +1698,13 @@ none, and is reported once as `suite.advice-failed`.
 - No condition may read `packaging.*`. A declaration that does is refused.
 - `unknown`: `assume` (the default: a fact nobody could read counts as met, and the verdict names
   it) or `require`. `when`: `always` (the default) or `install` (not asked once it is installed).
+- `fixed_in` (optional, a release such as `0.10.1`): the first release of the component that no longer
+  needs this. The requirement is not asked of that release or a newer one, so it ends by itself when
+  the tested set or the installed release gets there. The release compared is the installed one; for
+  a component that is not installed the tested one; during `install` the one that will be there
+  afterwards. When it cannot be told, the requirement stays. A requirement that is a defect of a
+  component's releases has `fixed_in` as soon as a release without it exists. A release of the suite
+  that does not know the key ignores it, and asks the requirement of every release.
 - `remedy.kind`: `package` and `build` (with `capabilities`, section 17), `system-update`,
   `root-step` (with `step`; still to be done by root, so it never changes the verdict), `text`.
   `package` may have two lists of lines: `first`, printed before the packages (a better way than
@@ -1716,12 +1723,15 @@ component's verdict:
 **Advice first.** The last two columns hold with `BIGSCREEN_SUITE_ENFORCE=1`; `true`, `yes` and `on`
 say the same, in any case. With anything else (unset, empty, `0`, `false`, `no`, `off`, or a word
 not named here), the default for now, verdicts are printed and change nothing: everything is
-installed and updated as before, and `doctor` keeps its exit status.
+installed and updated as before, and `doctor` keeps its exit status. One thing is not advice: an
+application whose release has nothing for this processor (`app.no-bundle`) is never asked of Flatpak.
+It fails with that reason, before anything is downloaded or a remote is added.
 
 **What was decided is kept.** `install` writes to `~/.local/share/bigscreen-suite/state/install.json`,
 beside what was always there: `verdicts` (for each component and application the `state`, the ids of
 the `unmet` requirements, and the `plan`), `probe` (its `version` and the values of the `facts` the
-verdicts were made from), `programs` (for each component with compiled programs the `version`, `from`:
+verdicts were made from), `auto_update_failed` (only when the suite's timer could not be enabled, so
+that the next `install` tries again), `programs` (for each component with compiled programs the `version`, `from`:
 `prebuilt` or `build`, and the codes of the builds `refused`) and `service_backend` (section 19). A
 reader treats a key it does not find as unknown: older releases wrote none of them, and ignore them.
 
@@ -1828,7 +1838,7 @@ Additive within version 1. What a remedy asks for is a **capability**, not a pac
 `cxx-compiler`, `cmake`, `git`,
 `gettext`, `extra-cmake-modules`, `qt6-base-dev`, `qt6-declarative-dev`, `qt6-multimedia`,
 `qt6-multimedia-dev`, `qt6-wayland`, `qt6-wayland-dev`, `layer-shell-qt`, `layer-shell-qt-dev`,
-`qml-runner`, `cec-client`, `kscreen-doctor`, `wireplumber`, `pipewire-tools`, `flatpak`,
+`qml-runner`, `bigscreen-ui`, `cec-client`, `kscreen-doctor`, `wireplumber`, `pipewire-tools`, `flatpak`,
 `plasma-bigscreen`, `kf6-kirigami`, `kf6-kirigami-dev`, `kf6-ki18n`, `kf6-ki18n-dev`,
 `kf6-kcolorscheme`, `kf6-kcolorscheme-dev`, `kf6-kcoreaddons`, `kf6-kcoreaddons-dev`,
 `kf6-kconfig`.
@@ -2014,6 +2024,13 @@ Additive within version 1. Everything that shows or changes the setting goes thr
 - From outside: `bigscreen-suite service auto-update plasma-glance-update.timer` prints `on` or `off`;
   with `on` or `off` after it, it sets it.
 - `--no-auto-update` is `set_auto_update(false)`. The bridge keeps its own `update.auto`.
+- **Once off, it stays off**, whether it was switched off with `--no-auto-update`, in the component's
+  settings, or by disabling (or masking) its timer. Installing again without the option, installing a
+  newer tested release over an older one, an update, a rollback, moving to another backend and the
+  suite's nightly look at the timers leave it off; `install` names what is off and how to switch it
+  on. Only a first install without the option, and somebody switching it on, turn it on. The suite's own
+  timer follows the same rule. A component's installer that is run for such a component is given
+  `--no-auto-update`.
 
 ## 21. One probe, copied
 

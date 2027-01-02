@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from ..components import COMPONENTS, Component
+from ..paths import TIMER
 from ..system import Unit
 from . import control, logs, running, session
 from . import spec as specs
@@ -306,7 +307,7 @@ class Stored(Backend):
         )
 
     def leave(self) -> dict[str, bool]:
-        ours = {component.timer for component in COMPONENTS}
+        ours = {TIMER, *(component.timer for component in COMPONENTS)}
         on = {
             spec.timer: self.store.enabled(spec.timer)
             for spec in self.store.specs().values()

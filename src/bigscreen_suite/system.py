@@ -31,6 +31,11 @@ class Unit:
     def enabled(self) -> bool:
         return self.file in ("enabled", "enabled-runtime", "linked")
 
+    @property
+    def off(self) -> bool:
+        """Installed and switched off. One that is missing or cannot be asked about is neither."""
+        return self.load == "masked" or self.file in ("disabled", "masked")
+
 
 BRIDGE = ("org.bigscreen.Bridge", "/org/bigscreen/Bridge")
 STATUS = "org.bigscreen.Bridge.Status"

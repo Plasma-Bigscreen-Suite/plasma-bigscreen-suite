@@ -112,3 +112,15 @@ def test_what_a_stopped_command_downloaded_is_removed_by_the_next(tmp_path, rele
     release_server.latest.pop("plasma-bigscreen-suite")
     assert subprocess.run(maintain, env=env, stdout=subprocess.DEVNULL, check=False).returncode == 1
     assert not downloads.exists() or list(downloads.iterdir()) == []
+
+
+def test_what_is_said_comes_before_what_an_installer_prints_then():
+    """Into a pipe or a file, Python keeps its lines back while the installers write theirs."""
+    code = (
+        "import os, subprocess\nfrom bigscreen_suite.context import Context\n"
+        "ctx = Context.from_environment(os.environ)\nctx.out('first')\n"
+        "subprocess.run(['echo', 'second'])\nctx.out('third')\n"
+    )
+    env = {**os.environ, "PYTHONPATH": str(Path(cli.__file__).parents[1])}
+    done = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True)
+    assert done.stdout.split() == ["first", "second", "third"]

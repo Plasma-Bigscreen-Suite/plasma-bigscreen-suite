@@ -180,6 +180,30 @@ def test_a_life_on_each_backend(tv, name):
     assert list((tv.root / "service").iterdir()) == []
 
 
+@pytest.mark.parametrize("name", ["systemd-user", *OTHERS])
+def test_updates_that_were_switched_off_stay_off(tv, name):
+    tv.on(name)
+    timer, suite = "plasma-glance-update.timer", "bigscreen-suite-update.timer"
+    assert run(tv, "install", "--only", "glance") == 0
+    assert run(tv, "service", "auto-update", timer, "off") == 0
+    assert tv.ctx.services.disable(suite) == 0
+    tv.release("1.1.0")
+    assert run(tv, "install", "--only", "glance,remote") == 0
+    assert BY_KEY["glance"].installed(tv.ctx.paths) == "1.1.0"
+    assert units(tv, "plasma-glance") == ("active", False)
+    assert units(tv, "bigscreen-remote") == ("active", True), "a first install has them on"
+    assert not tv.ctx.services.unit(suite).enabled
+    # One that does not stay up and goes back changes nothing about it either.
+    (tv.root / "systemd/broken").write_text("plasma-glance 1.2.0\n")
+    tv.release("1.2.0")
+    run(tv, "install", "--only", "glance")
+    assert not tv.ctx.services.unit(timer).enabled
+    assert run(tv, "service", "auto-update", timer, "on") == 0
+    tv.release("1.3.0")
+    assert run(tv, "install", "--only", "glance") == 0
+    assert tv.ctx.services.unit(timer).enabled
+
+
 @pytest.mark.parametrize("name", OTHERS)
 def test_an_upgrade_that_does_not_stay_up_goes_back(tv, name):
     tv.on(name)
@@ -224,6 +248,7 @@ def test_moving_from_one_backend_to_another(tv, before, after):
     tv.on(before)
     assert run(tv, "install", "--only", "glance,remote") == 0
     assert run(tv, "service", "auto-update", "bigscreen-remote-update.timer", "off") == 0
+    assert tv.ctx.services.disable("bigscreen-suite-update.timer") == 0
     old = tv.ctx.services
 
     tv.on(after)
@@ -238,6 +263,7 @@ def test_moving_from_one_backend_to_another(tv, before, after):
     now = tv.ctx.services
     assert now.auto_update_enabled(BY_KEY["glance"])
     assert not now.auto_update_enabled(BY_KEY["remote"])
+    assert not now.unit("bigscreen-suite-update.timer").enabled
     assert [now.unit(f"{repo}.service").active for repo in ("plasma-glance", "bigscreen-remote")] == [
         "active"
     ] * 2

@@ -1024,7 +1024,11 @@ def test_systemd_that_is_gone_is_read_from_its_links(tv):
     tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"] = "show enable disable daemon-reload"
     on = tv.ctx.services.leave()
     del tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"]
-    assert on == {"plasma-glance-update.timer": True, "bigscreen-remote-update.timer": False}
+    assert on == {
+        "plasma-glance-update.timer": True,
+        "bigscreen-remote-update.timer": False,
+        "bigscreen-suite-update.timer": False,
+    }
     assert [path.name for path in wants.iterdir()] == ["mine.timer"], "the owner's own"
 
 

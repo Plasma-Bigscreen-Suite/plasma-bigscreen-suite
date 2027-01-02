@@ -52,13 +52,17 @@ def test_the_settings_leave_a_slow_mirror_and_then_take_one():
             r"download.connect_timeout = 10\n",
         ),
         # apt-transport-http(1) and apt.conf(5). Dl-Limit there is a maximum.
-        ("apt", r'Acquire::http::Timeout "10";\nAcquire::https::Timeout "10";\nAcquire::Retries "0";\n'),
+        ("apt", r'Acquire::http::Timeout "10";\nAcquire::https::Timeout "10";\n'),
         ("apk", "timeout 10"),  # apk(8)
     ],
 )
 def test_the_others_leave_a_silent_mirror_and_then_wait_as_they_always_did(manager, settings):
     assert written_by("strict", manager) == settings
-    assert written_by("patient", manager) in ("", r"[main]\n", r'Acquire::Retries "0";\n')
+    assert written_by("patient", manager) in (
+        "",
+        r"[main]\n",
+        r'Acquire::Retries "0";\n#clear DPkg::Pre-Install-Pkgs;\n',
+    )
 
 
 def test_the_bootstraps_write_the_same_settings_for_dnf():

@@ -170,7 +170,8 @@ strict() {
             printf 'download.connect_timeout = 10\n'
             ;;
         apt)
-            printf 'Acquire::http::Timeout "10";\nAcquire::https::Timeout "10";\nAcquire::Retries "0";\n'
+            printf 'Acquire::http::Timeout "10";\nAcquire::https::Timeout "10";\n'
+            patient
             ;;
         pacman | xbps) echo strict ;;  # they have no such settings
     esac
@@ -181,7 +182,9 @@ patient() {
     case $manager in
         dnf) printf '[main]\nmax_parallel_downloads=10\n' ;;
         zypper) printf '[main]\n' ;;
-        apt) printf 'Acquire::Retries "0";\n' ;;  # of all mirrors; the next attempt is one
+        # A retry asks every mirror again, as the next attempt does. The list that is cleared has only
+        # the questions debconf would ask beforehand, 10 seconds for nothing without someone to answer.
+        apt) printf 'Acquire::Retries "0";\n#clear DPkg::Pre-Install-Pkgs;\n' ;;
     esac
 }
 

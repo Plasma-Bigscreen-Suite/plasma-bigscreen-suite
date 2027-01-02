@@ -13,7 +13,10 @@ SLOW = (
     "[Operation too slow. Less than 204800 bytes/sec transferred the last 10 seconds]"
 )
 # All the script runs; the system the tests run on has a package manager of its own.
-TOOLS = "sh cat date grep mkdir mktemp rm sed sleep sort tee timeout touch uniq".split()
+TOOLS = (
+    *("sh", "cat", "date", "grep", "mkdir", "mktemp", "rm", "sed"),
+    *("sleep", "sort", "tee", "timeout", "touch", "uniq"),
+)
 PROGRAMS = {"apt": "apt-get", "xbps": "xbps-install"}
 DOWNLOADS = {
     "dnf": "*--downloadonly*",
@@ -183,7 +186,8 @@ def test_a_failed_installation_fails(run, install, manager):
         (
             "apk",
             [
-                "--cache-dir /var/cache/apk --cache-packages --cache-max-age 0 cache download --add-dependencies a b",
+                "--cache-dir /var/cache/apk --cache-packages --cache-max-age 0 "
+                "cache download --add-dependencies a b",
                 "--cache-dir /var/cache/apk --cache-packages add a b",
             ],
         ),
@@ -267,7 +271,7 @@ def test_the_others_take_a_slow_mirror_when_there_is_no_faster_one(run, tmp_path
 
 @pytest.mark.parametrize("manager", OTHERS)
 def test_without_a_working_mirror_it_fails_and_names_each(run, manager):
-    done, calls = run("exit 1", manager=manager)
+    done, _ = run("exit 1", manager=manager)
     assert done.returncode == 1
     assert "could not be downloaded in 4 attempts" in done.stderr
     named = done.stderr.split("by mirror:\n")[1].splitlines()
@@ -285,7 +289,7 @@ def test_the_others_end_in_time_too(run):
 
 def test_an_index_that_does_not_arrive_fails_the_attempt(run, tmp_path):
     """apt-get update alone would only warn and go on with what it had."""
-    done, calls = run(manager="apt", DOWNLOAD=30)
+    done, _ = run(manager="apt")
     assert done.returncode == 0
     program = tmp_path / "bin/apt-get"
     program.write_text(f'#!/bin/sh\necho "$*" >>{tmp_path}/calls\nexit 100\n')

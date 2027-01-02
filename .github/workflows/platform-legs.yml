@@ -12,6 +12,10 @@ on:
         description: The targets, as the matrix output of the shared change-plan or rotation action.
         type: string
         required: true
+      installer:
+        description: The text of tests/platforms/install.sh, for the time before the checkout.
+        type: string
+        required: true
     outputs:
       test-levels:
         description: The test levels this run reported (for report.yml).
@@ -33,29 +37,28 @@ jobs:
       runs-on: ${{ matrix.runs-on }}
       container: ${{ matrix.image }}
       # A mirror can lack for a while what its index already lists, so try again. What dnf is told, and
-      # the end of all its downloads, 25 minutes from now: tests/platforms/dnf-install.sh.
+      # the end of all its downloads, 25 minutes from now, are those of tests/platforms/install.sh, which
+      # the other systems run here as it is.
       bootstrap: |
         if command -v dnf; then
           mkdir -p /etc/dnf/libdnf5.conf.d
           printf '[main]\nminrate=200k\ntimeout=10\nmax_parallel_downloads=10\n' >/etc/dnf/libdnf5.conf.d/90-ci-mirrors.conf
-          echo "$(($(date +%s) + 1500))" >/run/dnf-deadline
-        fi
-        for attempt in 1 2 3 4; do
-          if command -v dnf; then
+          echo "$(($(date +%s) + 1500))" >/run/install-deadline
+          for attempt in 1 2 3 4; do
             if [ "$attempt" = 3 ]; then printf '[main]\nmax_parallel_downloads=10\n' >/etc/dnf/libdnf5.conf.d/90-ci-mirrors.conf; fi
-            left=$(($(cat /run/dnf-deadline) - $(date +%s)))
+            left=$(($(cat /run/install-deadline) - $(date +%s)))
             [ "$left" -gt 0 ] || { echo "No time is left for dnf"; exit 1; }
             timeout -k 10 "$left" dnf install -y --setopt=install_weak_deps=False git python3 bash && exit 0
             dnf clean metadata
-          elif command -v apk; then apk add --no-cache git python3 bash && exit 0
-          elif command -v pacman; then pacman -Syu --noconfirm --needed git python bash && exit 0
-          elif command -v zypper; then
-            zypper --non-interactive install --no-recommends git-core python3 bash tar gzip && exit 0
-          else apt-get update -qq && apt-get install -y --no-install-recommends ca-certificates git python3 && exit 0
-          fi
-          sleep 20
-        done
-        exit 1
+            sleep 20
+          done
+          exit 1
+        elif command -v apk; then set -- git python3 bash
+        elif command -v pacman; then set -- git python bash
+        elif command -v zypper; then set -- git-core python3 bash tar gzip
+        else set -- ca-certificates git python3
+        fi
+        ${{ inputs.installer }}
       setup: python3 tests/platforms/run.py setup "${{ matrix.id }}"
       integration: python3 tests/platforms/run.py test "${{ matrix.id }}"
       # The report fails when this file, a whole life of an installation, left no results.

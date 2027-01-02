@@ -16,7 +16,7 @@ run="qt6-qtmultimedia qt6-qtwayland layer-shell-qt mesa-dri-drivers dejavu-sans-
 tests="dbus-daemon python3.12"
 
 # shellcheck disable=SC2086
-sh "$(dirname "$0")/../../platforms/dnf-install.sh" $build $run $tests
+sh "$(dirname "$0")/../../platforms/install.sh" $build $run $tests
 
 # Without dbus-daemon the tests cannot run at all, so say it here.
 command -v dbus-daemon

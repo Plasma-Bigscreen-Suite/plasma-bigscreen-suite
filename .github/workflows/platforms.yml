@@ -34,6 +34,7 @@ jobs:
       required-results: ${{ steps.select.outputs.required-results }}
       containers: ${{ steps.split.outputs.containers }}
       cross: ${{ steps.split.outputs.cross }}
+      installer: ${{ steps.installer.outputs.script }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,6 +54,14 @@ jobs:
         env:
           MATRIX: ${{ steps.select.outputs.matrix }}
         run: python3 packaging/legs.py >> "$GITHUB_OUTPUT"
+      - name: What installs packages before a container has the checkout
+        id: installer
+        run: |
+          {
+            echo "script<<END_OF_INSTALL_SH"
+            cat tests/platforms/install.sh
+            echo "END_OF_INSTALL_SH"
+          } >> "$GITHUB_OUTPUT"
 
   platforms:
     needs: select
@@ -62,6 +71,7 @@ jobs:
     uses: ./.github/workflows/platform-legs.yml
     with:
       matrix: ${{ needs.select.outputs.containers }}
+      installer: ${{ needs.select.outputs.installer }}
 
   cross:
     needs: select

@@ -28,18 +28,15 @@ jobs:
     env:
       XDG_RUNTIME_DIR: /tmp/xdg-runtime
     steps:
-      - name: Tools from Ubuntu's archive
-        run: |
-          for attempt in 1 2 3 4; do
-            apt-get update &&
-              apt-get install -y --no-install-recommends ca-certificates curl git python3 &&
-              exit 0
-            sleep 20
-          done
-          exit 1
+      # Without git in the image, the checkout is the files only.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The end of these downloads is also that of the archive's packages below.
+      - name: Tools from Ubuntu's archive
+        env:
+          CI_DOWNLOAD_SECONDS: 1800
+        run: sh tests/platforms/install.sh ca-certificates curl git python3
       - name: Reach the KDE neon archive
         run: |
           sh tests/cross/support/setup-neon.sh reach && exit 0

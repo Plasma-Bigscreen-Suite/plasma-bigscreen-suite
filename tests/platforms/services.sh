@@ -20,17 +20,18 @@ packages() {
     case $manager in
         systemd)
             # Together less than the ten minutes the start below waits for systemd.
-            DNF_DOWNLOAD_SECONDS=450 DNF_INSTALL_SECONDS=120 \
-                sh "${here%/*}/dnf-install.sh" systemd systemd-pam dbus-broker sudo python3 curl openssl \
+            CI_DOWNLOAD_SECONDS=450 CI_INSTALL_SECONDS=120 \
+                sh "${here%/*}/install.sh" systemd systemd-pam dbus-broker sudo python3 curl openssl \
                 util-linux git
             ;;
         runit)
-            xbps-install -Syu xbps
-            xbps-install -Syu
-            xbps-install -y python3 runit curl openssl procps-ng shadow git
+            # xbps itself first, as it asks for. The three share the time for the downloads.
+            sh "${here%/*}/install.sh" -u xbps
+            sh "${here%/*}/install.sh" -u
+            sh "${here%/*}/install.sh" python3 runit curl openssl procps-ng shadow git
             ;;
         dinit)
-            apk add --no-cache python dinit curl openssl git
+            sh "${here%/*}/install.sh" python dinit curl openssl git
             ;;
     esac
 }

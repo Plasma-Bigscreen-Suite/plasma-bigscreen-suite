@@ -142,7 +142,7 @@ on Fedora in containers only.
 | --- | --- | --- | --- | --- |
 | `bigscreen-suite` command | partial | 0.12.4, updated from 0.12.3 | verified: `--only`, `--apps`, `--all`, `--no-auto-update`, its own update, uninstalling while the nightly run is busy. partial: `probe`, `doctor` and installing again, which gave some wrong answers, corrected after 0.12.4 | A failing update of the suite; x86_64 |
 | Bigscreen Bridge | partial | 0.16.1, 0.16.2 | verified: installs, runs, `/health`, after logout and reboot, updates, goes back when a release does not start; Bridge Status opens. partial: removal, whose printed steps leave files | A real Home Assistant, pairing, playback |
-| Bigscreen Remote | blocked | 0.11.2 | failed: its service does not start with Python 3.15 (`dbus-next`, below). partial: it runs with Python 3.14, tried with a keyboard. failed: Remote Settings looks for `qml6`, and Fedora's is `qml-qt6` | A real receiver, CEC, suspend |
+| Bigscreen Remote | partial from 0.11.5 | 0.11.2, 0.11.5 | failed: 0.11.2 does not start with Python 3.15 (`dbus-next`, below). verified with 0.11.5, on 2 January 2027: installs with its own line, also over what a failed 0.11.2 left, runs, after a reboot too. verified with test builds of the same code: goes back when a release does not start, Remote Settings opens, keys of a virtual remote | A real receiver, CEC, suspend |
 | Plasma Glance | partial | 0.7.0, 0.8.1 | verified: built from source in 50 seconds, messages, quick menu and settings on screen, update, going back, uninstall | Real screen, cameras, hardware decoding; its prebuilt program |
 | Plasma Ambient | partial | 0.8.0, 0.9.1 | verified: built from source, starts by command and when idle, settings, update, going back, uninstall. partial: an update without a compiler keeps the old release and names a wrong reason | Real screen; its prebuilt program |
 | Plasma Assist | partial from 0.10.1 | 0.10.0, 0.10.1, 0.10.2 | failed: 0.10.0 does not start with Python 3.15, nor does its updater. verified with 0.10.2: installs, runs after a reboot, goes back. partial: one whole voice turn with a stand-in for Home Assistant. failed: an update without a compiler loses the picture on screen | A real microphone, wake word, captions, Home Assistant |
@@ -184,32 +184,20 @@ start an x86_64 program were logged and refused (`binfmt_misc`).
 
 Things to know before trying it:
 
-- **Bigscreen Remote does not work with Fedora's own Python yet**, as of 0.11.2. It uses the library
-  `dbus-next` 0.2.3, which
+- **Bigscreen Remote needs 0.11.5 or newer there.** Older ones use the library `dbus-next` 0.2.3, which
   [cannot be imported on Python 3.15](https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/actions/runs/52811239906):
   it needs `typing.no_type_check_decorator`, which Python 3.15 removed. The probe looks for exactly that,
-  and `doctor --json` reports `blocked` with the code `python.no-dbus-next` on any system whose
-  `python3` lacks it. **Recommended: wait** for a release without the library.
+  and `doctor --json` reports `blocked` with the code `python.no-dbus-next` for such a release on any
+  system whose `python3` lacks it. While the suite's tested release is older than 0.11.5, install Remote
+  with its [own line](install.md#one-component-with-one-line), which brings its latest. That also goes
+  over what a failed install of an older one left.
 
-  Bridge no longer uses it from 0.16.1 on, nor does Assist from 0.10.1 on. Suite 0.13.0 calls these
+  Bridge no longer uses the library from 0.16.1 on, nor does Assist from 0.10.1 on. Suite 0.13.0 calls these
   blocked all the same, as older ones do, and with `BIGSCREEN_SUITE_ENFORCE=1` refuses them. A suite
   that says so for Bridge 0.16.1 or Assist 0.10.1 is too old: update it.
 - **Assist needs 0.10.1 or newer there.** Suite 0.13.0 and newer install 0.10.2 or newer. Over an
   installed 0.10.0, run the suite's `install` again or Assist's
   [own line](install.md#one-component-with-one-line): that release's own updater does not start either.
-- **Workaround for Remote: an older Python beside Fedora's.** Tried in the virtual machine with Remote
-  0.11.2 only. It **changes `python3` for everything this user runs**, not only for the suite.
-
-  1. `sudo dnf install python3.14 python3.14-devel gcc kernel-headers` (the headers and the compiler are
-     for Remote's `evdev` library, which is compiled during the installation).
-  2. Link it: `ln -s /usr/bin/python3.14 ~/.local/bin/python3`. `~/.local/bin` must come first in
-     `PATH` for the whole login, because the nightly updates look for `python3` too.
-  3. Install Remote. If it is there, uninstall it first (its settings stay), since it keeps the Python
-     environment it has. After an install that failed, delete `~/.local/share/bigscreen-remote` instead:
-     its uninstaller is not there yet.
-
-  To undo it, remove the link: `rm ~/.local/bin/python3`. Everything that was installed while the link
-  was there, Bridge and Assist included, stops working then and has to be installed again.
 - **Glance has to be built on the television.** Its prebuilt program needs a private part of Qt
   under the name `Qt_6_PRIVATE_API`; Fedora's Qt calls it `Qt_6.12_PRIVATE_API`. The installer
   notices that the program does not fit and builds from source, for which you need the

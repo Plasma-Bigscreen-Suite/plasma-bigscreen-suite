@@ -45,6 +45,23 @@ class Systemd(Backend):
     def environment(self) -> Mapping[str, str]:
         return {}
 
+    def incomplete(self, component: Component, unfinished: bool = False) -> bool:
+        # Its installer writes the units after the release's files.
+        return self.unit(component.service).load == "not-found"
+
+    def finish(self, component: Component, auto_update: bool) -> bool:
+        """Its units are here: its service is switched on, as its installer does next. No installer
+        masks one, so a masked one is somebody's wish."""
+        service = self.unit(component.service)
+        if service.load == "masked" or (service.enabled and service.active == "active"):
+            return True
+        self.ctx.out(f"{component.repo}: its first install did not end; its service is switched on now.")
+        if self.enable(component.service) == 0:
+            return True
+        logs = self.logs(component.service, 50)
+        self.ctx.out(f"{component.repo}: {component.service} could not be started; see {logs}")
+        return False
+
     def adopt(self, component: Component, auto_update: bool) -> bool:
         return True
 

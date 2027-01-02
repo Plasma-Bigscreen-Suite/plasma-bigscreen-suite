@@ -24,7 +24,11 @@ from bigscreen_remote.adapters.states import BusStates
 from bigscreen_remote.config import load
 from bigscreen_remote.ports import InputEvent
 from bigscreen_remote.router import PRESS, RELEASE, Router
-from dbus_next.aio import MessageBus
+
+try:
+    from dbus_fast.aio import MessageBus  # the remote's own library, from 0.11.5 on
+except ImportError:
+    from dbus_next.aio import MessageBus
 
 
 class Recorder:

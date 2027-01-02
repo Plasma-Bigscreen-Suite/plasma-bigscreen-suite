@@ -182,13 +182,13 @@ def test_the_suites_own_declarations():
 
 def test_what_the_next_release_of_a_component_ends_says_so():
     """A requirement that is a defect of a component names the release without it (`fixed_in`), so that
-    moving the pin ends it. Remote has no such release yet; it must be added when it has."""
+    moving the pin ends it."""
     waits = [
         (name, item.get("fixed_in")) for name, item in everything() if item["code"] == "python.no-dbus-next"
     ]
     assert waits == [
         ("bigscreen-bridge", "0.16.1"),
-        ("bigscreen-remote", None),
+        ("bigscreen-remote", "0.11.5"),
         ("plasma-assist", "0.10.1"),
     ]
 

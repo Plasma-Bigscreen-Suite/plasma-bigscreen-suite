@@ -19,7 +19,7 @@ from .findings import PROBLEM, WARNING, Findings
 from .paths import TIMER
 from .services import Nothing
 from .services.base import WAITING
-from .versions import VERSION
+from .versions import VERSION, newer
 
 
 def _timer(ctx: Context, component: Component, found: Findings) -> None:
@@ -54,10 +54,28 @@ def _timer(ctx: Context, component: Component, found: Findings) -> None:
         )
 
 
+def _left_over(ctx: Context, component: Component, found: Findings) -> None:
+    """What an install that failed or was killed left: files, and no service."""
+    have, pin = component.installed(ctx.paths), ctx.versions.repositories[component.repo].version
+    again = f"bigscreen-suite install --only {component.key}"
+    if VERSION.fullmatch(str(have)) and newer(str(have), pin):
+        again = component.one_line(ctx.versions.organization)  # the suite installs no older release
+    found.add(
+        PROBLEM,
+        component.repo,
+        f"its files are here but {component.service} is not: its installation did not end; ",
+        f"run it again: {again}",
+        code="service.missing",
+        kind="command",
+        fix=[again],
+    )
+
+
 def _service(ctx: Context, component: Component, found: Findings) -> str:
     service = component.service
-    active = ctx.services.unit(service).active
-    start, restart = (ctx.services.command(verb, service) for verb in ("start", "restart"))
+    unit = ctx.services.unit(service)
+    active = unit.active
+    start, restart, enable = (ctx.services.command(verb, service) for verb in ("start", "restart", "enable"))
     if active == "failed":
         found.add(
             PROBLEM,
@@ -67,6 +85,17 @@ def _service(ctx: Context, component: Component, found: Findings) -> str:
             code="service.failed",
             kind="command",
             fix=[restart],
+        )
+    elif unit.off:
+        fix = [f"systemctl --user unmask {service}", enable] if unit.load == "masked" else [enable]
+        found.add(
+            WARNING,
+            component.repo,
+            f"{service} is switched off, so it does not start when you log in (now it is {active}); ",
+            f"to switch it on: {' && '.join(fix)}",
+            code="service.disabled",
+            kind="command",
+            fix=fix,
         )
     elif active not in ("active", WAITING):
         found.add(
@@ -133,15 +162,24 @@ def _number(version: str) -> tuple[int, ...]:
 def _qt(ctx: Context, component: Component, found: Findings) -> None:
     data = component.data(ctx.paths)
     if component.overlay and not (data / component.overlay).exists():
+        # Its installer does nothing for a release that is installed already.
+        only = f"--only {component.key}"
+        fix = [f"bigscreen-suite uninstall {only} && bigscreen-suite install {only}"]
+        after = ""
+        if ctx.services.unit(component.timer).off:
+            fix.append(ctx.services.command("disable", component.timer))
+            after = f"; that switches its updates on, so then: {fix[1]}"
         found.add(
             WARNING,
             component.repo,
             "its overlay is not installed: the release's overlay does not run with this television's Qt ",
             "and could not be built here, so it works by voice without visuals; install cmake, g++ and ",
-            "the Qt 6 and LayerShellQt development packages, then run its installer again",
+            "the Qt 6 and LayerShellQt development packages, then remove it and install it again (its ",
+            f"settings stay): {fix[0]}{after}",
             code="binary.no-overlay",
             feature="visuals",
             kind="build",
+            fix=fix,
         )
     info_file = data / component.build_info
     if not component.build_info or not info_file.exists():
@@ -297,7 +335,9 @@ def diagnose(ctx: Context) -> Findings:
     running: dict[str, str] = {}
     installed = [c for c in COMPONENTS if c.installed(ctx.paths) is not None]
     for component in installed:
-        if ctx.services.name != Nothing.name:
+        if ctx.services.name != Nothing.name and ctx.services.incomplete(component):
+            _left_over(ctx, component, found)
+        elif ctx.services.name != Nothing.name:
             _timer(ctx, component, found)
             running[component.repo] = _service(ctx, component, found)
         _permissions(ctx, component, found)

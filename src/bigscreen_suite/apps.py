@@ -353,7 +353,7 @@ class Overlay(App):
             return NEEDS_ROOT
         if self.installed(ctx) is not None and not ctx.services.unit(self.timer).missing:
             ctx.out(f"{self.key}: its updater is already installed; left as it is ({self.updates}).")
-            return KEPT
+            return KEPT if auto_update or self._updates_off(ctx) else FAILED
         code = self._run(ctx, pin, [], with_updater=True)
         if code is None:
             return FAILED
@@ -366,6 +366,13 @@ class Overlay(App):
         ctx.services.start(self.service)
         ctx.out(f"{self.key}: building it now; see {ctx.services.logs(self.service)}")
         return INSTALLED
+
+    def _updates_off(self, ctx: Context) -> bool:
+        if ctx.services.unit(self.timer).idle or ctx.services.disable(self.timer) == 0:
+            return True
+        disable = ctx.services.command("disable", self.timer)
+        ctx.out(f"{self.key}: {self.timer} could not be switched off; try: {disable}")
+        return False
 
     def _run(self, ctx: Context, pin: Repository, args: list[str], with_updater: bool) -> int | None:
         """Download the release's install.sh (and the updater, which it installs from beside it),

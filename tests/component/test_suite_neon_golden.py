@@ -75,6 +75,8 @@ def without_new_questions(now: list[str], before: list[str]) -> list[str]:
 def live(tmp_path, server, commands) -> list[dict]:
     text = releases.publish_components(server, recorded=True)
     programs.publish(server)
+    # Recorded without a release of the suite; other tests publish some on the server they share.
+    server.latest.pop("plasma-bigscreen-suite", None)
     releases.system_vacuumtube(env := releases.television(tmp_path, server))
     neon = tmp_path / "neon"
     neon.mkdir()

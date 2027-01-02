@@ -97,7 +97,7 @@ def run(tmp_path):
         program.chmod(0o755)
         if manager != "dnf":
             _, path, text, _ = {**IMAGES, **CHIMERA}[image or IMAGE_OF[manager]]
-            (tmp_path / path).parent.mkdir(parents=True)
+            (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
             (tmp_path / path).write_text(text)
         env = {
             "PATH": str(programs),
@@ -267,6 +267,20 @@ def test_the_others_take_a_slow_mirror_when_there_is_no_faster_one(run, tmp_path
     assert attempts == ("1" if manager == "zypper" else "3")
     if manager != "zypper":
         assert "no mirror is fast enough" in done.stdout
+
+
+@pytest.mark.parametrize("manager", ["apk", "pacman"])
+def test_after_a_bootstrap_that_found_no_fast_mirror_the_first_attempt_is_not_cut_short(
+    run, tmp_path, manager
+):
+    settled = {"apk": "etc/apk/config", "pacman": "run/ci-mirrors-settled"}[manager]
+    (tmp_path / settled).parent.mkdir(parents=True)
+    (tmp_path / settled).write_text("")
+    (tmp_path / "etc").mkdir(exist_ok=True)
+    (tmp_path / "etc/ci-mirrors").write_text("http://only.example\n")
+    done, calls = run("exec sleep 3", manager=manager, ATTEMPT=1)
+    assert done.returncode == 0, done.stderr
+    assert len(calls) == 2
 
 
 @pytest.mark.parametrize("manager", OTHERS)

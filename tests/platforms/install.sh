@@ -152,7 +152,7 @@ use_mirrors() {
     esac
 }
 
-# The file with the settings; it also says that they were written.
+# The file with the settings; it also says what an earlier run has settled on.
 case $manager in
     dnf) settings=$root/etc/dnf/libdnf5.conf.d/90-ci-mirrors.conf ;;
     apk) settings=$root/etc/apk/config ;;
@@ -170,8 +170,9 @@ strict() {
             printf 'download.connect_timeout = 10\n'
             ;;
         apt)
-            printf 'Acquire::http::Timeout "10";\nAcquire::https::Timeout "10";\nAcquire::Retries "1";\n'
+            printf 'Acquire::http::Timeout "10";\nAcquire::https::Timeout "10";\nAcquire::Retries "0";\n'
             ;;
+        pacman | xbps) echo strict ;;  # they have no such settings
     esac
 }
 
@@ -180,6 +181,7 @@ patient() {
     case $manager in
         dnf) printf '[main]\nmax_parallel_downloads=10\n' ;;
         zypper) printf '[main]\n' ;;
+        apt) printf 'Acquire::Retries "0";\n' ;;  # of all mirrors; the next attempt is one
     esac
 }
 
@@ -189,6 +191,9 @@ if [ ! -e "$settings" ]; then
     [ "$manager" = dnf ] || known_mirrors >"$mirrors"
     use_mirrors
 fi
+# Whether an earlier run has found no fast mirror.
+slow=
+[ "$(cat "$settings")" != "$(patient)" ] || slow=1
 export CONNECTION_TIMEOUT=10000  # milliseconds; only xbps reads it
 export DEBIAN_FRONTEND=noninteractive
 
@@ -289,9 +294,10 @@ attempt=1
 while
     left=$((end - $(date +%s)))
     [ "$left" -gt 0 ] || failed "$((attempt - 1))"
-    case $manager:$attempt in
-        dnf:* | zypper:[12] | *:4) ;;  # leaves a slow mirror itself, or there is nothing to save for
-        *:3) left=$((left / 2 + 1)) ;;
+    case $manager:$attempt:$slow in
+        # It leaves a slow mirror itself, or there is no attempt to save time for.
+        dnf:* | zypper:*: | *:4:*) ;;
+        *:1) left=$((left / 2 + 1)) ;;
         *) [ "$left" -le "$attempt_seconds" ] || left=$attempt_seconds ;;
     esac
     ! download "$left" "$@"
@@ -304,6 +310,7 @@ do
     if [ "$attempt" = 3 ]; then
         echo "install.sh: no mirror is fast enough, so a slow one will do"
         patient >"$settings"
+        slow=1
     fi
 done
 echo "install.sh: downloaded in $(($(date +%s) - start)) seconds. Downloads given up, by mirror:"

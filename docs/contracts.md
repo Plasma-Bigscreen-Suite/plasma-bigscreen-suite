@@ -828,8 +828,8 @@ differently is said below and in section 14.
 | Glance, fullscreen, `pause_media` absent or `true`, also a silent card (`timer`, `weather`) | take the sound |
 | Glance, fullscreen, `pause_media: false` given explicitly | `Guard` (the sounds mix through PipeWire if they can) |
 | Glance, `tv-controls` fullscreen (focus only), whatever `pause_media` says | `Guard` |
-| Assist, a turn at the television | take the sound at the start of the exchange, held across its follow-ups |
-| Assist, a phone's turn (section 4, "Input from Couchloom Cast") | none: other sound is only turned down; with Assist's `ducking` off and `pause_playback` on, take the sound for a spoken answer alone |
+| Assist, a turn at the television | with `pause_playback` on (the default), take the sound at the start of the exchange, held across its follow-ups |
+| Assist, a phone's turn (section 4, "Input from Couchloom Cast") | none: other sound is only turned down. With Assist's `ducking` off and `pause_playback` on, a `tv` turn takes the sound once its spoken answer is ready, and gives it back when the turn ends. A `silent` turn never does. |
 | Ambient, started by a person's request (`start`) | take the sound |
 | Ambient, started by idle | none (idle already waits for playback) |
 | Couchloom Cast, before any session that makes sound (AirPlay: as it shows up) | take the sound, `resume` from its setting (section 14) |

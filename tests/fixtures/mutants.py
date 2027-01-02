@@ -466,6 +466,24 @@ class SilentTurnShows(AssistModel):
         self.session = state
 
 
+class PhoneTakesTheSound(AssistModel):
+    def open_remote(self, request, send, close):
+        self.asking_bridge = asyncio.ensure_future(self.take_sound("assist_speech"))
+        return super().open_remote(request, send, close)
+
+
+class PhonesAnswerTakesTheSound(AssistModel):
+    """As with `ducking` off, which is not the default."""
+
+    def finish_remote(self, last, outcome):
+        super().finish_remote(last, outcome)
+        if last["type"] == "result":
+            asyncio.get_running_loop().call_later(0.1, self._speak)
+
+    def _speak(self):
+        self.asking_bridge = asyncio.ensure_future(self.take_sound("assist_speech"))
+
+
 class MuteNotReflected(AssistModel):
     def extra_state(self):
         state = super().extra_state()
@@ -1084,6 +1102,18 @@ MUTANTS = {
     "BlamesThePhone": (BlamesThePhone, None, "s4.input.television", "must end with cancelled, tv"),
     "BrokenStreamGoesOn": (BrokenStreamGoesOn, None, "s4.input.stream", "busy must be false"),
     "SilentTurnShows": (SilentTurnShows, None, "s4.input.silent", "changed get_state"),
+    "PhoneTakesTheSound": (
+        PhoneTakesTheSound,
+        None,
+        "assist.phone_takes_no_sound",
+        "before its last object, got ['Begin']",
+    ),
+    "PhonesAnswerTakesTheSound": (
+        PhonesAnswerTakesTheSound,
+        None,
+        "assist.phone_takes_no_sound",
+        "with ducking on the answer",
+    ),
     "BlamesThePhoneLocked": (BlamesThePhone, None, "s9.input-lock", "must end with cancelled, locked"),
 }
 

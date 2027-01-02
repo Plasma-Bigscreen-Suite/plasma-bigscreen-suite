@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import socket
+import time
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -17,8 +18,11 @@ from .. import assist_input as contract
 from ..client import EXECUTE_TIMEOUT, Reply, Target, parse_reply
 from ..registry import EXPIRY_WINDOW, QUIET_WINDOW, ContractViolation, Skipped, check, expect
 from .common import expect_code, expect_ok, fresh_id, quiet
+from .takeover import openings, prepare
 
 ANSWER_WINDOW = 15.0  # a typed request is answered, or fails with an error
+SPEECH_WINDOW = 30.0  # the answer has been spoken, or shown for as long as it takes to read
+SPOKEN = 30  # sound frames of 20 ms: longer than a brush of the button
 
 HOLD = {
     "input": "audio",
@@ -43,6 +47,7 @@ class Stream:
         self.reply = reply
         self.reader = reader
         self.writer = writer
+        self.heard = 0.0  # when the last object came
         self._frames = contract.Frames()
         self._waiting: list[tuple[int, Any]] = []
 
@@ -62,6 +67,7 @@ class Stream:
             except contract.BadFrame as error:
                 raise ContractViolation(f"Assist sent {error}") from None
         kind, value = self._waiting.pop(0)
+        self.heard = time.monotonic()
         expect(kind == contract.JSON, "Assist sends only JSON frames")
         problem = contract.event_problem(value)
         expect(problem is None, f"Assist sent an object that breaks the contract: {problem}")
@@ -130,9 +136,17 @@ async def remote_input(target: Target) -> dict[str, Any]:
 @contextlib.asynccontextmanager
 async def caster(target: Target, connected: bool = True) -> AsyncIterator[MessageBus]:
     """A connection that owns org.bigscreen.Cast, or Skipped when no turn could be tried."""
-    state = await remote_input(target)
-    if connected and not (state["audio"] and state["text"]):
-        raise Skipped("Assist has no Home Assistant here, so no turn could start")
+    await remote_input(target)
+
+    async def ready() -> bool:
+        return (await target.state())["ready"]
+
+    if connected:
+        with contextlib.suppress(ContractViolation):  # the first check may come while Assist starts
+            await target.wait_for(ready, EXPIRY_WINDOW, "")
+        state = await remote_input(target)
+        if not (state["audio"] and state["text"]):
+            raise Skipped("Assist has no Home Assistant here, so no turn could start")
     bus = await target.peers()  # type: ignore[misc]
     try:
         if await bus.request_name(contract.CALLER, NameFlag.DO_NOT_QUEUE) != RequestNameReply.PRIMARY_OWNER:
@@ -328,6 +342,42 @@ async def input_silent(target: Target) -> None:
         await busy(target, False, "after the turn")
         await asyncio.sleep(QUIET_WINDOW)
         expect(not target.signals.properties, f"a silent turn changed {target.signals.properties}")
+
+
+async def _answered(target: Target, bus: MessageBus, request: dict[str, Any]) -> tuple[str, float]:
+    """Run a turn to the last object on its stream: which one that was, and when it came."""
+    stream = await started(target, bus, request)
+    if request["input"] == "audio":
+        for _ in range(SPOKEN):
+            stream.writer.write(contract.frame(contract.AUDIO, bytes(640)))
+            await asyncio.sleep(0.02)
+        stream.send({"type": "end"})
+    last = await stream.last(ANSWER_WINDOW)
+    stream.writer.close()
+    return last["type"], stream.heard
+
+
+@check("assist.phone_takes_no_sound", "5", components=["assist"], needs=["bridge", "peers"])
+async def phone_takes_no_sound(target: Target) -> None:
+    """A phone's turn, spoken or typed, asks the bridge for nothing, also while its answer is spoken."""
+    async with caster(target) as bus:
+        for what, request in (
+            ("a spoken request for the television", HOLD),
+            ("a typed request for the television", {**TEXT, "destination": "tv"}),
+            ("a silent typed request", TEXT),
+        ):
+            await prepare(target)  # from idle, with no call counted yet
+            last, over = await _answered(target, bus, request)
+            await target.call_as_bridge("get_state")  # what Assist asked before this has reached the bridge
+            asked = [call.member for call in openings(target) if call.time <= over]
+            expect(not asked, f"{what} must not ask for the sound before its last object, got {asked}")
+            # Until the answer has been spoken this holds only with `ducking` on. That is the default, and
+            # the kit starts Assist with a fresh configuration.
+            await target.wait_state("idle", timeout=SPEECH_WINDOW)
+            await asyncio.sleep(QUIET_WINDOW)
+            asked = [call.member for call in openings(target)]
+            expect(not asked, f"with ducking on the answer to {what} must not ask for the sound, got {asked}")
+            target.note(f"{what}: {last}")
 
 
 @check("s9.input-lock", "9", components=["assist"], needs=["peers", "lock"])

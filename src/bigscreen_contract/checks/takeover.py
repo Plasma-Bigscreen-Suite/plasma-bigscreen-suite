@@ -43,13 +43,14 @@ async def prepare(target: Target) -> float:
     return time.monotonic()
 
 
-def _openings(target: Target) -> list[Call]:
+def openings(target: Target) -> list[Call]:
+    """The calls that start an interruption."""
     return [c for c in target.bridge.calls if c.member in ("Begin", "Guard")]
 
 
 async def _opened(target: Target, what: str, owner: str, reason: str | None, member: str) -> Call:
     calls = await target.wait_for(
-        lambda: _openings(target), SIGNAL_WINDOW, "no Begin or Guard reached the bridge"
+        lambda: openings(target), SIGNAL_WINDOW, "no Begin or Guard reached the bridge"
     )
     call = calls[0]
     expect(call.member == member, f"{what} must call {member}, not {call.member}")
@@ -134,12 +135,10 @@ async def expect_abandoned(
     target.bridge.on_begin = hold
     starting = asyncio.create_task(target.call(start[0], **start[1]))
     try:
-        await target.wait_for(
-            lambda: _openings(target), SIGNAL_WINDOW, "no Begin or Guard reached the bridge"
-        )
+        await target.wait_for(lambda: openings(target), SIGNAL_WINDOW, "no Begin or Guard reached the bridge")
         since = time.monotonic()
         reply = await target.call(stop[0], **stop[1])
-        waited = _openings(target)[0].replied is not None
+        waited = openings(target)[0].replied is not None
     finally:
         stopped.set()
         await starting  # what it answers after it was stopped is not specified
@@ -152,7 +151,7 @@ async def expect_abandoned(
         return (await target.state())["state"] == quiet
 
     await target.wait_for(is_quiet, SIGNAL_WINDOW, message)
-    await expect_one_end(target, _openings(target)[0])
+    await expect_one_end(target, openings(target)[0])
     expect(await is_quiet(), message)
     late = [at for name, at in await _journal(target) or [] if name == event and at >= since]
     expect(not late, f"a {event} started after the {stop[0]}")
@@ -172,14 +171,14 @@ async def _starts(target: Target, starting: asyncio.Task, command: str) -> Call:
     """The `Begin` of a session that must start, whatever the bridge says; Skipped when none can."""
     message = "no Begin reached the bridge"
     deadline = time.monotonic() + SIGNAL_WINDOW
-    await target.wait_for(lambda: _openings(target) or starting.done(), SIGNAL_WINDOW, message)
+    await target.wait_for(lambda: openings(target) or starting.done(), SIGNAL_WINDOW, message)
     reply = await starting
     if reply.code == "unavailable":
         raise Skipped(f"{command} is unavailable here")
     # The reply may be here before the bridge, on its own connection, has recorded the call.
-    await target.wait_for(lambda: _openings(target), max(0.0, deadline - time.monotonic()), message)
+    await target.wait_for(lambda: openings(target), max(0.0, deadline - time.monotonic()), message)
     expect(reply.ok, f"{command} must go on without the bridge's reply, got {reply.code}")
-    return _openings(target)[0]
+    return openings(target)[0]
 
 
 async def expect_sound(target: Target, value: str | None, when: str, *, stays: bool = False) -> None:
@@ -258,7 +257,7 @@ async def _late_reply(
         call = await _starts(target, starting, start[0])
         deadline = 0.0 if failing else TAKE_DEADLINE
         await asyncio.sleep(max(0.0, call.time + deadline + PAST_DEADLINE - time.monotonic()))
-        expect(len(_openings(target)) == 1, "a second Begin came after the one without a clear answer")
+        expect(len(openings(target)) == 1, "a second Begin came after the one without a clear answer")
         when = "after an unclear error, " if failing else ""
         await expect_untouched(when + "while what asked was still active")
         await expect_sound(target, None, "while the bridge has named no interruption")
@@ -294,5 +293,5 @@ async def expect_one_end(target: Target, call: Call) -> None:
     while time.monotonic() - started < QUIET_WINDOW / 3:
         await target.state()
     expect(len(ends()) == 1, f"exactly one End for {call.id}, got {len(ends())}")
-    opened = len(_openings(target))
+    opened = len(openings(target))
     expect(opened == 1, f"exactly one Begin or Guard, got {opened}")

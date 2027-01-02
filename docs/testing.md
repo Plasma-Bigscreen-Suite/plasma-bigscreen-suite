@@ -224,6 +224,7 @@ Generated with `bigscreen-contract list --markdown`. Sections are those of contr
 | `s4.input.television` | 4 | assist | peers | cancel at the television ends a phone's turn, and the phone is told so. |
 | `s4.input.stream` | 4 | assist | peers | A stream that closes before end, or breaks the frame rules, cancels the turn. |
 | `s4.input.silent` | 4 | assist | peers | A silent turn changes only remote_input.busy, and a typed request is answered on the stream. |
+| `assist.phone_takes_no_sound` | 5 | assist | bridge, peers | A phone's turn, spoken or typed, asks the bridge for nothing, also while its answer is spoken. |
 | `s9.input-lock` | 9 | assist | lock, peers | Locking cancels a phone's turn, and Open while locked is refused. |
 | `g2.show-notification` | 2 | glance | - | show of a notification: an overlay_id, State passive, active describes it. |
 | `g2.content-rules` | 2 | glance | - | Content rules of section 2: types, message length, item and camera counts. |

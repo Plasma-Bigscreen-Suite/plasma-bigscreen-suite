@@ -12,32 +12,18 @@ if [ "${1:-}" = --without-os-release ]; then
     shift
 fi
 
-install() {
-    if command -v apk >/dev/null; then
-        # busybox stays what sh, sha256sum, grep and mktemp are.
-        apk add --no-cache curl openssl dbus flatpak "$@" && apk update
-    elif command -v pacman >/dev/null; then
-        pacman -Syu --noconfirm --needed curl openssl dbus flatpak "$@"
-    elif command -v zypper >/dev/null; then
-        # "-NAME" removes: the image has busybox's version of what a package needs.
-        zypper --non-interactive install --no-recommends -- curl openssl dbus-1-daemon flatpak shadow \
-            util-linux "$@"
-    else
-        apt-get update -qq &&
-            apt-get install -y --no-install-recommends curl openssl dbus-daemon python3-venv flatpak "$@"
-    fi
-}
-
+# "-NAME" removes, with zypper: the image has busybox's version of what a package needs. With apk,
+# busybox stays what sh, sha256sum, grep and mktemp are.
 if command -v dnf >/dev/null; then
-    sh "$(dirname "$0")/dnf-install.sh" util-linux curl openssl dbus-daemon flatpak "$@"
+    set -- util-linux curl openssl dbus-daemon flatpak "$@"
+elif command -v zypper >/dev/null; then
+    set -- curl openssl dbus-1-daemon flatpak shadow util-linux "$@"
+elif command -v apt-get >/dev/null; then
+    set -- curl openssl dbus-daemon python3-venv flatpak "$@"
 else
-    # A mirror can lack for a while what its index already lists, so try again.
-    for attempt in 1 2 3 4; do
-        install "$@" && break
-        [ "$attempt" != 4 ] || exit 1
-        sleep 20
-    done
+    set -- curl openssl dbus flatpak "$@"
 fi
+sh "$(dirname "$0")/install.sh" "$@"
 
 if command -v useradd >/dev/null; then
     useradd --create-home tv

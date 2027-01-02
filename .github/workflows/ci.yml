@@ -70,6 +70,7 @@ jobs:
       required-results: ${{ steps.plan.outputs.required-results }}
       containers: ${{ steps.split.outputs.containers }}
       cross: ${{ steps.split.outputs.cross }}
+      installer: ${{ steps.installer.outputs.script }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -88,6 +89,14 @@ jobs:
         env:
           MATRIX: ${{ steps.plan.outputs.matrix }}
         run: python3 packaging/legs.py >> "$GITHUB_OUTPUT"
+      - name: What installs packages before a container has the checkout
+        id: installer
+        run: |
+          {
+            echo "script<<END_OF_INSTALL_SH"
+            cat tests/platforms/install.sh
+            echo "END_OF_INSTALL_SH"
+          } >> "$GITHUB_OUTPUT"
       - name: Whether platforms.yml tests enough of them a night
         uses: shreyasajj/ci/actions/rotation@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
         with:
@@ -103,6 +112,7 @@ jobs:
     uses: ./.github/workflows/platform-legs.yml
     with:
       matrix: ${{ needs.plan.outputs.containers }}
+      installer: ${{ needs.plan.outputs.installer }}
 
   # The real bridge and components at the releases of versions.toml (the tested set), run together
   # on private buses.
@@ -126,20 +136,15 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Tools a television has
-        run: |
-          # One of the archive's mirrors can lack a package its index already lists (404 for a
-          # few hours after a security update), so try again: the next attempt may reach another.
-          for attempt in 1 2 3 4; do
-            apt-get update -qq &&
-              apt-get install -y -qq --no-install-recommends ca-certificates git curl openssl python3 python3-venv >/dev/null &&
-              exit 0
-            sleep 20
-          done
-          exit 1
+      # Without git in the image, the checkout is the files only.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Together three minutes less than the job has; the rest of it takes one.
+      - name: Tools a television has
+        env:
+          CI_DOWNLOAD_SECONDS: 840
+        run: sh tests/platforms/install.sh ca-certificates git curl openssl python3 python3-venv
       - name: Build the release files
         run: |
           python3 -m venv /opt/build

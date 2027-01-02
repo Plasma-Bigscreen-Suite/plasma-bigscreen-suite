@@ -20,7 +20,8 @@ from dbus_next.service import ServiceInterface, dbus_property, method, signal
 
 from .. import spec
 from ..launch import name_owner
-from .assist_input import InputInterface, RemoteInput
+from .assist_input import RemoteInput
+from .input_service import InputInterface
 from .model import FROM_PERSON, ComponentModel
 
 TESTING_NAME = "org.bigscreen.Testing"

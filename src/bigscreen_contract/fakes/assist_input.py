@@ -1,32 +1,21 @@
 """The fake Assist's side of section 4, "Input from Couchloom Cast": one turn over a passed socket.
 
-`RemoteInput` is the model's part (no I/O: it is given `send` and `close`), `InputInterface` the
-D-Bus adapter. A turn hears nothing: after `end`, or for text, it answers with a fixed text.
+No I/O: it is given `send` and `close`, and `input_service.py` is the D-Bus adapter. A turn hears
+nothing: after `end`, or for text, it answers with a fixed text.
 """
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
-import socket
 from collections.abc import Callable
-from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
-from dbus_next import Message, MessageType
-from dbus_next.aio import MessageBus
-from dbus_next.service import ServiceInterface, method
-
 from .. import assist_input as contract
-from ..launch import name_owner
-from .model import ComponentModel, Refusal, envelope, parse_request
+from .model import ComponentModel, Refusal
 
 ANSWER_AFTER = 0.1  # seconds a turn is processed before its result
 HEARD = "what was said"
 ANSWER = "Fake answer"
-
-_SENDER: ContextVar[str] = ContextVar("sender", default="")
 
 
 @dataclass
@@ -176,60 +165,3 @@ class RemoteInput(ComponentModel):
     def reset(self) -> None:
         self.finish_remote({"type": "cancelled", "reason": "shutdown"}, "cancelled")
         super().reset()
-
-
-class InputInterface(ServiceInterface):
-    """org.bigscreen.Assist.Input."""
-
-    def __init__(self, model: RemoteInput, bus: MessageBus) -> None:
-        super().__init__(contract.INTERFACE)
-        self.model = model
-        self.bus = bus
-        self.tasks: set[asyncio.Task] = set()
-        bus.add_message_handler(self._sender)
-
-    @staticmethod
-    def _sender(message: Message) -> None:
-        if message.message_type == MessageType.METHOD_CALL and message.interface == contract.INTERFACE:
-            _SENDER.set(message.sender)  # the task that carries it out copies this
-
-    @method()
-    async def Open(self, request: "s", stream: "h") -> "s":
-        caller = _SENDER.get()
-        end = socket.socket(fileno=stream)
-        request_id = ""
-        try:
-            request_id, body = parse_request(request)
-            fields = {key: value for key, value in body.items() if key != "id"}
-            trusted = await name_owner(self.bus, contract.CALLER) == caller
-            self.model.check_open(fields, trusted)
-        except Refusal as refusal:
-            end.close()
-            return envelope(request_id, error=refusal)
-        reader, writer = await asyncio.open_connection(sock=end)
-        result = self.model.open_remote(
-            fields, lambda value: writer.write(contract.json_frame(value)), writer.close
-        )
-        task = asyncio.ensure_future(self._read(reader, writer))
-        self.tasks.add(task)
-        task.add_done_callback(self.tasks.discard)
-        return envelope(request_id, result)
-
-    async def _read(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        frames = contract.Frames()
-        broken = False
-        with contextlib.suppress(ConnectionError):
-            while data := await reader.read(4096):
-                try:
-                    for kind, payload in frames.feed(data):
-                        self.model.remote_frame(kind, payload)
-                except contract.BadFrame:
-                    broken = True
-                    break
-        self.model.remote_closed(broken)
-        writer.close()
-
-    def close(self) -> None:
-        self.bus.remove_message_handler(self._sender)
-        for task in self.tasks:
-            task.cancel()

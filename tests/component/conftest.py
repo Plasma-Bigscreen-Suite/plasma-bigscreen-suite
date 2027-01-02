@@ -1,10 +1,11 @@
 import pytest
 
-from bigscreen_contract.bus import PrivateBus
-
 
 @pytest.fixture
 async def private_bus():
+    # Only here: the installer's tests run on a Python that dbus-next does not support.
+    from bigscreen_contract.bus import PrivateBus
+
     async with PrivateBus() as bus:
         yield bus
 

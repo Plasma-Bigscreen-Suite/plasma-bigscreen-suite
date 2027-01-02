@@ -1,0 +1,105 @@
+name: Platforms
+
+# Every system of tests/platforms/matrix.json in turn, a few each night: those pull requests are
+# tested on (.github/ci-plan.toml) and those they are not, such as rolling releases and 64-bit ARM.
+# When each was last tested is kept as the artifact `rotation-state` of this workflow's runs on main;
+# the summary of a run lists them all, with what cannot be tested here and why. The run fails when a
+# target's tests fail or leave no results, and when one has not passed for its `max_age_days`.
+#
+# One target now, on any branch:  gh workflow run platforms.yml -f target=<id>
+on:
+  schedule:
+    - cron: "40 2 * * *"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Id of the only target to test (tests/platforms/matrix.json). Empty tests those whose turn it is.
+        default: ""
+
+permissions: {}
+
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      required-results: ${{ steps.select.outputs.required-results }}
+      containers: ${{ steps.split.outputs.containers }}
+      cross: ${{ steps.split.outputs.cross }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Whose turn it is
+        id: select
+        uses: shreyasajj/ci/actions/rotation@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+        with:
+          command: select
+          targets: tests/platforms/matrix.json
+          # Enough for every target (ci.yml checks it).
+          max-legs: "4"
+          target: ${{ inputs.target }}
+          result-name: ci-tests-integration-{id}-integration
+      - name: The cross-repository tests apart from the others
+        id: split
+        env:
+          MATRIX: ${{ steps.select.outputs.matrix }}
+        run: python3 packaging/legs.py >> "$GITHUB_OUTPUT"
+
+  platforms:
+    needs: select
+    if: needs.select.outputs.containers != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/platform-legs.yml
+    with:
+      matrix: ${{ needs.select.outputs.containers }}
+
+  cross:
+    needs: select
+    if: needs.select.outputs.cross == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/cross.yml
+
+  # Not named `report`: the required check of pull requests is ci.yml's.
+  results:
+    needs: [select, platforms, cross]
+    if: always()
+    permissions:
+      contents: read
+      actions: read
+    uses: shreyasajj/ci/.github/workflows/report.yml@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+    with:
+      needs: ${{ toJSON(needs) }}
+      title: Platforms
+      strict-results: true
+      required-results: ${{ needs.select.outputs.required-results }}
+
+  record:
+    needs: [select, platforms, cross]
+    if: ${{ !cancelled() && needs.select.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: When each target was last tested
+        uses: shreyasajj/ci/actions/rotation@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+        with:
+          command: record
+          targets: tests/platforms/matrix.json
+          planned: ${{ needs.select.outputs.matrix }}
+          result-name: ci-tests-integration-{id}-integration

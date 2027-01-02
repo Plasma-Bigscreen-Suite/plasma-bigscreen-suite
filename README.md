@@ -60,6 +60,7 @@ then stays current: [docs/updates.md](docs/updates.md).
 ```sh
 bigscreen-suite status     # what is installed, running and updating
 bigscreen-suite doctor     # known problems, each with its fix
+bigscreen-suite probe      # what this system has, as the suite sees it
 ```
 
 Settings screens that adopt KDE's Bigscreen UI library need it on the television; the suite does
@@ -86,6 +87,10 @@ not install it, `doctor` and `install` say how to get the pinned commit:
 - [docs/testing.md](docs/testing.md): the contract-test kit and the fake components.
 - [docs/install.md](docs/install.md), [docs/updates.md](docs/updates.md): installing, updating,
   status and problems on a television.
+- [docs/platforms.md](docs/platforms.md): which systems it works on, how that is decided, and what
+  has been tested.
+- [docs/migrating.md](docs/migrating.md): moving a television from KDE neon to Fedora or Nura, and
+  back.
 
 ## Developing against the contracts
 

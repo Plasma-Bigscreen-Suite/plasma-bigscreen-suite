@@ -87,6 +87,9 @@ VacuumTube's timer is turned off.
 | VacuumTube's bridge build | `systemctl --user disable --now vacuumtube-bridge-update.timer` | `... enable --now vacuumtube-bridge-update.timer` |
 | `bigscreen-suite` | `systemctl --user disable --now bigscreen-suite-update.timer` | `systemctl --user enable --now bigscreen-suite-update.timer` |
 
+Without systemd, the same timers are run by the suite ([install.md](install.md#without-systemd)):
+`bigscreen-suite service auto-update <name>-update.timer on|off` in place of the `systemctl` lines.
+
 With a component's timer off, none of its automatic runs happen (not at night, not at session
 start, not on wake, not when idle); its Update now still works. Turning the suite's timer off
 stops only the suite's own update and its look at the timers; the components keep updating.
@@ -111,14 +114,33 @@ Independent component updates can temporarily produce mixed releases. The cross 
 these bounded combinations whenever refs propose newer core components: the current tested set,
 the full proposed set, each changed component advanced alone, and each changed component left at
 its tested release while the others advance. Duplicate sets are removed: one changed component
-runs two sets; all five changed components run at most twelve. Jobs use at most two concurrent
-runners and do not cancel other combinations when one fails.
+runs two sets; all five changed components run at most twelve. The sets after the first two use at
+most four concurrent runners, and a failing set does not stop the others.
 
 The daily tested-set workflow invokes this matrix before proposing pins. Its proposal depends on
 all combinations passing; ordinary CI repeats the current tested set. A manual CI dispatch can
-supply refs to test selected release tags or branches. Each job logs the full resolved commits and
-uses a separate test/coverage artifact ID. Inputs are strictly parsed as repository=ref in Python,
+supply refs to test selected release tags or branches. The plan looks up the commit of every
+distinct ref once, and every set checks out those commits, so a branch or tag that moves during a
+run changes nothing. Each job logs the commits and the seconds each component took to build
+(also in its `files-cross-<set>-integration` artifact) and uses a separate test/coverage artifact
+ID. Inputs are strictly parsed as repository=ref in Python,
 never executed as shell commands. None of these jobs installs into a real television or session.
+
+The jobs build and run the pinned sources in a Fedora 45 container, pinned by digest, that the
+suite prepares itself (`tests/cross/support/setup-fedora.sh`), with Python 3.12 like the
+television. They never run the setup scripts of the component releases: those need the KDE neon
+archive, and an outage there must not stop pull requests, releases or proposals. Lint checks that
+nothing but the `KDE neon (live)` workflow uses neon's servers (`forbid-hosts` in `ci.yml`). That
+workflow runs the same tests on the tested set with the live neon packages, the television's own,
+once a day; nothing waits for it, and it says whether the archive or the tests failed.
+
+Glance and Ambient are compiled once per revision. The tested set runs first, then the proposed
+set; together they hold every revision of the plan, and they hand the built programs to the sets
+after them. Runs on main also keep them in a cache for later runs, when every ref is a release.
+A program is used again only for the same component commit, container image, architecture, C
+library, toolchain and Qt packages, compiler variables, work folder and build recipe, and only
+when its SHA-256 is right; anything else is built, so a run without a cache gives the same result.
+The Python components are installed in every job. Test results are never kept.
 
 This covers the real Bridge, Remote, Glance, Ambient and Assist peers on isolated buses. It does
 not claim every possible subset, Home Assistant version or independently updated Flatpak runtime

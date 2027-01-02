@@ -6,6 +6,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The required report also for a merge queue, should the repository turn one on.
+  merge_group:
   workflow_dispatch:
     inputs:
       refs:
@@ -37,10 +39,76 @@ jobs:
       unit: tests/unit
       component: tests/component
       integration: tests/integration
+      # One job and one setup for the three short ones; each level keeps its own results.
+      combine-levels: lint unit component
+      # No release job uses a cache or another job's files, and only main saves caches.
+      workflow-policy: true
+      # Nothing a pull request, a release or a version proposal waits for may need KDE neon's
+      # servers, nor run the two files that do: the scheduled live workflow and its setup.
+      forbid-hosts: |
+        archive.neon.kde.org
+        origin.archive.neon.kde.org
+        files.kde.org
+        tests/cross/support/setup-neon.sh
+        .github/workflows/neon-live.yml
+      # neon-outage.yml names them to cut them off.
+      forbid-hosts-allow: |
+        tests/cross/support/setup-neon.sh
+        .github/workflows/neon-live.yml
+        .github/workflows/neon-outage.yml
+
+  # Which systems, and whether the cross-repository tests, the changed files need
+  # (.github/ci-plan.toml). It decides about the jobs `cross` and `platforms` only. A run on main, and
+  # one with `refs`, always has `cross` and no other: what is merged was up to date with main, and
+  # platforms.yml tests every system in turn. A manual run without `refs` has all of them.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      required-results: ${{ steps.plan.outputs.required-results }}
+      containers: ${{ steps.split.outputs.containers }}
+      cross: ${{ steps.split.outputs.cross }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: What this change needs
+        id: plan
+        uses: shreyasajj/ci/actions/change-plan@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+        with:
+          targets: tests/platforms/matrix.json
+          mode: ${{ (github.event_name == 'push' || inputs.refs) && 'none' || 'auto' }}
+          force: ${{ (github.event_name == 'push' || inputs.refs) && 'cross-tested' || '' }}
+          check: "true"
+          result-name: ci-tests-integration-{id}-integration
+      - name: The cross-repository tests apart from the others
+        id: split
+        env:
+          MATRIX: ${{ steps.plan.outputs.matrix }}
+        run: python3 packaging/legs.py >> "$GITHUB_OUTPUT"
+      - name: Whether platforms.yml tests enough of them a night
+        uses: shreyasajj/ci/actions/rotation@b8ab506b5bbf7d394793f23da7039e829a164bbc # v1.11.2
+        with:
+          command: check
+          targets: tests/platforms/matrix.json
+          max-legs: "4"
+
+  platforms:
+    needs: plan
+    if: needs.plan.outputs.containers != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/platform-legs.yml
+    with:
+      matrix: ${{ needs.plan.outputs.containers }}
 
   # The real bridge and components at the releases of versions.toml (the tested set), run together
   # on private buses.
   cross:
+    needs: plan
+    if: needs.plan.outputs.cross == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/cross.yml
@@ -60,7 +128,8 @@ jobs:
     steps:
       - name: Tools a television has
         run: |
-          # Tried again for the reason given in cross.yml: a mirror that lacks a package.
+          # One of the archive's mirrors can lack a package its index already lists (404 for a
+          # few hours after a security update), so try again: the next attempt may reach another.
           for attempt in 1 2 3 4; do
             apt-get update -qq &&
               apt-get install -y -qq --no-install-recommends ca-certificates git curl openssl python3 python3-venv >/dev/null &&
@@ -77,11 +146,7 @@ jobs:
           /opt/build/bin/pip install --quiet build
           /opt/build/bin/python packaging/build_release.py --version 0.0.0 --out /opt/dist --wheel
       - name: Check them
-        run: |
-          cd /opt/dist
-          sha256sum -c SHA256SUMS
-          ls bigscreen-suite-0.0.0.pyz get.sh plasma_bigscreen_suite-0.0.0-py3-none-any.whl
-          test "$(python3 bigscreen-suite-0.0.0.pyz health)" = 0.0.0
+        run: sh packaging/check_release.sh /opt/dist 0.0.0
       - name: Install them as a user without root
         run: |
           useradd --create-home tv
@@ -97,7 +162,7 @@ jobs:
           as_tv /home/tv/test/bin/python -m pytest -p no:cacheprovider -v tests/integration/test_install.py
 
   report:
-    needs: [ci, cross, package]
+    needs: [ci, plan, platforms, cross, package]
     if: always()
     permissions:
       contents: read
@@ -106,10 +171,18 @@ jobs:
     with:
       needs: ${{ toJSON(needs) }}
       gates: combined=100
+      strict-results: true
+      # What the plan asked for must be there: a skipped or lost job is no pass.
+      required-results: ${{ needs.plan.outputs.required-results }}
 
+  # A leg the plan leaves out (platforms, on a push) is skipped, and GitHub skips everything after a
+  # skipped job unless the condition looks at the run itself. So each step of a release says what
+  # it needs to have passed: a skipped leg does not stop a release, a failed or cancelled one does.
   version:
     needs: report
-    if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
+    if: >-
+      ${{ !cancelled() && needs.report.result == 'success' && github.event_name == 'push'
+      && github.ref_name == github.event.repository.default_branch }}
     permissions:
       contents: read
     uses: shreyasajj/ci/.github/workflows/next-version.yml@latest
@@ -120,7 +193,7 @@ jobs:
 
   build:
     needs: version
-    if: needs.version.outputs.release == 'true'
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.version.outputs.release == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -140,6 +213,10 @@ jobs:
         env:
           VERSION: ${{ needs.version.outputs.version }}
         run: python packaging/build_release.py --version "$VERSION" --out dist --wheel
+      - name: Check them
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: sh packaging/check_release.sh dist "$VERSION"
       - name: Upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -149,7 +226,9 @@ jobs:
 
   publish:
     needs: [version, build]
-    if: needs.version.outputs.release == 'true'
+    if: >-
+      ${{ !cancelled() && needs.version.result == 'success' && needs.build.result == 'success'
+      && needs.version.outputs.release == 'true' }}
     permissions:
       contents: write
     uses: shreyasajj/ci/.github/workflows/publish.yml@latest

@@ -9,15 +9,16 @@ import sys
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from importlib import resources
-from pathlib import Path
+from typing import TYPE_CHECKING
 
-from . import fetch, state, versions
+from . import fetch, instructions, probe, requirements, state, versions
 from .paths import Paths
 from .system import System
 
+if TYPE_CHECKING:
+    from .services import Backend
+
 SUITE_REPO = "plasma-bigscreen-suite"
-# Where the shared libraries are (Qt's, KDE Frameworks'), Debian-family first, both architectures.
-LIBDIRS = ("/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib64", "/usr/lib")
 
 
 @dataclass
@@ -29,9 +30,16 @@ class Context:
     github: str
     out: Callable[[str], None] = print
     python: str = sys.executable
-    libdirs: tuple[str, ...] = LIBDIRS
+    # Where the shared libraries are (Qt's, KDE Frameworks'); None: where the probe finds them.
+    libdirs: tuple[str, ...] | None = None
     data: object = field(default_factory=lambda: resources.files(__package__) / "data")
     machine: str = field(default_factory=platform.machine)
+    _facts: dict | None = None
+    _init: dict | None = None
+    _services: Backend | None = None
+    # What went wrong while working out what this system can do.
+    faults: list[str] = field(default_factory=list)
+    faults_told: int = 0
 
     @classmethod
     def from_environment(cls, environ: Mapping[str, str]) -> Context:
@@ -43,8 +51,71 @@ class Context:
             github=fetch.github(environ),
             # BIGSCREEN_SUITE_LIBDIRS (folders separated by ":") stands in for the system's library
             # folders, as BIGSCREEN_REMOTE_GROUPS stands in for `id -nG`: tests use it.
-            libdirs=tuple(filter(None, environ.get("BIGSCREEN_SUITE_LIBDIRS", "").split(":"))) or LIBDIRS,
+            libdirs=tuple(filter(None, environ.get("BIGSCREEN_SUITE_LIBDIRS", "").split(":"))) or None,
         )
+
+    def host(self) -> probe.Host:
+        """This system as the probe reads it, for one question or a few asked together."""
+        return probe.Host(self.system.environ, self.libdirs)
+
+    def init_facts(self) -> dict:
+        """The section that says what runs services here, for the commands that need no more."""
+        if self._facts is None and self._init is None:
+            self._init = {}  # nothing known: systemd, whose commands then fail and say so
+            with self.guarded():
+                self._init = probe.report(self.system.environ, "init", self.libdirs)["facts"]
+        return self._facts or self._init or {}
+
+    def facts(self) -> dict:
+        """The probe's facts, asked for once per command."""
+        if self._facts is None:
+            self._facts = probe.report(self.system.environ, libdirs=self.libdirs)["facts"]
+        return self._facts
+
+    @property
+    def services(self) -> Backend:
+        """What runs the services here (bigscreen_suite.services)."""
+        if self._services is None:
+            from . import services
+
+            self._services = services.current(self)
+        return self._services
+
+    @services.setter
+    def services(self, backend: Backend) -> None:
+        self._services = backend
+
+    def guide(self) -> instructions.Guide:
+        """The package instructions in this system's words. Whatever is wrong with the facts or the
+        names, there is a guide: installing needs the steps for root it words."""
+        facts, known = {}, instructions.NOTHING
+        with self.guarded():
+            facts = self.facts()
+        with self.guarded():
+            known = instructions.load((self.data / "capabilities.toml").read_text(encoding="utf-8"))
+        return instructions.Guide(facts, known)
+
+    @contextlib.contextmanager
+    def guarded(self) -> Iterator[None]:
+        """What the suite says about a system must never stop what it does there: an error in the
+        block ends the block, and is kept for `advice.faults` to report, each once."""
+        try:
+            yield
+        except Exception as error:
+            text = f"{type(error).__name__}: {error}"
+            if text not in self.faults:
+                self.faults.append(text)
+
+    def declarations(self) -> dict:
+        """What each component and application needs, by repository name."""
+        return requirements.load((self.data / "requirements.json").read_text(encoding="utf-8"))
+
+    @property
+    def enforce(self) -> bool:
+        """Whether a component this system cannot run is refused, rather than advised about: only
+        when BIGSCREEN_SUITE_ENFORCE says so in one of these words."""
+        said = self.system.environ.get("BIGSCREEN_SUITE_ENFORCE", "")
+        return said.strip().lower() in ("1", "true", "yes", "on")
 
     @contextlib.contextmanager
     def locked(self) -> Iterator[None]:
@@ -59,18 +130,11 @@ class Context:
         return f"{self.github}/{self.versions.organization}/{repo}/releases"
 
 
-def library_version(ctx: Context, name: str) -> tuple[bool, str]:
-    """Whether the shared library `name` (libX.so.6) is in one of `ctx.libdirs`, and the version
-    that the file it points to carries in its name ("" when that is not a version)."""
-    for folder in ctx.libdirs:
-        library = Path(folder) / name
-        if library.exists():
-            # libX.so.6 points to libX.so.6.12.0: the version follows "libX.so.".
-            version = library.resolve().name.removeprefix(name.rsplit(".", 1)[0] + ".")
-            return True, version if versions.VERSION.fullmatch(version) else ""
-    return False, ""
+def library_version(host: probe.Host, name: str) -> tuple[bool, str]:
+    """Whether the shared library `name` (libX.so.6) is here, and its version ("" unknown)."""
+    return host.library(name) is not None, host.library_version(name)["value"] or ""
 
 
-def runtime_qt(ctx: Context) -> str | None:
+def runtime_qt(ctx: Context, host: probe.Host | None = None) -> str | None:
     """The Qt version programs run with, from where libQt6Core.so.6 points."""
-    return library_version(ctx, "libQt6Core.so.6")[1] or None
+    return library_version(host or ctx.host(), "libQt6Core.so.6")[1] or None

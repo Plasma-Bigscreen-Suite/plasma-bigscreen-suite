@@ -9,7 +9,7 @@ from bigscreen_contract.fakes.assist import AssistModel
 from bigscreen_contract.fakes.assist_input import ANSWER, ANSWER_AFTER, HEARD
 from bigscreen_contract.fakes.model import Refusal
 
-from .helpers import Asker
+from .helpers import Asker, GatedPort
 from .test_spec import CONTRACTS
 
 SECTION = CONTRACTS.split("### Input from Couchloom Cast")[1].split("\n## ")[0]
@@ -215,3 +215,51 @@ async def test_refusals_in_the_order_of_the_contract():
     assert refusal(assist, TEXT, trusted=False) == "untrusted"
     assert refusal(assist, {}, trusted=False) == "invalid_request"
     assert refusal(AssistModel(home_assistant=False), TEXT) == "unavailable"
+
+
+@pytest.mark.parametrize("request_", [AUDIO, TEXT, {**AUDIO, "destination": "silent"}])
+async def test_a_phones_turn_never_asks_for_the_sound(clock, request_):
+    """Section 5, "Who takes the sound": not at its start, nor by the television's button during it."""
+    port = GatedPort()
+    port.answer.set()
+    assist = AssistModel(clock=clock, interruptions=port)
+    cast = Cast(assist, request_)
+    assert await Asker(assist)("activate") == {}
+    assist.remote_frame(contract.JSON, {"type": "end"})
+    clock.now += ANSWER_AFTER
+    assist.advance()
+    await assist.settle()
+    assert cast.sent[-1]["type"] == "result" and port.calls == []
+
+
+async def test_a_phones_turn_outlives_the_take_of_a_cancelled_one():
+    """The bridge answers the television's turn only after the phone's has begun."""
+    port = GatedPort()
+    assist = AssistModel(interruptions=port)
+    ask = Asker(assist)
+    turns = []
+
+    async def replaced():
+        assert await ask("cancel") == {}
+        turns.append(Cast(assist, AUDIO))
+
+    await port.during_take(ask("activate"), replaced())
+    assert assist.state == "listening" and assist.origin == "Phone" and turns[0].sent == []
+    assert port.calls == ["take", "end taken"]
+
+
+async def test_a_cancel_ends_only_the_turn_it_was_meant_for():
+    """The phone's turn begins while the television's gives the sound back."""
+    port = GatedPort()
+    port.answer.set()
+    assist = AssistModel(interruptions=port)
+    ask = Asker(assist)
+    await ask("activate")
+    turns = []
+
+    async def end(_interruption):
+        turns.append(Cast(assist, AUDIO))
+
+    port.end = end
+    assert await ask("cancel") == {}
+    assert assist.state == "listening" and turns[0].sent == []

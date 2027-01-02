@@ -1,8 +1,17 @@
 # The cross-repository tests (tests/cross): the real bridge and components, built at the releases
-# of versions.toml (or at `refs`), run together on private buses in the image the components build
-# in (ubuntu 24.04 with the KDE neon user archive). Called by ci.yml on every change and by
-# versions.yml before it proposes a new tested set. Ref overrides also exercise independent
-# single-component advances and peers left behind, using a bounded, deduplicated matrix.
+# of versions.toml (or at `refs`), run together on private buses in a Fedora container the suite
+# prepares itself (tests/cross/support/setup-fedora.sh). The components' own setup scripts are never
+# run: those of released tags need the KDE neon archive, and its outages must not stop a merge or a
+# proposal (ci.yml's lint checks this; a scheduled workflow tests the set on neon). Called
+# by ci.yml for every change that can matter to them (.github/ci-plan.toml) and on main, by
+# versions.yml before it proposes a new tested set, and by platforms.yml in turn. Ref overrides
+# also exercise independent single-component advances and peers left behind, using a bounded,
+# deduplicated matrix.
+#
+# Glance and Ambient are compiled once per revision: `first` (tested) and `second` (proposed) hold
+# every revision of the plan and hand their programs on (tests/cross/support/builds.py, Store), as an
+# artifact inside the run and as a cache, saved by main only, between runs. A set that gets none, or
+# one that does not match exactly, builds. Test results are never handed on.
 name: Cross-repository tests
 
 on:
@@ -14,10 +23,14 @@ on:
           "plasma-glance=v0.4.0 bigscreen-bridge=main"
         type: string
         default: ""
+      blackhole-hosts:
+        description: Hosts the sets cannot reach, for the outage drill (neon-outage.yml). Manual and scheduled runs only.
+        type: string
+        default: ""
     outputs:
       test-levels:
         description: The test levels this run reported (for report.yml).
-        value: ${{ jobs.cross.outputs.test-levels }}
+        value: ${{ jobs.first.outputs.test-levels }}
 
 permissions: {}
 
@@ -27,7 +40,10 @@ jobs:
     permissions:
       contents: read
     outputs:
-      matrix: ${{ steps.plan.outputs.matrix }}
+      first: ${{ steps.plan.outputs.first }}
+      second: ${{ steps.plan.outputs.second }}
+      rest: ${{ steps.plan.outputs.rest }}
+      plan-commits: ${{ steps.plan.outputs.plan-commits }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,56 +52,116 @@ jobs:
         id: plan
         env:
           BIGSCREEN_CROSS_REFS: ${{ inputs.refs }}
-        run: echo "matrix=$(python3 packaging/compatibility.py)" >> "$GITHUB_OUTPUT"
+        run: |
+          plan=$(python3 packaging/compatibility.py --resolve)
+          echo "$plan" >> "$GITHUB_OUTPUT"
 
-  cross:
+  first:
     name: Cross (${{ matrix.id }})
     needs: plan
     strategy:
       fail-fast: false
-      max-parallel: 2
-      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    container:
-      image: ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
+      matrix: ${{ fromJSON(needs.plan.outputs.first) }}
     permissions:
       contents: read
-    outputs:
-      test-levels: integration
-    env:
-      # Parsed with a strict name=ref pattern in Python (tests/cross/support/builds.py), never
-      # expanded in a shell.
-      BIGSCREEN_CROSS_REFS: ${{ matrix.refs }}
-      XDG_RUNTIME_DIR: /tmp/xdg-runtime
-    steps:
-      - name: Tools the checkout needs
-        run: |
-          # One of the archive's mirrors can lack a package its index already lists (404 for a
-          # few hours after a security update), so try again: the next attempt may reach another.
-          for attempt in 1 2 3 4; do
-            apt-get update &&
-              apt-get install -y --no-install-recommends ca-certificates git python3 python3-venv dbus-daemon &&
-              exit 0
-            sleep 20
-          done
-          exit 1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # Each C++ component's own setup script: the neon archive (keyring checked by hash) and
-      # the packages its CI builds with.
-      - name: Build dependencies of the components
-        run: |
-          python3 tests/cross/support/builds.py checkout plasma-glance plasma-ambient
-          sh .cross/src/plasma-glance/ci/setup.sh build test
-          sh .cross/src/plasma-ambient/ci/setup.sh test
-      - name: Python
-        run: python3 -m venv /opt/cross-venv && /opt/cross-venv/bin/pip install --quiet -e ".[kit,cross,test]"
-      - uses: shreyasajj/ci/actions/test-level@latest
-        with:
-          level: integration
-          id: cross-${{ matrix.id }}
-          command: >-
-            /opt/cross-venv/bin/python -m pytest tests/cross -p no:cacheprovider
-            --junitxml="$CI_RESULTS_DIR/cross.xml" --cov --cov-report=xml:"$CI_COVERAGE_DIR/cross.xml"
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@latest
+    with: &set
+      name: cross-${{ matrix.id }}
+      container: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+      blackhole-hosts: ${{ inputs.blackhole-hosts }}
+      # Fedora's mirrors can be out of step with each other for a while, so try again. What dnf is
+      # told, and the end of all its downloads, 45 minutes from now: tests/platforms/dnf-install.sh.
+      bootstrap: |
+        mkdir -p /etc/dnf/libdnf5.conf.d
+        printf '[main]\nminrate=200k\ntimeout=10\nmax_parallel_downloads=10\n' >/etc/dnf/libdnf5.conf.d/90-ci-mirrors.conf
+        echo "$(($(date +%s) + 2700))" >/run/dnf-deadline
+        for attempt in 1 2 3 4; do
+          if [ "$attempt" = 3 ]; then printf '[main]\nmax_parallel_downloads=10\n' >/etc/dnf/libdnf5.conf.d/90-ci-mirrors.conf; fi
+          left=$(($(cat /run/dnf-deadline) - $(date +%s)))
+          [ "$left" -gt 0 ] || { echo "No time is left for dnf"; exit 1; }
+          timeout -k 10 "$left" dnf install -y git python3 bash && exit 0
+          dnf clean metadata
+          sleep 20
+        done
+        exit 1
+      # The refs are parsed with a strict name=ref pattern in Python
+      # (tests/cross/support/builds.py), never expanded in a shell.
+      env: |
+        BIGSCREEN_CROSS_REFS=${{ matrix.refs }}
+        BIGSCREEN_CROSS_COMMITS=${{ matrix.commits }}
+        BIGSCREEN_CROSS_PLAN_COMMITS=${{ needs.plan.outputs.plan-commits }}
+        BIGSCREEN_CROSS_WORK=/opt/cross-work
+        BIGSCREEN_CROSS_STORE=cross-store
+        BIGSCREEN_CROSS_IMAGE=fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
+        XDG_RUNTIME_DIR=/tmp/xdg-runtime
+      # Python 3.12, the television's version, not Fedora's newer default. The Python components'
+      # own environments (tests/cross/support/builds.py) are made with it too.
+      setup: >-
+        sh tests/cross/support/setup-fedora.sh
+        && python3.12 -m venv /opt/cross-venv
+        && /opt/cross-venv/bin/pip install --quiet -e ".[kit,cross,test]"
+      # Every file of tests/cross: the report fails when one left no results.
+      expected-integration: |
+        tests.cross.test_ambient
+        tests.cross.test_assist
+        tests.cross.test_camera_requests
+        tests.cross.test_cards
+        tests.cross.test_environment
+        tests.cross.test_glance
+        tests.cross.test_handover
+        tests.cross.test_interruptions
+        tests.cross.test_kit
+        tests.cross.test_remote
+        tests.cross.test_scenarios
+        tests.cross.test_television
+      # `first` finds no artifact, and the later phases both; a name without an artifact is no error.
+      download-artifacts: |
+        files-cross-tested-integration
+        files-cross-proposed-integration
+      cache-paths: ${{ matrix.cache && 'cross-store' || '' }}
+      cache-key: cross-store
+      cache-key-commands: /opt/cross-venv/bin/python -m tests.cross.support.builds key
+      cache-key-suffix: ${{ matrix.set-key }}
+      # Another set's programs: those of the same commits are used, the others dropped by `prune`.
+      cache-restore-prefix: true
+      cache-save: default-branch
+      integration: >-
+        /opt/cross-venv/bin/python -m tests.cross.support.builds import "$CI_INPUTS_DIR"
+        && { status=0;
+        /opt/cross-venv/bin/python -m pytest tests/cross -rs -p no:cacheprovider
+        --junitxml="$CI_RESULTS_DIR/cross.xml" --cov --cov-report=xml:"$CI_COVERAGE_DIR/cross.xml" --durations=20
+        || status=$?;
+        /opt/cross-venv/bin/python -m tests.cross.support.builds prune;
+        exit "$status"; }
+      # What was built for this set, at which commit, and the seconds it took; and the programs.
+      artifacts: |
+        /opt/cross-work/cross-builds.json
+        ${{ matrix.share && 'cross-store/*.tar' || '' }}
+      timeout-minutes: 60
+
+  # The proposed set, when refs propose one: every revision the tested set does not have.
+  second:
+    name: Cross (${{ matrix.id }})
+    needs: [plan, first]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.second).include[0] != null }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.second) }}
+    permissions:
+      contents: read
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@latest
+    with: *set
+
+  # One component advanced, or left behind: nothing left to build.
+  rest:
+    name: Cross (${{ matrix.id }})
+    needs: [plan, first, second]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && fromJSON(needs.plan.outputs.rest).include[0] != null }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix: ${{ fromJSON(needs.plan.outputs.rest) }}
+    permissions:
+      contents: read
+    uses: shreyasajj/ci/.github/workflows/cpp.yml@latest
+    with: *set

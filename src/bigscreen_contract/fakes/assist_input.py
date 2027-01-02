@@ -161,11 +161,10 @@ class RemoteInput(ComponentModel):
     # --- what the television does to a phone's turn ----------------------------------------------
 
     async def _dispatch(self, request: dict[str, Any]) -> dict[str, Any]:
-        session = self.session
+        turn = self.remote
         result = await super()._dispatch(request)
-        if request["command"] == "activate" and self.remote is not None:
-            self.session = session  # nothing starts while a turn runs
-        if request["command"] == "cancel":
+        # Not one that began while the cancelled turn gave the sound back.
+        if request["command"] == "cancel" and self.remote is turn:
             self.finish_remote({"type": "cancelled", "reason": "tv"}, "cancelled")
         return result
 

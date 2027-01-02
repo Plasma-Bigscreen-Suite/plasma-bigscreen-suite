@@ -23,6 +23,7 @@ from .spec import ComponentSpec
 
 EXECUTE_TIMEOUT = 10.0
 PROPERTIES = "org.freedesktop.DBus.Properties"
+SILENT_TRIPS = 5  # round trips without a call to the bridge, after which the component has no more to ask
 
 
 @dataclass(frozen=True)
@@ -64,10 +65,12 @@ def parse_reply(text: str, seconds: float = 0.0) -> Reply:
 class SignalLog:
     state_changed: list[float] = field(default_factory=list)
     properties: list[tuple[float, dict[str, Any], list[str]]] = field(default_factory=list)
+    overlay_events: list[str] = field(default_factory=list)  # Glance's OverlayEvent (section 2)
 
     def clear(self) -> None:
         self.state_changed.clear()
         self.properties.clear()
+        self.overlay_events.clear()
 
     def state_updates(self, interface: str) -> list[float]:
         """Times of PropertiesChanged signals naming State (changed or invalidated)."""
@@ -115,6 +118,7 @@ class Target:
         self.signals = SignalLog()
         self.notes: list[str] = []
         self.owner: str | None = None
+        self.left: set[str] = set()  # interruptions that a reset gave up waiting for
 
     @property
     def available(self) -> frozenset[str]:
@@ -169,6 +173,8 @@ class Target:
         now = time.monotonic()
         if message.interface == self.spec.interface and message.member == "StateChanged":
             self.signals.state_changed.append(now)
+        elif message.interface == self.spec.interface and message.member == "OverlayEvent":
+            self.signals.overlay_events.append(str(message.body))
         elif message.interface == PROPERTIES and message.member == "PropertiesChanged":
             interface, changed, invalidated = message.body
             if interface == self.spec.interface:
@@ -182,12 +188,12 @@ class Target:
 
     # --- Execute -------------------------------------------------------------------------------
 
-    async def execute_raw(self, text: str) -> tuple[str, float]:
+    async def execute_raw(self, text: str, bus: MessageBus | None = None) -> tuple[str, float]:
+        """Execute(text), from the kit's own connection or from `bus`."""
         started = time.monotonic()
+        request = _call_message(self.bus_name, self.spec.path, self.spec.interface, "Execute", "s", [text])
         try:
-            reply = await asyncio.wait_for(
-                self.dbus(self.spec.interface, "Execute", "s", [text]), EXECUTE_TIMEOUT
-            )
+            reply = await asyncio.wait_for((bus or self.bus).call(request), EXECUTE_TIMEOUT)
         except TimeoutError:
             raise ContractViolation(f"Execute gave no reply within {EXECUTE_TIMEOUT:g} s") from None
         seconds = time.monotonic() - started
@@ -207,9 +213,17 @@ class Target:
         return await self.send_text(json.dumps(request, ensure_ascii=False))
 
     async def call(self, command: str, **arguments: object) -> Reply:
-        """A request with a fresh id; the reply must echo it."""
+        """A request with a fresh id; the reply must echo it. To Glance it comes from a person."""
+        return await self._call(self.bus, command, arguments)
+
+    async def call_as_bridge(self, command: str, **arguments: object) -> Reply:
+        """The same from the connection that owns the bridge's name, as an automation's request comes."""
+        return await self._call(self.bridge.bus, command, arguments)  # type: ignore[union-attr]
+
+    async def _call(self, bus: MessageBus, command: str, arguments: Mapping[str, object]) -> Reply:
         request_id = str(uuid.uuid4())
-        reply = await self.send({"id": request_id, "command": command, **arguments})
+        request = {"id": request_id, "command": command, **arguments}
+        reply = parse_reply(*await self.execute_raw(json.dumps(request, ensure_ascii=False), bus))
         expect(reply.id == request_id, f"the reply id {reply.id!r} is not the request id")
         return reply
 
@@ -262,11 +276,14 @@ class Target:
             ) from None
 
     async def lock(self, locked: bool) -> None:
-        """Lock or unlock the session. A request sent after this returns arrives after the lock: the
-        signal and the requests travel on two connections, which nothing else puts in an order."""
+        """Lock or unlock; a request sent after this reaches the component after the signal."""
         self.screensaver.set_active(locked)  # type: ignore[union-attr]
-        # A round trip on the signal's own connection: the bus has passed the signal on.
-        await name_owner(self.screensaver.bus, self.bus_name)  # type: ignore[union-attr]
+        # The signal leaves on the screen saver's connection, requests on the kit's, and D-Bus does not
+        # order the two: once the bus has answered here, it has passed the signal on.
+        bus = "org.freedesktop.DBus"
+        await self.screensaver.bus.call(  # type: ignore[union-attr]
+            _call_message(bus, "/org/freedesktop/DBus", bus, "GetId")
+        )
 
     # --- between checks ------------------------------------------------------------------------
 
@@ -276,6 +293,31 @@ class Target:
         "assist": ("cancel", {}),
     }
 
+    async def _bridge_left_alone(self, bridge: FakeBridge) -> None:
+        """Wait until the component has stopped calling the bridge and holds nothing there.
+
+        The quiet state does not say so: what was cancelled may still ask for the sound or give it back.
+        The round trips are on the bridge's connection, so its answers are with the component before
+        each, and what the component sent before answering is recorded after each. Whether it had to
+        give the sound back is for the checks to say, so this ends after SIGNAL_WINDOW with a note.
+        """
+        deadline = time.monotonic() + SIGNAL_WINDOW
+        seen, silent = len(bridge.calls) + len(bridge.lists), 0
+        while silent < SILENT_TRIPS:
+            await self.call_as_bridge("get_state")
+            held = {i.id for i in bridge.interruptions.values() if i.owner == self.spec.key} - self.left
+            calls = len(bridge.calls) + len(bridge.lists)
+            if calls == seen and not bridge.answering and not held:
+                silent += 1
+                continue
+            seen, silent = calls, 0
+            if time.monotonic() >= deadline:
+                self.left |= held
+                what = f"{', '.join(sorted(held))} was not ended" if held else "the calls did not stop"
+                self.note(f"the bridge before this check: {what} within {SIGNAL_WINDOW:g} s")
+                return
+            await asyncio.sleep(POLL)
+
     async def reset(self) -> None:
         """Unlock, end what is showing or running, wait for the quiet state, clear the log."""
         self.owner = await name_owner(self.bus, self.bus_name)
@@ -283,7 +325,7 @@ class Target:
         if self.bridge is not None:
             if not self.bridge.running:
                 await self.bridge.start()
-            self.bridge.on_begin = self.bridge.on_end = None
+            self.bridge.on_begin = self.bridge.on_end = self.bridge.on_reply = None
             self.bridge.connected = True
         if self.screensaver is not None and self.screensaver.active:
             await self.lock(False)
@@ -292,6 +334,8 @@ class Target:
         reply = await self.call(command, **arguments)
         expect(reply.ok, f"{command} (to reset between checks) answered {reply.code}: {reply.message}")
         await self.wait_state(self.spec.quiet_state, timeout=5.0)
+        if self.bridge is not None:
+            await self._bridge_left_alone(self.bridge)
         await self.state()  # a round trip: signals sent before it have arrived
         self.signals.clear()
         if self.bridge is not None:

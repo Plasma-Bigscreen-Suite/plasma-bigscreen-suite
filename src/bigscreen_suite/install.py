@@ -15,12 +15,12 @@ import getpass
 import tempfile
 from pathlib import Path
 
-from . import __version__, apps, bigscreen_ui, selfupdate, state
+from . import __version__, advice, apps, bigscreen_ui, programs, selfupdate, services, state
 from .components import COMPONENTS, Component, remote_root_steps
 from .context import Context
-from .doctor import Findings
 from .fetch import FetchError, IntegrityError
-from .paths import SERVICE, TIMER
+from .findings import Findings
+from .paths import TIMER
 from .selection import Selection, choose
 from .versions import newer
 
@@ -41,15 +41,35 @@ def plan(ctx: Context, chosen: Selection, auto_update: bool) -> None:
         ctx.out("Automatic updates: off (--no-auto-update): no component's timer and not the suite's.")
 
 
-def install_component(ctx: Context, component: Component, auto_update: bool) -> str:
+def install_component(
+    ctx: Context,
+    component: Component,
+    auto_update: bool,
+    moving: bool = False,
+    made: dict | None = None,
+    again: bool = False,
+) -> str:
     """Install one component; returns "installed", "kept", "failed", or that it waits for root
-    steps or a release the suite can check."""
+    steps or a release the suite can check. `moving`: its services were left behind with another
+    service manager. `made` is told where its compiled programs came from. `again`: the last install
+    could not start its services, so that is tried once more."""
     pin = ctx.versions.repositories[component.repo]
     have = component.installed(ctx.paths)
-    if have is not None and (have == "unknown" or not newer(pin.version, have)):
+    if have is not None and moving and not (have == pin.version and ctx.services.needs_installer(component)):
+        if ctx.services.needs_installer(component):
+            line = component.one_line(ctx.versions.organization)
+            ctx.out(
+                f"{component.repo} {have}: its services have to be made again for {ctx.services.name}, "
+                f"by its own installer: {line}"
+            )
+            return "failed"
+        return "kept" if ctx.services.adopt(component, auto_update) else "failed"
+    if have is not None and not moving and (have == "unknown" or not newer(pin.version, have)):
         ctx.out(
             f"{component.repo} {have} is already installed; left as it is (its own updater keeps it current)."
         )
+        if again and not ctx.services.needs_installer(component):
+            return "kept" if ctx.services.adopt(component, auto_update) else "failed"
         return "kept"
     if pin.entry is None:
         ctx.out(
@@ -59,7 +79,7 @@ def install_component(ctx: Context, component: Component, auto_update: bool) -> 
         )
         return apps.UNAVAILABLE
     if component.key == "remote":
-        steps = remote_root_steps(ctx.system)
+        steps = remote_root_steps(ctx.system, ctx.guide())
         if steps:
             ctx.out(
                 f"{component.repo}: not installed yet: it needs these steps as root first, "
@@ -76,13 +96,26 @@ def install_component(ctx: Context, component: Component, auto_update: bool) -> 
             files = ctx.fetcher.verified(
                 ctx.releases(component.repo), pin.tag, [asset], Path(folder), {asset: pin.entry.sha256}
             )
+            fit = programs.judge(ctx, component, pin, Path(folder))
         except IntegrityError as error:
             ctx.out(f"{component.repo}: refused, nothing was run: {error}")
             return "failed"
         except FetchError as error:
             ctx.out(f"{component.repo}: {error}")
             return "failed"
+        if fit.source and made is not None:
+            made[component.repo] = {"version": pin.version, "from": fit.source, "refused": fit.codes}
+        if fit.source == programs.BUILD:
+            ctx.out(f"{component.repo}: its released programs do not fit this system: {fit.why}")
+            if not advice.can_build(ctx) and not component.overlay:
+                ctx.out(f"{component.repo}: not installed: building it here needs these first:")
+                for line in advice.build_tools(ctx, component.repo):
+                    ctx.out(f"    {line}")
+                return advice.NOT_HERE
+            ctx.out(f"{component.repo}: it is built here from the release's source instead")
         args, env = pin.command()
+        args += fit.args
+        env = {**env, **fit.env, **ctx.services.environment()}
         if not auto_update:
             args.append("--no-auto-update")
         ctx.out(f"{component.repo} {pin.version}: running its {asset} {' '.join(args)}".rstrip())
@@ -90,34 +123,30 @@ def install_component(ctx: Context, component: Component, auto_update: bool) -> 
     if code != 0:
         ctx.out(f"{component.repo}: its installer failed (exit status {code})")
         return "failed"
-    return "installed"
+    return "installed" if ctx.services.adopt(component, auto_update) else "failed"
 
 
-def install_units(ctx: Context, auto_update: bool) -> bool:
-    """Write the suite's update timer and service; enable the timer unless updates are off."""
-    ctx.paths.units.mkdir(parents=True, exist_ok=True)
-    (ctx.paths.units / TIMER).write_text((ctx.data / TIMER).read_text(encoding="utf-8"), encoding="utf-8")
-    service = (ctx.data / f"{SERVICE}.in").read_text(encoding="utf-8")
-    (ctx.paths.units / SERVICE).write_text(
-        service.replace("@PROGRAM@", str(ctx.paths.program)), encoding="utf-8"
-    )
-    reloaded = ctx.system.systemctl("daemon-reload") == 0
-    if not reloaded:
-        ctx.out("Could not reload the user units; retry systemctl --user daemon-reload and the install.")
-    action = "enable" if auto_update else "disable"
-    changed = ctx.system.systemctl(action, "--now", TIMER) == 0
-    if not changed:
-        ctx.out(f"{TIMER} could not be {action}d; see: systemctl --user status {TIMER}")
-    return reloaded and changed
+def move(ctx: Context, chosen: Selection) -> dict[str, bool] | None:
+    """When an earlier installation used another service manager: stop what it runs, and choose
+    every installed component, so that all of them get their services here. Returns the
+    automatic-update setting of each timer it had; None when nothing moves."""
+    before = services.previous(ctx)  # `services.settle` has seen to it that this is meant
+    if before is None or before.name == ctx.services.name:
+        return None
+    ctx.out(f"The services move from {before.name} to {ctx.services.name}; settings stay as they are.")
+    installed = [c for c in COMPONENTS if c.installed(ctx.paths) is not None]
+    chosen.components = [c for c in COMPONENTS if c in chosen.components or c in installed]
+    return before.leave()
 
 
 def libraries(ctx: Context, installed: list[Component]) -> None:
     """What `doctor` says about the libraries the installed screens need (KDE Bigscreen UI).
     Printed only: never a failure, never installed here, and nothing when no screen needs one."""
     found = Findings()
-    bigscreen_ui.diagnose(ctx, installed, found)
-    for level, subject, message in found:
-        ctx.out(f"{level}: {subject}: {message}")
+    with ctx.guarded():
+        bigscreen_ui.diagnose(ctx, installed, found)
+    advice.faults(ctx, found)
+    advice.tell(ctx, found)
 
 
 def next_steps(ctx: Context, installed: list[str]) -> None:
@@ -143,6 +172,15 @@ def next_steps(ctx: Context, installed: list[str]) -> None:
         ctx.out(f'{ctx.paths.bin} is not on PATH; add it: export PATH="{ctx.paths.bin}:$PATH"')
 
 
+def _refused(ctx: Context, chosen: Selection, item: Component | apps.App, have: bool) -> str:
+    """Why `item` is not installed on a system that cannot run it: a failure when it was asked for
+    by name, else only left out; "" to go on (always, unless enforcement is on)."""
+    name = item.key if isinstance(item, apps.App) else item.repo
+    if not advice.refused(ctx, item.repo, name, have):
+        return ""
+    return "failed" if item.repo in chosen.named else advice.NOT_HERE
+
+
 def install(
     ctx: Context,
     only: str | None,
@@ -154,6 +192,7 @@ def install(
     """Install the chosen components and applications (selection.choose) and the suite; exit
     status 0, or 1 when anything failed."""
     chosen = choose(only, apps_wanted, everything)
+    ctx.services = services.settle(ctx)
     plan(ctx, chosen, auto_update)
     with ctx.locked():
         have = selfupdate.installed(ctx)
@@ -161,20 +200,56 @@ def install(
             ctx.out(f"bigscreen-suite {have} is installed, newer than this {__version__}; left as it is.")
         elif program is not None and not selfupdate.place(ctx, program, __version__):
             return 1
-        results = {c.repo: install_component(ctx, c, auto_update) for c in chosen.components}
+        settings = move(ctx, chosen)
+        failed: set[str] = set()  # by the last install; systemd's units are their installers' work
+        if ctx.services.name != services.Systemd.name:
+            # Known from here on: the components' installers ask for it, and so does whoever
+            # clears up after an install that was cut off.
+            record = state.read(ctx.paths.state / "install.json")
+            failed = {n for n, r in state.part(record, "results", dict).items() if r == "failed"}
+            state.write(ctx.paths.state / "install.json", {**record, "service_backend": ctx.services.name})
+        ctx.services.prepare()
+        results, verdicts, made = {}, {}, {}
+        for component in chosen.components:
+            have = component.installed(ctx.paths) is not None
+            verdicts[component.repo] = advice.judge(ctx, component.repo, have)
+            moving = have and settings is not None
+            # Moving is no reason to turn on what was turned off.
+            automatic = auto_update and (settings or {}).get(component.timer, True)
+            again = have and component.repo in failed
+            if again and not ctx.services.unit(component.timer).missing:
+                automatic = auto_update and ctx.services.auto_update_enabled(component)
+            result = _refused(ctx, chosen, component, have) or install_component(
+                ctx, component, automatic, moving, made, again
+            )
+            if result == advice.NOT_HERE and (component.repo in chosen.named or not ctx.enforce):
+                result = "failed"
+            results[component.repo] = result
         for app in chosen.apps:
-            results[app.key] = app.install(ctx, auto_update)
-        units = install_units(ctx, auto_update)
+            have = app.installed(ctx) is not None
+            verdicts[app.repo] = advice.judge(ctx, app.repo, have)
+            results[app.key] = _refused(ctx, chosen, app, have) or app.install(ctx, auto_update)
+        units = ctx.services.install_suite(auto_update)
         record = state.read(ctx.paths.state / "install.json")
+        judged = advice.record(ctx, verdicts)
+        record["verdicts"] = {**state.part(record, "verdicts", dict), **judged["verdicts"]}
+        record["programs"] = {**state.part(record, "programs", dict), **made}
+        record["probe"] = judged["probe"]
+        record["service_backend"] = ctx.services.name
+        if services.VARIABLE in ctx.system.environ:
+            record["service_backend_asked"] = services.asked(ctx)
         record.update(at=state.now(), auto_update=auto_update, suite=__version__)
-        record["results"] = {**record.get("results", {}), **results}
+        record["results"] = {**state.part(record, "results", dict), **results}
         # The applications the suite installed: a plain `uninstall` removes these and no others.
-        ours = {*record.get("apps", []), *(a.key for a in chosen.apps if results[a.key] == apps.INSTALLED)}
+        now = {a.key for a in chosen.apps if results[a.key] == apps.INSTALLED}
+        ours = {*(key for key in state.part(record, "apps", list) if isinstance(key, str)), *now}
         record["apps"] = sorted(ours)
         state.write(ctx.paths.state / "install.json", record)
     ctx.out("")
     for repo, result in results.items():
         ctx.out(f"{repo}: {result}")
     libraries(ctx, [c for c in chosen.components if results[c.repo] in ("installed", "kept")])
+    if starts := ctx.services.starts():
+        ctx.out(starts)
     next_steps(ctx, [repo for repo, result in results.items() if result in ("installed", "kept")])
     return 0 if units and "failed" not in results.values() else 1

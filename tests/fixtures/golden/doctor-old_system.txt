@@ -1,0 +1,11 @@
+problem: plasma-glance: its programs were built for Qt 6.12.0 but this television has Qt 6.10.2; run its installer again, which then builds it here from source (it names the packages that needs): curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-glance/releases/latest/download/get.sh | sh
+problem: plasma-ambient: its programs were built for Qt 6.12.0 but this television has Qt 6.10.2; run its installer again, which then builds it here from source (it names the packages that needs): curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-ambient/releases/latest/download/get.sh | sh
+warning: bigscreen-ui: Bridge Status and Remote Settings will not open: KDE Bigscreen UI needs Qt 6.11.0 or newer and this television has Qt 6.10.2. The services are not affected. Update the system first (sudo apt update && sudo apt full-upgrade).
+warning: bigscreen-ui: Bridge Status and Remote Settings will not open: KDE Frameworks parts that KDE Bigscreen UI needs are missing. The services are not affected. Install them (KDE neon package names):
+    sudo apt install kf6-ki18n kf6-kirigami
+warning: bigscreen-ui: Bridge Status and Remote Settings may not open: KDE Bigscreen UI in <ROOT>/lib/qt6/qml/org/kde/bigscreen/ui (Qt's QML directory) was built for Qt 6.11 but this television has Qt 6.10.2; its compiled QML uses Qt's private symbols, so it must be rebuilt when Qt changes. The services are not affected. If it is your distribution's package, update the system; if it was built here, rebuild it at the tested commit ef7d939:
+    sudo apt install cmake g++ git gettext kf6-extra-cmake-modules qt6-base-dev qt6-declarative-dev kf6-kirigami-dev kf6-ki18n-dev kf6-kcolorscheme-dev kf6-kcoreaddons-dev
+    git clone https://github.com/KDE/bigscreen-ui.git bigscreen-ui && git -C bigscreen-ui checkout ef7d939b8de6485ae2a64a7bce21182cd7991df6
+    for the whole system (root):
+      cmake -S bigscreen-ui -B bigscreen-ui/build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX=/usr -DKDE_INSTALL_USE_QT_SYS_PATHS=ON
+      cmake --build bigscreen-ui/build -j4 && sudo cmake --install bigscreen-ui/build

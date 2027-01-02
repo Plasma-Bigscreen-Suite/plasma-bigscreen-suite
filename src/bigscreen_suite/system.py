@@ -1,4 +1,4 @@
-"""The programs the suite runs: `systemctl --user`, `busctl --user` and the components' scripts.
+"""The programs the suite runs: `systemctl --user`, a D-Bus client and the components' scripts.
 
 Nothing here needs root. Output of scripts is passed through, never captured, so a component's own
 messages reach the person unchanged.
@@ -6,7 +6,9 @@ messages reach the person unchanged.
 
 from __future__ import annotations
 
+import ast
 import json
+import shutil
 import subprocess
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -30,9 +32,46 @@ class Unit:
         return self.file in ("enabled", "enabled-runtime", "linked")
 
 
+BRIDGE = ("org.bigscreen.Bridge", "/org/bigscreen/Bridge")
+STATUS = "org.bigscreen.Bridge.Status"
+# (program, arguments, how the string it was answered with is read from its output).
+BUS_CLIENTS = (
+    (
+        "busctl",
+        ("--user", "--json=short", "call", *BRIDGE, STATUS, "Status"),
+        lambda out: json.loads(out)["data"][0],
+    ),
+    (
+        "gdbus",
+        (
+            "call",
+            "--session",
+            "--dest",
+            BRIDGE[0],
+            "--object-path",
+            BRIDGE[1],
+            "--method",
+            f"{STATUS}.Status",
+        ),
+        lambda out: ast.literal_eval(out.strip())[0],  # ('...',), in GVariant's text form
+    ),
+    (
+        "dbus-send",
+        ("--session", "--print-reply=literal", f"--dest={BRIDGE[0]}", BRIDGE[1], f"{STATUS}.Status"),
+        str.strip,
+    ),
+    *((name, (*BRIDGE, f"{STATUS}.Status"), str.strip) for name in ("qdbus6", "qdbus-qt6", "qdbus")),
+)
+
+
+# What the suite tells the components' scripts. Left in somebody's shell they would change what is
+# installed, so they are never passed on from there.
+ONLY_OURS = ("BIGSCREEN_ARTIFACT", "BIGSCREEN_SERVICE_BACKEND")
+
+
 class System:
     def __init__(self, environ: Mapping[str, str], run=subprocess.run) -> None:
-        self.environ = dict(environ)
+        self.environ = {name: value for name, value in environ.items() if name not in ONLY_OURS}
         self._run = run
 
     def _capture(self, argv: Sequence[str]) -> tuple[int, str]:
@@ -76,29 +115,28 @@ class System:
             print(f"cannot run {argv[0]}: {error}")
             return 127
 
+    def quiet(self, argv: Sequence[str]) -> int:
+        """A command's exit status, its output thrown away."""
+        return self._capture(argv)[0]
+
     def script(self, path: Path, args: Sequence[str], env: Mapping[str, str] | None = None) -> int:
         """Run a shell script with no terminal input, so nothing can stop to ask a question."""
         return self.call(["sh", str(path), *args], env=env, cwd=path.parent)
 
     def bridge_status(self) -> dict | None:
-        """The bridge's own `org.bigscreen.Bridge.Status.Status()` JSON; None when unavailable."""
-        code, out = self._capture(
-            [
-                "busctl",
-                "--user",
-                "--json=short",
-                "call",
-                "org.bigscreen.Bridge",
-                "/org/bigscreen/Bridge",
-                "org.bigscreen.Bridge.Status",
-                "Status",
-            ]
-        )
-        try:
-            status = json.loads(json.loads(out)["data"][0]) if code == 0 else None
-        except (ValueError, KeyError, IndexError, TypeError):
-            return None
-        return status if isinstance(status, dict) else None
+        """The bridge's own `org.bigscreen.Bridge.Status.Status()` JSON; None when unavailable.
+        Asked with the first D-Bus client this system has."""
+        path = self.environ.get("PATH")
+        for program, arguments, read in BUS_CLIENTS:
+            if shutil.which(program, path=path) is None:
+                continue
+            code, out = self._capture([program, *arguments])
+            try:
+                status = json.loads(read(out)) if code == 0 else None
+            except (ValueError, SyntaxError, KeyError, IndexError, TypeError):
+                return None
+            return status if isinstance(status, dict) else None
+        return None
 
     def output(self, argv: Sequence[str]) -> str | None:
         """A command's standard output when it succeeds."""

@@ -14,6 +14,9 @@ WALK = {"wake": "listening", "listening": "processing", "processing": "respondin
 
 
 class AssistModel(RemoteInput):
+    FEATURES = (spec.SOUND_TAKEOVER,)
+    INTERRUPTS = frozenset({"cancel"})
+
     def __init__(
         self,
         *,
@@ -52,10 +55,20 @@ class AssistModel(RemoteInput):
                 raise Refusal("locked", "the session is locked")
             if not self.microphone or not self.home_assistant:
                 raise Refusal("unavailable", "no microphone or no Home Assistant")
+            if self.remote is not None:
+                return {}  # nothing starts while a phone's turn runs
+            starting = self.session == "idle"
             self.session = "listening"
+            if starting:  # one hold from the start of the exchange to its end
+                self.changed()
+                await self.take_sound("assist_speech")
+                if self.abandoned:  # it ended meanwhile
+                    self.give_back()
+                    await self.settle()
             return {}
         if command == "cancel":
             self._end("cancelled")
+            await self.settle()
             return {}
         if command == "set_muted":
             self.muted = arguments["muted"]
@@ -76,13 +89,19 @@ class AssistModel(RemoteInput):
             # last_outcome is set before State returns to idle (section 4).
             self.last_outcome = outcome
             self.session = "idle"
+            self.abandon()
+            self.give_back()
 
     def step(self) -> str:
         """Move an active session to its next state; `responding` ends it as done."""
         following = WALK.get(self.session, "idle")
+        if following == "responding" and self.taking:
+            return self.session
         if following == "idle":
             self._end("done")
         else:
+            if following == "responding":
+                self.log("sound")
             self.session = following
         self.changed()
         return self.session

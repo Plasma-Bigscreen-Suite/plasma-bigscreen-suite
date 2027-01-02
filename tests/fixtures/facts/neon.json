@@ -1,0 +1,1375 @@
+{
+ "schema": 1,
+ "facts": {
+  "cpu": {
+   "machine": {
+    "value": "x86_64",
+    "source": "/usr/bin/python3",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "bits": {
+    "value": 64,
+    "source": "/usr/bin/python3",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "endianness": {
+    "value": "little",
+    "source": "/usr/bin/python3",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "features": {
+    "value": [
+     "abm",
+     "avx",
+     "avx2",
+     "bmi1",
+     "bmi2",
+     "cx16",
+     "f16c",
+     "fma",
+     "fpu",
+     "lahf_lm",
+     "movbe",
+     "popcnt",
+     "sse4_1",
+     "sse4_2",
+     "ssse3",
+     "xsave"
+    ],
+    "source": "/proc/cpuinfo",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "x86_64_level": {
+    "value": "x86-64-v3",
+    "source": "/proc/cpuinfo",
+    "confidence": "derived",
+    "alternatives": [],
+    "note": ""
+   }
+  },
+  "libc": {
+   "loader": {
+    "value": "/lib64/ld-linux-x86-64.so.2",
+    "source": "/usr/bin/python3",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "kind": {
+    "value": "glibc",
+    "source": "the loader's name",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "version": {
+    "value": "2.39",
+    "source": "the versions /usr/lib/x86_64-linux-gnu/libc.so.6 defines",
+    "confidence": "derived",
+    "alternatives": [],
+    "note": ""
+   },
+   "compat_layers": {
+    "value": [],
+    "source": "/lib, /lib64",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": "never a reason to accept a program for them"
+   },
+   "cxx_runtime": {
+    "value": "libstdc++.so.6",
+    "source": "the library folders",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "glibcxx": {
+    "value": "3.4.33",
+    "source": "libstdc++.so.6",
+    "confidence": "derived",
+    "alternatives": [],
+    "note": ""
+   }
+  },
+  "libraries": {
+   "search_path": {
+    "value": [
+     "/usr/lib/x86_64-linux-gnu",
+     "/usr/lib/x86_64-linux-gnu/libfakeroot",
+     "/usr/local/lib",
+     "/usr/lib64",
+     "/usr/lib"
+    ],
+    "source": "the loader's configuration",
+    "confidence": "derived",
+    "alternatives": [],
+    "note": "the loader's cache chooses library by library"
+   },
+   "install_libdir": {
+    "value": "lib/x86_64-linux-gnu",
+    "source": "the layout of /usr",
+    "confidence": "derived",
+    "alternatives": [],
+    "note": ""
+   }
+  },
+  "qt": {
+   "qtpaths": {
+    "value": "/usr/bin/qtpaths6",
+    "source": "PATH and the Qt folders",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "version": {
+    "value": "6.12.0",
+    "source": "/usr/bin/qtpaths6",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "runtime_version": {
+    "value": "6.12.0",
+    "source": "/usr/lib/x86_64-linux-gnu/libQt6Core.so.6.12.0",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "prefix": {
+    "value": "/usr",
+    "source": "/usr/bin/qtpaths6",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "private_api_tag": {
+    "value": "Qt_6_PRIVATE_API",
+    "source": "/usr/lib/x86_64-linux-gnu/libQt6Core.so.6",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "plugin_dirs": {
+    "value": [
+     "/usr/lib/x86_64-linux-gnu/qt6/plugins"
+    ],
+    "source": "qtpaths and the known prefixes",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "qml_import_dirs": {
+    "value": [
+     "/usr/lib/x86_64-linux-gnu/qt6/qml"
+    ],
+    "source": "qtpaths and the known prefixes",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "wayland_client": {
+    "value": true,
+    "source": "the library folders",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "tools": {
+    "qml": {
+     "value": true,
+     "source": "/usr/bin/qml6",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "qdbus": {
+     "value": true,
+     "source": "/usr/bin/qdbus6",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "qsb": {
+     "value": true,
+     "source": "/usr/lib/qt6/bin/qsb",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    }
+   },
+   "modules": {
+    "org_kde_bigscreen": {
+     "present": {
+      "value": true,
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/bigscreen",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "folder": {
+      "value": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/bigscreen",
+      "source": "the QML folders",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "version": {
+      "value": "6.8.4",
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/bigscreen/kde-qmlmodule.version",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "built_for": {
+      "value": "6.12",
+      "source": "the plugin's note",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "commit": {
+      "value": null,
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/bigscreen/BUILD-INFO",
+      "confidence": "unknown",
+      "alternatives": [],
+      "note": ""
+     }
+    },
+    "org_kde_bigscreen_ui": {
+     "present": {
+      "value": true,
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/bigscreen/ui",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "folder": {
+      "value": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/bigscreen/ui",
+      "source": "the QML folders",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "version": {
+      "value": "0.1.0",
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/bigscreen/ui/kde-qmlmodule.version",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "built_for": {
+      "value": "6.12",
+      "source": "the plugin's note",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "commit": {
+      "value": null,
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/bigscreen/ui/BUILD-INFO",
+      "confidence": "unknown",
+      "alternatives": [],
+      "note": ""
+     }
+    },
+    "org_kde_kdeconnect": {
+     "present": {
+      "value": true,
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/kdeconnect",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "folder": {
+      "value": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/kdeconnect",
+      "source": "the QML folders",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "version": {
+      "value": "26.12.0",
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/kdeconnect/kde-qmlmodule.version",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "built_for": {
+      "value": "6.12",
+      "source": "the plugin's note",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "commit": {
+      "value": null,
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/kdeconnect/BUILD-INFO",
+      "confidence": "unknown",
+      "alternatives": [],
+      "note": ""
+     }
+    },
+    "org_kde_kirigami": {
+     "present": {
+      "value": true,
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/kirigami",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "folder": {
+      "value": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/kirigami",
+      "source": "the QML folders",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "version": {
+      "value": "6.33.0",
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/kirigami/kde-qmlmodule.version",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "built_for": {
+      "value": "6.12",
+      "source": "the plugin's note",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "commit": {
+      "value": null,
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/kirigami/BUILD-INFO",
+      "confidence": "unknown",
+      "alternatives": [],
+      "note": ""
+     }
+    },
+    "org_kde_layershell": {
+     "present": {
+      "value": true,
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/layershell",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "folder": {
+      "value": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/layershell",
+      "source": "the QML folders",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "version": {
+      "value": "6.8.4",
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/layershell/kde-qmlmodule.version",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "built_for": {
+      "value": null,
+      "source": "",
+      "confidence": "unknown",
+      "alternatives": [],
+      "note": "no plugin says"
+     },
+     "commit": {
+      "value": null,
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/org/kde/layershell/BUILD-INFO",
+      "confidence": "unknown",
+      "alternatives": [],
+      "note": ""
+     }
+    },
+    "QtMultimedia": {
+     "present": {
+      "value": true,
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/QtMultimedia",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "folder": {
+      "value": "/usr/lib/x86_64-linux-gnu/qt6/qml/QtMultimedia",
+      "source": "the QML folders",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "version": {
+      "value": null,
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/QtMultimedia/kde-qmlmodule.version",
+      "confidence": "unknown",
+      "alternatives": [],
+      "note": ""
+     },
+     "built_for": {
+      "value": "6.12",
+      "source": "the plugin's note",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "commit": {
+      "value": null,
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/QtMultimedia/BUILD-INFO",
+      "confidence": "unknown",
+      "alternatives": [],
+      "note": ""
+     }
+    },
+    "QtQuick": {
+     "present": {
+      "value": true,
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/QtQuick",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "folder": {
+      "value": "/usr/lib/x86_64-linux-gnu/qt6/qml/QtQuick",
+      "source": "the QML folders",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "version": {
+      "value": null,
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/QtQuick/kde-qmlmodule.version",
+      "confidence": "unknown",
+      "alternatives": [],
+      "note": ""
+     },
+     "built_for": {
+      "value": "6.12",
+      "source": "the plugin's note",
+      "confidence": "exact",
+      "alternatives": [],
+      "note": ""
+     },
+     "commit": {
+      "value": null,
+      "source": "/usr/lib/x86_64-linux-gnu/qt6/qml/QtQuick/BUILD-INFO",
+      "confidence": "unknown",
+      "alternatives": [],
+      "note": ""
+     }
+    }
+   }
+  },
+  "kde": {
+   "kf6": {
+    "version": {
+     "value": "6.33.0",
+     "source": "/usr/lib/x86_64-linux-gnu/libKF6CoreAddons.so.6.33.0",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "missing": {
+     "value": [],
+     "source": "the library folders",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    }
+   },
+   "plasma": {
+    "version": {
+     "value": "6.8.4",
+     "source": "/usr/lib/x86_64-linux-gnu/libkworkspace6.so.6.8.4",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    }
+   },
+   "kwin": {
+    "wayland": {
+     "value": true,
+     "source": "/usr/bin/kwin_wayland",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "version": {
+     "value": "6.8.4",
+     "source": "/usr/lib/x86_64-linux-gnu/libkwin.so.6.8.4",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    }
+   },
+   "layershellqt": {
+    "present": {
+     "value": true,
+     "source": "/usr/lib/x86_64-linux-gnu/libLayerShellQtInterface.so.6",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "version": {
+     "value": "6.8.4",
+     "source": "/usr/lib/x86_64-linux-gnu/libLayerShellQtInterface.so.6.8.4",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    }
+   },
+   "bigscreen": {
+    "installed": {
+     "value": true,
+     "source": "/usr/share/wayland-sessions/plasma-bigscreen-wayland.desktop",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "session_file": {
+     "value": "/usr/share/wayland-sessions/plasma-bigscreen-wayland.desktop",
+     "source": "the data folders",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "session_program": {
+     "value": "/usr/bin/plasma-bigscreen-wayland",
+     "source": "/usr/share/wayland-sessions/plasma-bigscreen-wayland.desktop",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "shell": {
+     "value": "/usr/share/plasma/shells/org.kde.plasma.bigscreen/metadata.json",
+     "source": "the data folders",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "version": {
+     "value": "6.8.4",
+     "source": "/usr/share/wayland-sessions/plasma-bigscreen-wayland.desktop",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    }
+   },
+   "tools": {
+    "kscreen_doctor": {
+     "value": true,
+     "source": "/usr/bin/kscreen-doctor",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    }
+   }
+  },
+  "session": {
+   "state": {
+    "value": "bigscreen-running",
+    "source": "systemctl --user show-environment",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "wayland_display": {
+    "value": "/run/user/1000/wayland-1",
+    "source": "systemctl --user show-environment",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "desktop_session": {
+    "value": "/usr/share/wayland-sessions/plasma-bigscreen-wayland.desktop",
+    "source": "systemctl --user show-environment",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "id": {
+    "value": "2",
+    "source": "systemctl --user show-environment",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "runtime_dir": {
+    "value": "/run/user/1000",
+    "source": "XDG_RUNTIME_DIR",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "in_session": {
+    "value": false,
+    "source": "this environment",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   }
+  },
+  "compositor": {
+   "layer_shell": {
+    "value": true,
+    "source": "KWin's version; programs report the truth when they run",
+    "confidence": "derived",
+    "alternatives": [],
+    "note": ""
+   },
+   "idle_notify": {
+    "value": true,
+    "source": "KWin's version; programs report the truth when they run",
+    "confidence": "derived",
+    "alternatives": [],
+    "note": ""
+   },
+   "eis": {
+    "value": true,
+    "source": "KWin's version; programs report the truth when they run",
+    "confidence": "derived",
+    "alternatives": [],
+    "note": ""
+   }
+  },
+  "dbus": {
+   "session_bus": {
+    "value": "/run/user/1000/bus",
+    "source": "DBUS_SESSION_BUS_ADDRESS",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "reachable": {
+    "value": true,
+    "source": "/run/user/1000/bus",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "tools": {
+    "busctl": {
+     "value": true,
+     "source": "/usr/bin/busctl",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "gdbus": {
+     "value": true,
+     "source": "/usr/bin/gdbus",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "dbus_send": {
+     "value": true,
+     "source": "/usr/bin/dbus-send",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "qdbus": {
+     "value": true,
+     "source": "/usr/bin/qdbus6",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    }
+   }
+  },
+  "media": {
+   "pipewire": {
+    "running": {
+     "value": true,
+     "source": "/run/user/1000",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "version": {
+     "value": "1.6.0",
+     "source": "pipewire --version",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    }
+   },
+   "session_manager": {
+    "value": "wireplumber",
+    "source": "this user's processes",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "pulse": {
+    "value": true,
+    "source": "/run/user/1000",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "libpulse_simple": {
+    "value": true,
+    "source": "the library folders",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "vaapi": {
+    "value": true,
+    "source": "/dev/dri",
+    "confidence": "derived",
+    "alternatives": [],
+    "note": ""
+   },
+   "tools": {
+    "wpctl": {
+     "value": true,
+     "source": "/usr/bin/wpctl",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "pw_dump": {
+     "value": true,
+     "source": "/usr/bin/pw-dump",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "pw_record": {
+     "value": true,
+     "source": "/usr/bin/pw-record",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "pw_play": {
+     "value": true,
+     "source": "/usr/bin/pw-play",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "pactl": {
+     "value": true,
+     "source": "/usr/bin/pactl",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "mpv": {
+     "value": true,
+     "source": "/usr/bin/mpv",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "ffmpeg": {
+     "value": true,
+     "source": "/usr/bin/ffmpeg",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    }
+   }
+  },
+  "portals": {
+   "service": {
+    "value": true,
+    "source": "/usr/share/dbus-1/services/org.freedesktop.portal.Desktop.service",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "backends": {
+    "value": [
+     "gnome-keyring",
+     "gtk",
+     "kde",
+     "kwallet",
+     "plasmanotify"
+    ],
+    "source": "the data folders",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "remote_desktop": {
+    "value": true,
+    "source": "the data folders",
+    "confidence": "derived",
+    "alternatives": [],
+    "note": ""
+   },
+   "screen_cast": {
+    "value": true,
+    "source": "the data folders",
+    "confidence": "derived",
+    "alternatives": [],
+    "note": ""
+   },
+   "inhibit": {
+    "value": true,
+    "source": "the data folders",
+    "confidence": "derived",
+    "alternatives": [],
+    "note": ""
+   }
+  },
+  "flatpak": {
+   "installed": {
+    "value": true,
+    "source": "/usr/bin/flatpak",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "version": {
+    "value": "1.14.6",
+    "source": "flatpak --version",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "user_ok": {
+    "value": true,
+    "source": "flatpak remotes --user",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "flathub": {
+    "value": true,
+    "source": "flatpak remotes",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "arch": {
+    "value": "x86_64",
+    "source": "flatpak --default-arch",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   }
+  },
+  "input": {
+   "uinput": {
+    "node": {
+     "value": true,
+     "source": "/dev/uinput",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "writable": {
+     "value": true,
+     "source": "/dev/uinput",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "via": {
+     "value": "owner",
+     "source": "/dev/uinput",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "rule": {
+     "value": "/usr/lib/udev/rules.d/40-kdeconnect-uinput.rules",
+     "source": "the udev rules",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "rule_grants": {
+     "value": "uaccess",
+     "source": "/usr/lib/udev/rules.d/40-kdeconnect-uinput.rules",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    }
+   },
+   "groups": {
+    "value": [
+     "tv",
+     "input"
+    ],
+    "source": "BIGSCREEN_REMOTE_GROUPS",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "evdev_readable": {
+    "value": true,
+    "source": "/dev/input",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "libei": {
+    "value": true,
+    "source": "the library folders",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   }
+  },
+  "cec": {
+   "kernel_adapters": {
+    "value": [],
+    "source": "/dev",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "usb_adapters": {
+    "value": [
+     "2548:1002"
+    ],
+    "source": "/sys/bus/usb/devices",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "serial": {
+    "value": [
+     "/dev/ttyACM0"
+    ],
+    "source": "/dev",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "libcec": {
+    "value": "6",
+    "source": "the library folders",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "tools": {
+    "cec_client": {
+     "value": true,
+     "source": "/usr/bin/cec-client",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "cec_ctl": {
+     "value": false,
+     "source": "PATH has no cec-ctl",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    }
+   },
+   "usable": {
+    "value": true,
+    "source": "the adapters and their tools",
+    "confidence": "derived",
+    "alternatives": [],
+    "note": ""
+   }
+  },
+  "python": {
+   "executable": {
+    "value": "/usr/bin/python3",
+    "source": "the library folders",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "version": {
+    "value": "3.12",
+    "source": "/usr/bin/python3",
+    "confidence": "derived",
+    "alternatives": [],
+    "note": "from the file's name"
+   },
+   "venv": {
+    "value": true,
+    "source": "the library folders",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "wheel_platforms": {
+    "value": [
+     "manylinux_2_39_x86_64",
+     "manylinux_2_38_x86_64",
+     "manylinux_2_37_x86_64",
+     "manylinux_2_36_x86_64",
+     "manylinux_2_35_x86_64",
+     "manylinux_2_34_x86_64",
+     "manylinux_2_33_x86_64",
+     "manylinux_2_32_x86_64",
+     "manylinux_2_31_x86_64",
+     "manylinux_2_30_x86_64",
+     "manylinux_2_29_x86_64",
+     "manylinux_2_28_x86_64",
+     "manylinux_2_27_x86_64",
+     "manylinux_2_26_x86_64",
+     "manylinux_2_25_x86_64",
+     "manylinux_2_24_x86_64",
+     "manylinux_2_23_x86_64",
+     "manylinux_2_22_x86_64",
+     "manylinux_2_21_x86_64",
+     "manylinux_2_20_x86_64",
+     "manylinux_2_19_x86_64",
+     "manylinux_2_18_x86_64",
+     "manylinux_2_17_x86_64",
+     "manylinux_2_16_x86_64",
+     "manylinux_2_15_x86_64",
+     "manylinux_2_14_x86_64",
+     "manylinux_2_13_x86_64",
+     "manylinux_2_12_x86_64",
+     "manylinux_2_11_x86_64",
+     "manylinux_2_10_x86_64",
+     "manylinux_2_9_x86_64",
+     "manylinux_2_8_x86_64",
+     "manylinux_2_7_x86_64",
+     "manylinux_2_6_x86_64",
+     "manylinux_2_5_x86_64"
+    ],
+    "source": "the C library",
+    "confidence": "derived",
+    "alternatives": [],
+    "note": ""
+   },
+   "externally_managed": {
+    "value": true,
+    "source": "the library folders",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "store_path": {
+    "value": false,
+    "source": "/usr/bin/python3.12",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "others": {
+    "value": [
+     "python3.12"
+    ],
+    "source": "PATH",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "headers": {
+    "value": true,
+    "source": "the library folders",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "typing": {
+    "no_type_check_decorator": {
+     "value": true,
+     "source": "/usr/lib/python3.12/typing.py",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    }
+   },
+   "modules": {
+    "aiohttp": {
+     "value": false,
+     "source": "the library folders",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "dbus_next": {
+     "value": false,
+     "source": "the library folders",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    },
+    "evdev": {
+     "value": true,
+     "source": "the library folders",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": ""
+    }
+   }
+  },
+  "init": {
+   "system": {
+    "value": "systemd",
+    "source": "/run/systemd/system",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "user_manager": {
+    "value": "systemd",
+    "source": "systemctl --user show-environment",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "service_dir": {
+    "value": null,
+    "source": "runsvdir's command line",
+    "confidence": "unknown",
+    "alternatives": [],
+    "note": ""
+   },
+   "graphical_target": {
+    "value": true,
+    "source": "systemctl --user is-active",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "plasma_target": {
+    "value": true,
+    "source": "/usr/lib/systemd/user",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "linger": {
+    "value": true,
+    "source": "/var/lib/systemd/linger",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "logind": {
+    "value": true,
+    "source": "/run/systemd/seats",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "autostart": {
+    "value": true,
+    "source": "plasmashell",
+    "confidence": "derived",
+    "alternatives": [],
+    "note": ""
+   },
+   "timers": {
+    "value": "systemd-timer",
+    "source": "the user service manager",
+    "confidence": "derived",
+    "alternatives": [],
+    "note": ""
+   },
+   "cron": {
+    "value": true,
+    "source": "/usr/bin/crontab",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   }
+  },
+  "packaging": {
+   "managers": {
+    "value": [
+     "apt"
+    ],
+    "source": "PATH",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "image_tools": {
+    "value": [],
+    "source": "PATH",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "primary": {
+    "value": "apt",
+    "source": "dpkg -S",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "base": {
+    "value": "apt",
+    "source": "the first one found",
+    "confidence": "derived",
+    "alternatives": [],
+    "note": ""
+   },
+   "deb_names": {
+    "value": "deb",
+    "source": "/var/lib/dpkg/status",
+    "confidence": "derived",
+    "alternatives": [],
+    "note": ""
+   },
+   "elevate": {
+    "value": "sudo",
+    "source": "PATH",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "user_tool": {
+    "value": "usermod",
+    "source": "the system's programs",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "system_kind": {
+    "value": "mutable",
+    "source": "/usr",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "usr_writable": {
+    "value": true,
+    "source": "statvfs /usr",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "etc_writable": {
+    "value": true,
+    "source": "statvfs /etc",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "home_noexec": {
+    "value": false,
+    "source": "statvfs",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "os_release": {
+    "id": {
+     "value": "neon",
+     "source": "/etc/os-release",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": "for wording only"
+    },
+    "id_like": {
+     "value": "ubuntu debian",
+     "source": "/etc/os-release",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": "for wording only"
+    },
+    "version_id": {
+     "value": "24.04",
+     "source": "/etc/os-release",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": "for wording only"
+    },
+    "variant_id": {
+     "value": null,
+     "source": "/etc/os-release",
+     "confidence": "unknown",
+     "alternatives": [],
+     "note": "for wording only"
+    },
+    "pretty_name": {
+     "value": "KDE neon User Edition",
+     "source": "/etc/os-release",
+     "confidence": "exact",
+     "alternatives": [],
+     "note": "for wording only"
+    }
+   }
+  },
+  "security": {
+   "selinux": {
+    "value": "disabled",
+    "source": "/sys/fs/selinux/enforce",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "selinux_exec": {
+    "value": true,
+    "source": "the user's own domain",
+    "confidence": "derived",
+    "alternatives": [],
+    "note": "unconfined"
+   },
+   "apparmor": {
+    "value": true,
+    "source": "/sys/module/apparmor",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   }
+  },
+  "build": {
+   "cmake": {
+    "value": true,
+    "source": "/usr/bin/cmake",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "cc": {
+    "value": true,
+    "source": "/usr/bin/cc",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "cxx": {
+    "value": true,
+    "source": "/usr/bin/c++",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "git": {
+    "value": true,
+    "source": "/usr/bin/git",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "system_headers": {
+    "value": true,
+    "source": "/usr/include",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   },
+   "cmake_packages": {
+    "value": [
+     "LayerShellQt",
+     "Qt6",
+     "ECM"
+    ],
+    "source": "the library folders",
+    "confidence": "exact",
+    "alternatives": [],
+    "note": ""
+   }
+  }
+ }
+}

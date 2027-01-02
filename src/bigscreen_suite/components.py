@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import state
+from .instructions import Guide
 from .paths import Paths
 from .system import System, Unit
 
@@ -39,10 +40,19 @@ class Component:
     private_config: bool = False  # its config folder must be 0700
     build_info: str = ""  # what its prebuilt binaries need, relative to its data folder
     overlay: str = ""  # Assist's overlay binary, absent when it could not run with this Qt
+    # What makes its installer build the programs from the release's source, never touching the
+    # prebuilt ones: options for it, and variables.
+    build_args: tuple[str, ...] = ()
+    build_env: tuple[tuple[str, str], ...] = ()
     on_bridge: bool = True  # the bridge reports whether it sees it on the session bus
     # Where its settings screen's QML is installed, relative to its data folder ("{release}": the
     # installed release); "" when its screen is not one that can import KDE Bigscreen UI.
     screen: str = ""
+
+    @property
+    def compiled(self) -> bool:
+        """Whether its releases bring compiled programs."""
+        return bool(self.build_info or self.overlay)
 
     @property
     def service(self) -> str:
@@ -155,6 +165,7 @@ COMPONENTS = (
         record="update-state.json",
         uninstall=("current/share/plasma-glance/install.sh", "--uninstall"),
         build_info="current/share/plasma-glance/BUILD-INFO",
+        build_args=("--from-source",),
     ),
     Component(
         "plasma-ambient",
@@ -165,6 +176,7 @@ COMPONENTS = (
         record="update-state.json",
         uninstall=("current/share/plasma-ambient/install.sh", "--uninstall"),
         build_info="current/share/plasma-ambient/BUILD_INFO",
+        build_env=(("PLASMA_AMBIENT_FORCE_SOURCE", "1"),),
     ),
     Component(
         "plasma-assist",
@@ -177,6 +189,7 @@ COMPONENTS = (
         secrets=("credentials.json",),
         private_config=True,
         overlay="current/bin/plasma-assist-overlay",
+        build_args=("--overlay", ""),  # without an archive it builds the overlay, or goes without
     ),
 )
 BY_KEY = {c.key: c for c in COMPONENTS}
@@ -186,13 +199,9 @@ class UsageError(ValueError):
     """A command line the suite cannot act on; exit status 2."""
 
 
-# What Bigscreen Remote needs from root, as its own install.sh says; the suite prints these.
-UINPUT_RULE = 'KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"'
-UDEV_RULES = "/etc/udev/rules.d/70-bigscreen-remote.rules"
-
-
-def remote_root_steps(system: System) -> list[str]:
-    """The root commands Bigscreen Remote still needs here: the `input` group, a writable uinput.
+def remote_root_steps(system: System, guide: Guide) -> list[str]:
+    """The root commands Bigscreen Remote still needs here, as its own install.sh says: the
+    `input` group, a writable uinput. The suite prints them.
 
     BIGSCREEN_REMOTE_GROUPS and BIGSCREEN_REMOTE_UINPUT stand in for `id -nG` and /dev/uinput, as
     they do for Bigscreen Remote's own install.sh.
@@ -203,8 +212,7 @@ def remote_root_steps(system: System) -> list[str]:
     steps = []
     if "input" not in groups.split():
         user = (system.output(["id", "-un"]) or "").strip() or "$(id -un)"
-        steps.append(f"sudo usermod -aG input {user}    (then log out and in again)")
+        steps.append(guide.join_input(user))
     if not os.access(uinput, os.W_OK):
-        steps.append(f"echo '{UINPUT_RULE}' | sudo tee {UDEV_RULES}")
-        steps.append(f"sudo udevadm control --reload && sudo udevadm trigger {uinput}")
+        steps += guide.open_uinput(uinput)
     return steps

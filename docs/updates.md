@@ -66,7 +66,10 @@ is switched on, and VacuumTube's timer is turned off.
    - turned off by the person: left off. For Glance, Ambient and Assist the settings switch (and
      `--no-auto-update`) turns the timer's unit file off, so a disabled timer is their setting
      "off". For the bridge the setting is `update.auto` in `~/.config/bigscreen-bridge/config.json`;
-   - the bridge's setting is on but its timer is disabled: enabled again;
+   - the bridge's setting is on but its timer is disabled: somebody disabled the timer, so it is left
+     off, and `doctor` says so;
+   - off because switching it on failed or was not reached at install, which `install.json` records:
+     switched on now, the suite's own timer too;
    - enabled but not running (after a unit file was replaced, for example): started;
    - missing: reported with the component's install line, which puts it back. The suite does not
      write a component's units itself.

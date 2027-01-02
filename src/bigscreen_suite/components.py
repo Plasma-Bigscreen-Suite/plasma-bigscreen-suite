@@ -51,6 +51,8 @@ class Component:
     # The file, relative to its data folder, that says its automatic updates were declined; "" when it
     # writes none.
     declined: str = ""
+    # The file there that says its first install did not get as far as its timer; "" when it writes none.
+    unfinished: str = ""
 
     @property
     def compiled(self) -> bool:
@@ -128,15 +130,18 @@ class Component:
             return not (isinstance(update, dict) and update.get("auto") is False)
         return timer.enabled
 
-    def switched_off(self, paths: Paths, timer: Unit) -> bool:
+    def switched_off(self, paths: Paths, timer: Unit, never_on: bool = False) -> bool:
         """Whether somebody switched its automatic updates off. Its setting and its timer know best;
         where nothing has the timer, the note that its installer left says it. Of one that is not
-        installed only the note counts: its first install broke off, and uninstalling forgets it."""
+        installed only the note counts: its first install broke off, and uninstalling forgets it.
+        `never_on`: switching its timer on failed or was not reached, so that it is off says nothing."""
         if self.installed(paths) is not None:
             if self.repo == "bigscreen-bridge" and not self.automatic(paths, timer):
                 return True
-            if timer.off or timer.enabled:
-                return timer.off
+            if timer.enabled:
+                return False
+            if timer.off and not (never_on and timer.file == "disabled"):
+                return True
         return bool(self.declined) and (self.data(paths) / self.declined).exists()
 
     def one_line(self, organization: str) -> str:
@@ -192,6 +197,7 @@ COMPONENTS = (
         build_info="current/share/plasma-ambient/BUILD_INFO",
         build_env=(("PLASMA_AMBIENT_FORCE_SOURCE", "1"),),
         declined="no-auto-update",
+        unfinished="unfinished",
     ),
     Component(
         "plasma-assist",

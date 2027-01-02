@@ -22,7 +22,7 @@ from tests.fixtures import platforms, programs, releases
 
 GOLDEN = Path(__file__).resolve().parents[1] / "fixtures/golden"
 TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
-ADDED = {"install.json": {"verdicts", "probe", "service_backend", "programs"}}
+ADDED = {"install.json": {"verdicts", "probe", "service_backend", "programs", "auto_update_failed"}}
 ASKED = "--user show --property=LoadState,ActiveState,UnitFileState "
 LIVES = {
     "neon-default": [
@@ -73,7 +73,7 @@ def without_new_questions(now: list[str], before: list[str]) -> list[str]:
 
 
 def live(tmp_path, server, commands) -> list[dict]:
-    text = releases.publish_components(server)
+    text = releases.publish_components(server, recorded=True)
     programs.publish(server)
     releases.system_vacuumtube(env := releases.television(tmp_path, server))
     neon = tmp_path / "neon"

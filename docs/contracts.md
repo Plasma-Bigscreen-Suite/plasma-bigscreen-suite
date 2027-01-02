@@ -1730,8 +1730,8 @@ It fails with that reason, before anything is downloaded or a remote is added.
 **What was decided is kept.** `install` writes to `~/.local/share/bigscreen-suite/state/install.json`,
 beside what was always there: `verdicts` (for each component and application the `state`, the ids of
 the `unmet` requirements, and the `plan`), `probe` (its `version` and the values of the `facts` the
-verdicts were made from), `auto_update_failed` (only when the suite's timer could not be enabled, so
-that the next `install` tries again), `programs` (for each component with compiled programs the `version`, `from`:
+verdicts were made from), `auto_update_failed` (the components, and `bigscreen-suite`, whose timer
+is off because enabling it failed or was not reached; section 20), `programs` (for each component with compiled programs the `version`, `from`:
 `prebuilt` or `build`, and the codes of the builds `refused`) and `service_backend` (section 19). A
 reader treats a key it does not find as unknown: older releases wrote none of them, and ignore them.
 
@@ -2026,7 +2026,7 @@ Additive within version 1. Everything that shows or changes the setting goes thr
 - `--no-auto-update` is `set_auto_update(false)`. The bridge keeps its own `update.auto`.
 - **Where each component says that its updates are off.** Bigscreen Bridge: `update.auto` in its
   config.json, or its timer. Plasma Glance, Plasma Assist and Bigscreen Remote: their timer alone. Plasma
-  Ambient (after 0.9.1): its timer, and the file `no-auto-update` in its data folder, which its installer
+  Ambient, from 0.9.2: its timer, and the file `no-auto-update` in its data folder, which its installer
   writes with any backend and with none. That file counts where no timer can be asked, and before a
   first install that broke off is tried again; a timer that is on overrules it. The suite only reads it:
   Ambient's installer removes it when updates are on again, and its uninstaller too.
@@ -2036,7 +2036,18 @@ Additive within version 1. Everything that shows or changes the setting goes thr
   suite's nightly look at the timers leave it off; `install` names what is off and how to switch it
   on. Only a first install without the option, and somebody switching it on, turn it on. The suite's own
   timer follows the same rule. A component's installer that is run for such a component is given
-  `--no-auto-update`.
+  `--no-auto-update`. The bridge's would make that its `update.auto`; when only its timer was disabled,
+  `install` puts `true` back, so that enabling the timer is all it takes.
+- **A timer that was never on was not switched off.** When a first install fails or is cut off before
+  the timer is enabled, installing again is still a first install and enables it, and so does the
+  nightly look at the timers. With systemd a timer that was never enabled looks like a disabled one, so
+  `install.json` names these in `auto_update_failed`; a name goes when its timer is on, or when
+  `--no-auto-update` is given. Ambient's file `unfinished` says the same. Other backends record the
+  setting before they start anything, so there a timer that is off was switched off.
+  Suites up to 0.13.0 did not write that key. With their record the suite's timer, and that of a
+  component whose last install failed, counts as switched off only on evidence: the record has
+  `auto_update: false`, or the timer has been on, which systemd's stamp file
+  (`~/.local/share/systemd/timers/stamp-<timer>`) shows, for the suite's also `state/timers.json`.
 
 ## 21. One probe, copied
 

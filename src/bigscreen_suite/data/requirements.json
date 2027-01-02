@@ -73,6 +73,18 @@
      }
     },
     {
+     "id": "dbus-next",
+     "code": "python.no-dbus-next",
+     "fact": "python.typing.no_type_check_decorator",
+     "is": true,
+     "why": "its library dbus-next 0.2.3 cannot be loaded by this python3, which lacks typing.no_type_check_decorator (removed in Python 3.15)",
+     "fixed_in": "0.16.1",
+     "remedy": {
+      "kind": "text",
+      "text": "release 0.16.1 and newer need no dbus-next; install the newest one with its own line: curl -fsSL https://github.com/Plasma-Bigscreen-Suite/bigscreen-bridge/releases/latest/download/install.sh | sh"
+     }
+    },
+    {
      "id": "venv",
      "code": "python.no-venv",
      "fact": "python.venv",

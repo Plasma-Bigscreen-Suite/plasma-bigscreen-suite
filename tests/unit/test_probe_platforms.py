@@ -20,7 +20,7 @@ DECLARATIONS = requirements.load((DATA / "requirements.json").read_text())
 KNOWN = instructions.load((DATA / "capabilities.toml").read_text())
 FACTS = Path(__file__).resolve().parents[1] / "fixtures/facts/neon.json"
 PINS = versions.load((DATA.parents[2] / "versions.toml").read_text()).repositories
-ON_DBUS_NEXT = ["bigscreen-remote", "plasma-assist"]
+ON_DBUS_NEXT = ["bigscreen-bridge", "bigscreen-remote", "plasma-assist"]  # some releases of each
 APPS = ["stremio-tv", "couchside", "flimmer", "VacuumTube"]
 
 
@@ -156,25 +156,32 @@ def test_fedora_on_aarch64_is_what_was_measured_there(reports):
     found = verdicts(report)
     codes = {name: [unmet.code for unmet in v.unmet] for name, v in found.items() if v.unmet}
     assert codes == {
+        "bigscreen-bridge": ["python.no-dbus-next"],
         "bigscreen-remote": ["python.no-dbus-next", "python.no-evdev"],
         "plasma-glance": ["binary.no-program"],
         "plasma-ambient": ["binary.no-program"],
         "plasma-assist": ["python.no-dbus-next", "media.no-pipewire-tools"],
         "couchside": ["app.no-bundle"],
     }
-    # Bridge 0.16.1 ran there (it uses dbus-fast); only its screen wanted the qml program.
+    # Bridge 0.16.1 ran there (it uses dbus-fast, below); only its screen wanted the qml program.
     assert [lost.feature for lost in found["bigscreen-bridge"].limited] == ["status-screen"]
 
 
-def test_a_requirement_ends_with_the_release_that_lifts_it(reports):
-    facts, assist = reports["fedora_arm"]["facts"], DECLARATIONS["plasma-assist"]
+@pytest.mark.parametrize(
+    ("name", "last", "first", "later"),
+    [  # Measured: those of `last` do not start there, the others do. Bridge 0.16.0 pins dbus-next.
+        ("plasma-assist", "0.10.0", "0.10.1", "0.10.2"),
+        ("bigscreen-bridge", "0.16.0", "0.16.1", "0.16.2"),
+    ],
+)
+def test_a_requirement_ends_with_the_release_that_lifts_it(reports, name, last, first, later):
+    facts, needs = reports["fedora_arm"]["facts"], DECLARATIONS[name]
 
     def codes(version: str | None) -> list[str]:
-        return [unmet.code for unmet in requirements.evaluate(assist, facts, False, version).unmet]
+        return [unmet.code for unmet in requirements.evaluate(needs, facts, False, version).unmet]
 
-    # Measured: 0.10.0 does not start there, 0.10.1 and 0.10.2 do.
-    assert "python.no-dbus-next" in codes("0.10.0")
-    for version in ("0.10.1", "0.10.2", "1.0.0"):
+    assert "python.no-dbus-next" in codes(last)
+    for version in (first, later, "1.0.0"):
         assert "python.no-dbus-next" not in codes(version)
 
 

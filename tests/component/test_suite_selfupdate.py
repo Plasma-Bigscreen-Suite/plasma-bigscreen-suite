@@ -172,6 +172,35 @@ def test_timers_follow_each_components_own_setting(tmp_path, release_server):
     assert after["active"]["plasma-ambient-update.timer"] == "active"
 
 
+def test_a_timer_that_could_not_be_switched_on_is_tried_again_at_night(tmp_path, release_server):
+    """The record tells it from one that the owner disabled, which has the same unit state."""
+    tv = television(tmp_path, release_server)
+    install.install(tv.ctx, "bridge,remote,glance", True, None)
+    names = ["bigscreen-bridge", "plasma-glance", "bigscreen-suite"]
+    record = tv.ctx.paths.state / "install.json"
+    assert state.read(record)["auto_update_failed"] == []
+    state.write(record, {**state.read(record), "auto_update_failed": names})
+    for name in (*names, "bigscreen-remote"):
+        tv.ctx.services.disable(f"{name}-update.timer")
+    tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"] = "enable"
+    selfupdate.check_timers(tv.ctx)
+    assert timers(tv)["bigscreen-bridge"] == "off: it was never switched on, and that failed again"
+    assert state.read(record)["auto_update_failed"] == sorted(names)
+    del tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"]
+    selfupdate.check_timers(tv.ctx)
+    found = timers(tv)
+    assert found["bigscreen-bridge"] == "on: it was never switched on, so that was done now"
+    assert found["plasma-glance"] == found["bigscreen-bridge"]
+    assert found["bigscreen-remote"].startswith("off: turned off")
+    assert "bigscreen-suite-update.timer: on: it was never switched on, so that was done now" in tv.lines
+    assert stub_state(tv)["enabled"].count("bigscreen-suite-update.timer") == 1
+    # From here on one that is off was switched off.
+    assert state.read(record)["auto_update_failed"] == []
+    tv.ctx.services.disable("bigscreen-bridge-update.timer")
+    selfupdate.check_timers(tv.ctx)
+    assert timers(tv)["bigscreen-bridge"].startswith("off: its timer was switched off")
+
+
 def test_a_bridge_turned_off_in_its_config_is_left_off(tmp_path, release_server):
     tv = television(tmp_path, release_server)
     install.install(tv.ctx, "bridge", False, None)

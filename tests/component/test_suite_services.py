@@ -303,6 +303,34 @@ def _doctor(tv) -> str:
     return tv.text
 
 
+def test_a_move_is_judged_by_the_release_that_moves(tv):
+    """Moving takes the services of the installed release over and installs no newer one."""
+    tv.release("0.10.0")
+    tv.on("xdg-supervisor")
+    assert run(tv, "install", "--only", "assist") == 0
+    tv.release("0.10.2")
+    tv.on("runit-user")
+    facts = json.loads((tv.root / "facts.json").read_text())["facts"]
+    facts["python"]["typing"]["no_type_check_decorator"] = probe.fact(False)
+    tv.has(facts)
+    ask_again(tv, "install")
+    assert BY_KEY["assist"].installed(tv.ctx.paths) == "0.10.0"
+    assert "plasma-assist: it may not run here: its library dbus-next" in tv.text
+    assert record(tv)["verdicts"]["plasma-assist"]["state"] == "blocked"
+
+
+def test_moving_switches_on_what_could_not_be_before(tv):
+    tv.on("systemd-user")
+    tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"] = "enable"
+    assert run(tv, "install", "--only", "remote") == 1
+    del tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"]
+    assert "bigscreen-suite" in record(tv)["auto_update_failed"]
+    tv.on("xdg-supervisor")
+    ask_again(tv, "install", "--only", "glance")
+    assert tv.ctx.services.unit("bigscreen-suite-update.timer").enabled
+    assert record(tv)["auto_update_failed"] == []
+
+
 def test_moving_with_releases_that_know_systemd_only(tv):
     tv.release("1.0.0", portable=False)
     tv.on("systemd-user")

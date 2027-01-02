@@ -133,8 +133,8 @@ glibc 2.44, Python 3.15.3, Qt 6.12.1, KDE Frameworks 6.33.0, Plasma Bigscreen 6.
 
 **In a real Bigscreen session: on aarch64, in a virtual machine, on 1 January 2027.** Suite 0.12.4 and
 the component releases below ran under Plasma Bigscreen with a login, a reboot, updates and
-rollbacks, with SELinux enforcing. The newest one in each row is in the tested set of suite 0.13.0;
-that suite itself was not run there. Graphics were drawn in software on a virtual screen, and sound went
+rollbacks, with SELinux enforcing. The newest one in each row is what suite 0.13.0
+installs; that suite itself was not run there. Graphics were drawn in software on a virtual screen, and sound went
 nowhere. **Nobody has run the suite on a Fedora television**, and the prebuilt x86_64 programs have run
 on Fedora in containers only.
 
@@ -191,9 +191,9 @@ Things to know before trying it:
   and `doctor --json` reports `blocked` with the code `python.no-dbus-next` on any system whose
   `python3` lacks it. **Recommended: wait** for a release without the library.
 
-  Bridge no longer uses it (run with 0.16.1), nor does Assist from 0.10.1 on. Suite 0.13.0 and older
-  still call the bridge and every release of Assist blocked; that is wrong for these, and with
-  `BIGSCREEN_SUITE_ENFORCE=1` they refuse them.
+  Bridge no longer uses it from 0.16.1 on, nor does Assist from 0.10.1 on. Suite 0.13.0 calls these
+  blocked all the same, as older ones do, and with `BIGSCREEN_SUITE_ENFORCE=1` refuses them. A suite
+  that says so for Bridge 0.16.1 or Assist 0.10.1 is too old: update it.
 - **Assist needs 0.10.1 or newer there.** Suite 0.13.0 and newer install 0.10.2 or newer. Over an
   installed 0.10.0, run the suite's `install` again or Assist's
   [own line](install.md#one-component-with-one-line): that release's own updater does not start either.

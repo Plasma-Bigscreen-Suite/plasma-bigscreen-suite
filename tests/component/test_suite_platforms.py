@@ -246,8 +246,8 @@ def test_one_component_that_cannot_run_leaves_the_others_as_they_are(tmp_path, r
     assert set(states.values()) == {"ok"}
 
 
-ON_DBUS_NEXT = ("bigscreen-remote", "plasma-assist")
-OLD = "0.10.0"  # of every component here: Assist's last release that needs dbus-next
+ON_DBUS_NEXT = ("bigscreen-bridge", "bigscreen-remote", "plasma-assist")
+OLD = "0.10.0"  # of every component here, older than any without dbus-next
 
 
 def _dbus_next(tv) -> list[dict]:
@@ -269,7 +269,7 @@ def test_a_python_dbus_next_cannot_be_loaded_by(tmp_path, release_server):
     install.install(tv.ctx, None, True, None)
     assert _dbus_next(tv) == []
     tv.runs_on("fedora_arm")
-    remote, assist = found = _dbus_next(tv)
+    bridge, remote, assist = found = _dbus_next(tv)
     assert tuple(f["component"] for f in found) == ON_DBUS_NEXT
     for finding in found:
         assert finding["level"] == "warning"
@@ -291,8 +291,11 @@ def test_a_python_dbus_next_cannot_be_loaded_by(tmp_path, release_server):
     assert "0.10.1" in line
     assert line.endswith("/plasma-assist/releases/latest/download/get.sh | sh")
     states = {name: about["state"] for name, about in json.loads(tv.text)["components"].items()}
-    assert states["bigscreen-bridge"] == "limited", "only its screen wants the qml program"
-    assert [states[name] for name in ON_DBUS_NEXT] == ["blocked"] * 2
+    assert [states[name] for name in ON_DBUS_NEXT] == ["blocked"] * 3
+    # So has the bridge, for one that was installed by itself long ago.
+    (line,) = bridge["remedy"]["lines"]
+    assert "0.16.1" in line
+    assert line.endswith("/bigscreen-bridge/releases/latest/download/install.sh | sh")
 
 
 def test_a_newer_release_ends_the_finding_whether_pinned_or_installed(tmp_path, release_server):
@@ -323,7 +326,7 @@ def test_a_newer_release_ends_the_finding_whether_pinned_or_installed(tmp_path, 
 
 
 def test_the_bridge_is_installed_and_updated_on_python_3_15(tmp_path, release_server):
-    tv = television(tmp_path, release_server)
+    tv = television(tmp_path, release_server, "0.16.1")
     tv.runs_on("fedora_arm")
     refusing(tv)
     assert install.install(tv.ctx, "bridge", True, None) == 0
@@ -336,7 +339,7 @@ def test_an_installed_release_lifts_a_requirement_itself(tmp_path, release_serve
     install.install(tv.ctx, None, True, None)
     tv.runs_on("fedora")
     _brings(tv, "assist")
-    assert [f["component"] for f in _dbus_next(tv)] == ["bigscreen-remote"]
+    assert [f["component"] for f in _dbus_next(tv)] == ["bigscreen-bridge", "bigscreen-remote"]
     assert json.loads(tv.text)["components"]["plasma-assist"]["state"] == "ok"
     refusing(tv)
     assert manage.update(tv.ctx, "assist") == 0

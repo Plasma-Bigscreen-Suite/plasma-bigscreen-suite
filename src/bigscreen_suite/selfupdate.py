@@ -19,9 +19,13 @@ from .components import COMPONENTS
 from .context import SUITE_REPO, Context
 from .fetch import FetchError, IntegrityError
 from .paths import NAME, TIMER
+from .services import Backend, Systemd
 from .versions import VERSION, newer
 
 BUSY = 75
+LATE = "it was never switched on, so that was done now"
+STILL_OFF = "it was never switched on, and that failed again"
+NEVER_ON = "auto_update_failed"  # in install.json: whose timer could not be switched on
 
 
 def program_name(version: str) -> str:
@@ -137,15 +141,56 @@ def self_update(ctx: Context) -> int:
     return 1
 
 
+def _was_on(ctx: Context, timer: str) -> bool:
+    """Whether systemd ever started this timer: it then made a stamp, as Persistent=true asks for, and
+    disabling the timer leaves that."""
+    folders = {ctx.paths.data, ctx.paths.home / ".local/share"}
+    return any((folder / "systemd/timers" / f"stamp-{timer}").exists() for folder in folders)
+
+
+def _unfinished(ctx: Context) -> set[str]:
+    """Those whose own installer says that a first install broke off."""
+    return {c.repo for c in COMPONENTS if c.unfinished and (c.data(ctx.paths) / c.unfinished).exists()}
+
+
+def to_record(ctx: Context, never: set[str]) -> list[str]:
+    """What install.json keeps of `never_on`: not what an installer's own note says, which may go."""
+    return sorted(never - _unfinished(ctx))
+
+
+def never_on(ctx: Context, backend: Backend) -> set[str]:
+    """Those whose updates were wanted and whose timer `backend` has off all the same, because
+    switching it on failed or was not reached. Nobody switched these off (docs/contracts.md,
+    section 20)."""
+    found = _unfinished(ctx)
+    if backend.name != Systemd.name:
+        return found  # the suite's own setting, which is on before anything is started
+    record = state.read(ctx.paths.state / "install.json")
+    if NEVER_ON in record:
+        return found | {name for name in state.part(record, NEVER_ON, list) if isinstance(name, str)}
+    # Releases up to 0.13.0 did not say. A timer counts as switched off there when they were told
+    # --no-auto-update, or when something shows that it had been on.
+    if record.get("auto_update") is False:
+        return found
+    if not _was_on(ctx, TIMER) and not (ctx.paths.state / "timers.json").exists():
+        found.add(NAME)
+    results = state.part(record, "results", dict)
+    return found | {
+        c.repo for c in COMPONENTS if results.get(c.repo) == "failed" and not _was_on(ctx, c.timer)
+    }
+
+
 def check_timers(ctx: Context) -> list[dict]:
     """Each installed component's update timer, against that component's own setting.
 
     A timer that is off because the person turned it off (in the component's settings, with
     --no-auto-update, or the timer itself) is left off, also when the component keeps a setting of its
-    own that says on (the bridge, in its config). One that is enabled but not running is started.
+    own that says on (the bridge, in its config). One that is off because switching it on failed is
+    switched on, the suite's own too. One that is enabled but not running is started.
     A missing timer cannot be repaired from here: the component's own installer puts it back.
     """
-    findings = []
+    findings: list[dict] = []
+    never = never_on(ctx, ctx.services)
     for component in COMPONENTS:
         if component.installed(ctx.paths) is None:
             continue
@@ -156,6 +201,11 @@ def check_timers(ctx: Context) -> list[dict]:
             found = "missing"
             line = component.one_line(ctx.versions.organization)
             action = f"its update timer is not installed; its installer puts it back: {line}"
+        elif timer.off and not component.switched_off(ctx.paths, timer, component.repo in never):
+            ok = ctx.services.enable(component.timer) == 0
+            found, action = ("on", LATE) if ok else ("off", STILL_OFF)
+            if ok:
+                never.discard(component.repo)
         elif not component.automatic(ctx.paths, timer):
             found, action = "off", f"turned off in {component.settings_app}; left off"
         elif not timer.enabled:
@@ -166,10 +216,23 @@ def check_timers(ctx: Context) -> list[dict]:
             action = "it was enabled but not running, so it was started" if ok else "starting it failed"
         else:
             found, action = "on", "nothing to do"
+        if timer.enabled:
+            never.discard(component.repo)
         findings.append(
             {"component": component.repo, "timer": component.timer, "found": found, "action": action}
         )
         ctx.out(f"{component.timer}: {found}: {action}")
+    if NAME in never:
+        timer = ctx.services.unit(TIMER)
+        late = timer.file == "disabled" and ctx.services.enable(TIMER) == 0
+        if late or timer.enabled:
+            never.discard(NAME)
+        if not timer.enabled:
+            ctx.out(f"{TIMER}: on: {LATE}" if late else f"{TIMER}: off: {STILL_OFF}")
+    path = ctx.paths.state / "install.json"
+    record = state.read(path)
+    if record and record.get(NEVER_ON) != to_record(ctx, never):
+        state.write(path, {**record, NEVER_ON: to_record(ctx, never)})
     state.write(ctx.paths.state / "timers.json", {"checked": state.now(), "timers": findings})
     return findings
 

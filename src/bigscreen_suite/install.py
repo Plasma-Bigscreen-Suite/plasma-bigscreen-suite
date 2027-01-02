@@ -11,9 +11,10 @@ for those steps, which is not a failure (exit status 1 is for failures only).
 
 from __future__ import annotations
 
+import contextlib
 import getpass
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Collection, Iterator, Mapping
 from pathlib import Path
 
 from . import __version__, advice, apps, bigscreen_ui, programs, selfupdate, services, state
@@ -30,13 +31,14 @@ from .versions import newer
 NOTHING_OFF: Mapping[str, str] = {}
 
 
-def switched_off(ctx: Context, components: list[Component]) -> dict[str, str]:
+def switched_off(ctx: Context, components: list[Component], never_on: Collection[str] = ()) -> dict[str, str]:
     """The automatic updates an earlier installation has and somebody switched off, with what
-    switches each on again: {repository: how}. They stay off (docs/contracts.md, section 20)."""
+    switches each on again: {repository: how}. They stay off (docs/contracts.md, section 20).
+    `never_on`: selfupdate.never_on."""
     before, found = services.previous(ctx) or ctx.services, {}
     for component in components:
         timer = before.unit(component.timer)
-        if not component.switched_off(ctx.paths, timer):
+        if not component.switched_off(ctx.paths, timer, component.repo in never_on):
             continue
         enable = ctx.services.command("enable", component.timer)
         if component.key == "bridge" and not component.automatic(ctx.paths, timer):
@@ -44,9 +46,8 @@ def switched_off(ctx: Context, components: list[Component]) -> dict[str, str]:
             found[component.repo] = f'"update": {{"auto": true}} in {config}, then {enable}'
         else:
             found[component.repo] = enable
-    # One that could not be enabled was not switched off: that is tried again.
-    failed = state.read(ctx.paths.state / "install.json").get("auto_update_failed") is True
-    if before.unit(TIMER).off and not failed:
+    timer = before.unit(TIMER)
+    if timer.off and not (NAME in never_on and timer.file == "disabled"):
         found[NAME] = ctx.services.command("enable", TIMER)
     return found
 
@@ -72,6 +73,20 @@ def plan(ctx: Context, chosen: Selection, auto_update: bool, off: Mapping[str, s
         ctx.out("Automatic updates: off (--no-auto-update): no component's timer and not the suite's.")
 
 
+@contextlib.contextmanager
+def _setting_kept(ctx: Context, component: Component, keep: bool) -> Iterator[None]:
+    """The bridge's installer makes --no-auto-update its setting `update.auto`. With `keep` only its
+    timer was switched off, by hand: the setting stays what the owner had, or enabling the timer
+    again would bring no update."""
+    path = component.config(ctx.paths) / "config.json"
+    try:
+        yield
+    finally:
+        now = state.read(path) if keep else {}
+        if now and state.part(now, "update", dict).get("auto") is False:
+            state.write(path, {**now, "update": {**now["update"], "auto": True}})
+
+
 def install_component(
     ctx: Context,
     component: Component,
@@ -79,11 +94,13 @@ def install_component(
     moving: bool = False,
     made: dict | None = None,
     again: bool = False,
+    timer_only: bool = False,
 ) -> str:
     """Install one component; returns "installed", "kept", "failed", or that it waits for root
     steps or a release the suite can check. `moving`: its services were left behind with another
     service manager. `made` is told where its compiled programs came from. `again`: the last install
-    could not start its services, so that is tried once more."""
+    could not start its services, so that is tried once more. `timer_only`: its updates are off by its
+    timer, and its own setting still says on."""
     pin = ctx.versions.repositories[component.repo]
     have = component.installed(ctx.paths)
     if have is not None and moving and not (have == pin.version and ctx.services.needs_installer(component)):
@@ -150,7 +167,8 @@ def install_component(
         if not auto_update:
             args.append("--no-auto-update")
         ctx.out(f"{component.repo} {pin.version}: running its {asset} {' '.join(args)}".rstrip())
-        code = ctx.system.script(files[asset], args, env)
+        with _setting_kept(ctx, component, timer_only):
+            code = ctx.system.script(files[asset], args, env)
     if code != 0:
         ctx.out(f"{component.repo}: its installer failed (exit status {code})")
         return "failed"
@@ -203,12 +221,21 @@ def next_steps(ctx: Context, installed: list[str]) -> None:
         ctx.out(f'{ctx.paths.bin} is not on PATH; add it: export PATH="{ctx.paths.bin}:$PATH"')
 
 
-def _coming(ctx: Context, component: Component) -> str:
-    """The release that is there when `component` has been installed: never an older one."""
+def _coming(ctx: Context, component: Component, moving: bool) -> str:
+    """The release that runs when `component` has been installed: never an older one. Moving only
+    takes over the services of the one that is there."""
     have, pin = component.installed(ctx.paths), ctx.versions.repositories[component.repo]
-    if have is None or (have != "unknown" and newer(pin.version, have)):
+    if have is None or (not moving and have != "unknown" and newer(pin.version, have)):
         return pin.version
     return have
+
+
+def _on(ctx: Context, component: Component, result: str) -> bool:
+    """Whether the timer of a component whose updates are wanted is on after its install ended with
+    `result`; switched on here when its installer had no reason to run again."""
+    if not ctx.services.unit(component.timer).off:
+        return True
+    return result == "kept" and ctx.services.set_auto_update(component, True) == 0
 
 
 def _no_build(ctx: Context, app: apps.App, judged: Verdict) -> str:
@@ -244,7 +271,8 @@ def install(
     status 0, or 1 when anything failed."""
     chosen = choose(only, apps_wanted, everything)
     ctx.services = services.settle(ctx)
-    off = switched_off(ctx, chosen.components) if auto_update else {}
+    never_on = selfupdate.never_on(ctx, services.previous(ctx) or ctx.services)
+    off = switched_off(ctx, chosen.components, never_on) if auto_update else {}
     plan(ctx, chosen, auto_update, off)
     with ctx.locked():
         have = selfupdate.installed(ctx)
@@ -254,29 +282,55 @@ def install(
             return 1
         settings = move(ctx, chosen)
         failed: set[str] = set()  # by the last install; systemd's units are their installers' work
+        record = state.read(ctx.paths.state / "install.json")
+        # Until its updates are on, each that is new here counts as one whose timer was not reached,
+        # unless they are not wanted.
+        new = {c.repo for c in chosen.components if c.installed(ctx.paths) is None}
+        if ctx.services.unit(TIMER).missing:
+            new.add(NAME)
+        told = {NAME, *(c.repo for c in chosen.components)}
+        waits = (never_on | new) - set(off) if auto_update else never_on - told
+        begun = {**record, selfupdate.NEVER_ON: selfupdate.to_record(ctx, waits)}
         if ctx.services.name != services.Systemd.name:
             # Known from here on: the components' installers ask for it, and so does whoever
             # clears up after an install that was cut off.
-            record = state.read(ctx.paths.state / "install.json")
             failed = {n for n, r in state.part(record, "results", dict).items() if r == "failed"}
-            state.write(ctx.paths.state / "install.json", {**record, "service_backend": ctx.services.name})
+            begun["service_backend"] = ctx.services.name
+        state.write(ctx.paths.state / "install.json", begun)
         ctx.services.prepare()
         results, verdicts, made = {}, {}, {}
+        late = set(never_on)
+
+        def wanted(name: str, timer: str) -> bool:
+            """Neither moving nor installing again is a reason to turn on what was turned off."""
+            on = name in never_on or (settings or {}).get(timer, True)
+            return auto_update and name not in off and on
+
         for component in chosen.components:
             have = component.installed(ctx.paths) is not None
-            version = _coming(ctx, component)
-            verdicts[component.repo] = advice.judge(ctx, component.repo, have, version)
             moving = have and settings is not None
-            # Neither moving nor installing again is a reason to turn on what was turned off.
-            automatic = auto_update and component.repo not in off
-            automatic = automatic and (settings or {}).get(component.timer, True)
+            version = _coming(ctx, component, moving)
+            verdicts[component.repo] = advice.judge(ctx, component.repo, have, version)
+            automatic = wanted(component.repo, component.timer)
+            # Off, though not by the setting it keeps itself and not by the option given now.
+            timer_only = (
+                have
+                and auto_update
+                and not automatic
+                and component.key == "bridge"
+                and component.automatic(ctx.paths, ctx.services.unit(component.timer))
+            )
             again = have and component.repo in failed
             result = _refused(ctx, chosen, component, have, version) or install_component(
-                ctx, component, automatic, moving, made, again
+                ctx, component, automatic, moving, made, again, timer_only
             )
             if result == advice.NOT_HERE and (component.repo in chosen.named or not ctx.enforce):
                 result = "failed"
             results[component.repo] = result
+            late.discard(component.repo)
+            doubtful = automatic and (component.repo in never_on or result == "failed")
+            if doubtful and not _on(ctx, component, result):
+                late.add(component.repo)
         for app in chosen.apps:
             have = app.installed(ctx) is not None
             judged = verdicts[app.repo] = advice.judge(ctx, app.repo, have)
@@ -285,12 +339,13 @@ def install(
                 or ("" if have else _no_build(ctx, app, judged))
                 or app.install(ctx, auto_update)
             )
-        nightly = auto_update and NAME not in off and (settings or {}).get(TIMER, True)
+        nightly = wanted(NAME, TIMER)
         units = ctx.services.install_suite(nightly)
         record = state.read(ctx.paths.state / "install.json")
-        record.pop("auto_update_failed", None)
-        if nightly and not units:
-            record["auto_update_failed"] = True
+        late.discard(NAME)
+        if nightly and not units and ctx.services.unit(TIMER).off:
+            late.add(NAME)
+        record[selfupdate.NEVER_ON] = selfupdate.to_record(ctx, late)
         kept = advice.record(ctx, verdicts)
         record["verdicts"] = {**state.part(record, "verdicts", dict), **kept["verdicts"]}
         record["programs"] = {**state.part(record, "programs", dict), **made}

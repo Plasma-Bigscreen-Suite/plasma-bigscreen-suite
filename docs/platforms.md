@@ -132,8 +132,9 @@ its live packages for those days.
 glibc 2.44, Python 3.15.3, Qt 6.12.1, KDE Frameworks 6.33.0, Plasma Bigscreen 6.8.4, systemd 262.
 
 **In a real Bigscreen session: on aarch64, in a virtual machine, on 1 January 2027.** Suite 0.12.4 and
-the releases of its tested set ran under Plasma Bigscreen with a login, a reboot, updates and
-rollbacks, with SELinux enforcing. Graphics were drawn in software on a virtual screen, and sound went
+the component releases below ran under Plasma Bigscreen with a login, a reboot, updates and
+rollbacks, with SELinux enforcing. The newest one in each row is in the tested set of suite 0.13.0;
+that suite itself was not run there. Graphics were drawn in software on a virtual screen, and sound went
 nowhere. **Nobody has run the suite on a Fedora television**, and the prebuilt x86_64 programs have run
 on Fedora in containers only.
 
@@ -190,12 +191,12 @@ Things to know before trying it:
   and `doctor --json` reports `blocked` with the code `python.no-dbus-next` on any system whose
   `python3` lacks it. **Recommended: wait** for a release without the library.
 
-  Bridge no longer uses it (run with 0.16.1), nor does Assist from 0.10.1 on. Suite 0.12.4 and older still
-  call the bridge blocked; that is wrong, and with `BIGSCREEN_SUITE_ENFORCE=1` they refuse it.
-- **Assist needs 0.10.1 or newer there.** While the suite's tested set has an older one
-  (`bigscreen-suite status` shows it), install it with its
-  [own line](install.md#one-component-with-one-line), also over an installed 0.10.0: that one's updater
-  does not start either.
+  Bridge no longer uses it (run with 0.16.1), nor does Assist from 0.10.1 on. Suite 0.13.0 and older
+  still call the bridge and every release of Assist blocked; that is wrong for these, and with
+  `BIGSCREEN_SUITE_ENFORCE=1` they refuse them.
+- **Assist needs 0.10.1 or newer there.** Suite 0.13.0 and newer install 0.10.2 or newer. Over an
+  installed 0.10.0, run the suite's `install` again or Assist's
+  [own line](install.md#one-component-with-one-line): that release's own updater does not start either.
 - **Workaround for Remote: an older Python beside Fedora's.** Tried in the virtual machine with Remote
   0.11.2 only. It **changes `python3` for everything this user runs**, not only for the suite.
 

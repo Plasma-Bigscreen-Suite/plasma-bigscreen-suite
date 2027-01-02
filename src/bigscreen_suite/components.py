@@ -48,6 +48,9 @@ class Component:
     # Where its settings screen's QML is installed, relative to its data folder ("{release}": the
     # installed release); "" when its screen is not one that can import KDE Bigscreen UI.
     screen: str = ""
+    # The file, relative to its data folder, that says its automatic updates were declined; "" when it
+    # writes none.
+    declined: str = ""
 
     @property
     def compiled(self) -> bool:
@@ -125,6 +128,17 @@ class Component:
             return not (isinstance(update, dict) and update.get("auto") is False)
         return timer.enabled
 
+    def switched_off(self, paths: Paths, timer: Unit) -> bool:
+        """Whether somebody switched its automatic updates off. Its setting and its timer know best;
+        where nothing has the timer, the note that its installer left says it. Of one that is not
+        installed only the note counts: its first install broke off, and uninstalling forgets it."""
+        if self.installed(paths) is not None:
+            if self.repo == "bigscreen-bridge" and not self.automatic(paths, timer):
+                return True
+            if timer.off or timer.enabled:
+                return timer.off
+        return bool(self.declined) and (self.data(paths) / self.declined).exists()
+
     def one_line(self, organization: str) -> str:
         asset = "install.sh" if self.repo == "bigscreen-bridge" else "get.sh"
         return (
@@ -177,6 +191,7 @@ COMPONENTS = (
         uninstall=("current/share/plasma-ambient/install.sh", "--uninstall"),
         build_info="current/share/plasma-ambient/BUILD_INFO",
         build_env=(("PLASMA_AMBIENT_FORCE_SOURCE", "1"),),
+        declined="no-auto-update",
     ),
     Component(
         "plasma-assist",

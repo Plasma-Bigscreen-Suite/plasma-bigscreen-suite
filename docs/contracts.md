@@ -2024,6 +2024,12 @@ Additive within version 1. Everything that shows or changes the setting goes thr
 - From outside: `bigscreen-suite service auto-update plasma-glance-update.timer` prints `on` or `off`;
   with `on` or `off` after it, it sets it.
 - `--no-auto-update` is `set_auto_update(false)`. The bridge keeps its own `update.auto`.
+- **Where each component says that its updates are off.** Bigscreen Bridge: `update.auto` in its
+  config.json, or its timer. Plasma Glance, Plasma Assist and Bigscreen Remote: their timer alone. Plasma
+  Ambient (after 0.9.1): its timer, and the file `no-auto-update` in its data folder, which its installer
+  writes with any backend and with none. That file counts where no timer can be asked, and before a
+  first install that broke off is tried again; a timer that is on overrules it. The suite only reads it:
+  Ambient's installer removes it when updates are on again, and its uninstaller too.
 - **Once off, it stays off**, whether it was switched off with `--no-auto-update`, in the component's
   settings, or by disabling (or masking) its timer. Installing again without the option, installing a
   newer tested release over an older one, an update, a rollback, moving to another backend and the

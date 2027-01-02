@@ -181,26 +181,49 @@ def test_a_life_on_each_backend(tv, name):
 
 
 @pytest.mark.parametrize("name", ["systemd-user", *OTHERS])
-def test_updates_that_were_switched_off_stay_off(tv, name):
+@pytest.mark.parametrize("key", ["glance", "ambient"])
+def test_updates_that_were_switched_off_stay_off(tv, name, key):
     tv.on(name)
-    timer, suite = "plasma-glance-update.timer", "bigscreen-suite-update.timer"
-    assert run(tv, "install", "--only", "glance") == 0
+    timer, suite = f"plasma-{key}-update.timer", "bigscreen-suite-update.timer"
+    assert run(tv, "install", "--only", key) == 0
     assert run(tv, "service", "auto-update", timer, "off") == 0
     assert tv.ctx.services.disable(suite) == 0
     tv.release("1.1.0")
-    assert run(tv, "install", "--only", "glance,remote") == 0
-    assert BY_KEY["glance"].installed(tv.ctx.paths) == "1.1.0"
-    assert units(tv, "plasma-glance") == ("active", False)
+    assert run(tv, "install", "--only", f"{key},remote") == 0
+    assert BY_KEY[key].installed(tv.ctx.paths) == "1.1.0"
+    assert units(tv, f"plasma-{key}") == ("active", False)
     assert units(tv, "bigscreen-remote") == ("active", True), "a first install has them on"
     assert not tv.ctx.services.unit(suite).enabled
     # One that does not stay up and goes back changes nothing about it either.
-    (tv.root / "systemd/broken").write_text("plasma-glance 1.2.0\n")
+    (tv.root / "systemd/broken").write_text(f"plasma-{key} 1.2.0\n")
     tv.release("1.2.0")
-    run(tv, "install", "--only", "glance")
+    run(tv, "install", "--only", key)
     assert not tv.ctx.services.unit(timer).enabled
     assert run(tv, "service", "auto-update", timer, "on") == 0
     tv.release("1.3.0")
-    assert run(tv, "install", "--only", "glance") == 0
+    assert run(tv, "install", "--only", key) == 0
+    assert tv.ctx.services.unit(timer).enabled
+
+
+@pytest.mark.parametrize("name", ["systemd-user", *OTHERS])
+def test_updates_that_ambient_recorded_as_switched_off_stay_off(tv, name):
+    """Ambient's own installer, run where nothing ran its timer, notes --no-auto-update in its data
+    folder. The timer that the suite then gives it starts switched off."""
+    tv.on("none")
+    assert run(tv, "install", "--only", "ambient") == 0
+    declined = tv.ctx.paths.data / "plasma-ambient/no-auto-update"
+    declined.write_text("")
+    timer = "plasma-ambient-update.timer"
+    tv.on(name)
+    for version in ("1.0.0", "1.1.0"):
+        tv.release(version)
+        assert ask_again(tv, "install", "--only", "ambient") == 0
+        assert not tv.ctx.services.unit(timer).enabled
+        assert "switched off before: plasma-ambient" in tv.text
+    # Switched on since, in whatever way: a note that is still there does not count any more.
+    assert run(tv, "service", "auto-update", timer, "on") == 0
+    tv.release("1.2.0")
+    assert run(tv, "install", "--only", "ambient") == 0
     assert tv.ctx.services.unit(timer).enabled
 
 

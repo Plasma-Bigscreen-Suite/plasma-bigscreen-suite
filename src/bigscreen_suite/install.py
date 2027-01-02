@@ -35,14 +35,14 @@ def switched_off(ctx: Context, components: list[Component]) -> dict[str, str]:
     switches each on again: {repository: how}. They stay off (docs/contracts.md, section 20)."""
     before, found = services.previous(ctx) or ctx.services, {}
     for component in components:
-        if component.installed(ctx.paths) is None:
-            continue
         timer = before.unit(component.timer)
+        if not component.switched_off(ctx.paths, timer):
+            continue
         enable = ctx.services.command("enable", component.timer)
         if component.key == "bridge" and not component.automatic(ctx.paths, timer):
             config = component.config(ctx.paths) / "config.json"
             found[component.repo] = f'"update": {{"auto": true}} in {config}, then {enable}'
-        elif timer.off:
+        else:
             found[component.repo] = enable
     # One that could not be enabled was not switched off: that is tried again.
     failed = state.read(ctx.paths.state / "install.json").get("auto_update_failed") is True

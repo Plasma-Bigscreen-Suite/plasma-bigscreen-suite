@@ -181,6 +181,16 @@ def test_a_masked_timer_is_switched_off_and_a_missing_one_is_not(tmp_path, relea
     ]
 
 
+def test_a_first_install_of_ambient_without_updates_that_broke_off_is_remembered(tmp_path, release_server):
+    tv = television(tmp_path, release_server)
+    data = tv.ctx.paths.data / "plasma-ambient"
+    data.mkdir(parents=True)
+    (data / "no-auto-update").write_text("")
+    assert install.install(tv.ctx, "ambient", True, None) == 0
+    assert tv.installs() == ["plasma-ambient 1.0.0 args=--no-auto-update pin=v1.0.0"]
+    assert timers(tv) == {"bigscreen-suite"}
+
+
 def test_a_suite_timer_that_could_not_be_enabled_was_not_switched_off(tmp_path, release_server):
     tv = television(tmp_path, release_server)
     tv.ctx.system.environ["STUB_SYSTEMCTL_FAIL"] = "enable"

@@ -24,7 +24,7 @@ installed release next to its tested one.
 | Plasma Ambient | 04:50 + up to 30 min, `plasma-ambient-update.timer` | 2 min after | yes, while a release waits | yes, at most every 10 min | Update now in Ambient Settings (Advanced), `plasma-ambient update` |
 | Plasma Assist | 04:40 + up to 30 min, `plasma-assist-update.timer` | 2 min after | yes | yes, at most every 10 min | Update now in Assist Settings (Updates and reset) |
 | `bigscreen-suite` | 05:20 + up to 30 min, `bigscreen-suite-update.timer` | 2 min after | a night missed while asleep runs on wake | not needed: it has nothing on screen | `bigscreen-suite update` |
-| Bigscreen Bridge | 03:00 + up to 1 h, `bigscreen-bridge-update.timer` | no | no | no (it never switches during playback) | `systemctl --user start bigscreen-bridge-update.service` |
+| Bigscreen Bridge | 03:00 + up to 1 h, `bigscreen-bridge-update.timer` | no | no | no (it never switches during playback) | `bigscreen-bridge update`. `systemctl --user start bigscreen-bridge-update.service` only installs while its automatic updates are on; otherwise it just looks |
 | Bigscreen Remote | 04:30 + up to 30 min, `bigscreen-remote-update.timer` | no | a night missed while asleep runs on wake | no (it waits while Remote Settings is open) | `bigscreen-remote update` |
 
 What "in use" means: Glance waits while it shows something; Ambient while it shows pictures that
@@ -46,8 +46,8 @@ component's README.
 | Flimmer | Like Stremio TV, by the suite to the pinned release, once upstream has one. | `bigscreen-suite update --only flimmer` |
 | Home Assistant integration | HACS, in Home Assistant. | HACS |
 
-With `--no-auto-update` at install the suite's nightly run does not update applications, and
-VacuumTube's timer is turned off.
+With `--no-auto-update` at install the suite's nightly run does not update applications until its timer
+is switched on, and VacuumTube's timer is turned off.
 
 ## What the suite's own update does
 
@@ -82,10 +82,15 @@ VacuumTube's timer is turned off.
 | Plasma Glance | Nightly update switch in Glance Settings, or `systemctl --user disable --now plasma-glance-update.timer` | the switch, or `systemctl --user enable --now plasma-glance-update.timer` |
 | Plasma Ambient | Ambient Settings, Advanced, or `systemctl --user disable --now plasma-ambient-update.timer` | the switch, or `... enable --now plasma-ambient-update.timer` |
 | Plasma Assist | Automatic updates switch in Assist Settings, or `systemctl --user disable --now plasma-assist-update.timer` | the switch, or `... enable --now plasma-assist-update.timer` |
-| Bigscreen Bridge | `"update": {"auto": false}` in its config.json, or its installer with `--no-auto-update` | `"auto": true`, or its installer again |
+| Bigscreen Bridge | `"update": {"auto": false}` in its config.json, or its installer with `--no-auto-update` | `"auto": true`, then `systemctl --user enable --now bigscreen-bridge-update.timer` |
 | Bigscreen Remote | `systemctl --user disable --now bigscreen-remote-update.timer`, or its installer with `--no-auto-update` | `... enable --now bigscreen-remote-update.timer` |
 | VacuumTube's bridge build | `systemctl --user disable --now vacuumtube-bridge-update.timer` | `... enable --now vacuumtube-bridge-update.timer` |
 | `bigscreen-suite` | `systemctl --user disable --now bigscreen-suite-update.timer` | `systemctl --user enable --now bigscreen-suite-update.timer` |
+
+**Once off, they stay off.** Running the install line again without `--no-auto-update`, or having the
+suite install a newer release over an older one, does not turn on what was switched off, however that
+was done; `install` names what is off, with the command that switches it on. A component that was not
+there before starts with its updates on, unless the option is given.
 
 Without systemd, the same timers are run by the suite ([install.md](install.md#without-systemd)):
 `bigscreen-suite service auto-update <name>-update.timer on|off` in place of the `systemctl` lines.

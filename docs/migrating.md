@@ -4,23 +4,24 @@ For a television PC with an Intel or AMD processor (x86_64) and UEFI firmware th
 KDE neon and is to move to Fedora KDE 45 or Nura v26.12.
 
 **This is a test procedure, not a proven recipe.** The suite has never been run on a real Fedora or
-Nura television. Fedora has been tested in containers only; Nura not at all. The steps come from
-the source code and those container tests. That is why everything happens on a second drive, and
-the working one stays as it is.
+Nura television. On Fedora 45 it has run in a real Bigscreen session, but in an aarch64 virtual machine
+with virtual graphics, and on x86_64 in containers only; on Nura not at all. That is why everything
+happens on a second drive, and the working one stays as it is.
 
 What to expect today ([platforms.md](platforms.md) has the details):
 
 | | Fedora KDE 45 | Nura v26.12 |
 | --- | --- | --- |
-| Bridge (Home Assistant), Remote, Assist | **do not work yet** with Fedora's Python 3.15 ([why](platforms.md#fedora-kde-45)) | untested |
-| Glance | should work; built from source on the television | untested; must be built from source |
-| Ambient | should work | untested; must be built from source |
-| Applications (Flatpak) | untested | untested |
+| Bridge (Home Assistant) | worked in the virtual machine, without a real Home Assistant | untested |
+| Assist | 0.10.1 and newer worked there; [older ones do not start](platforms.md#fedora-kde-45) | untested |
+| Remote | **does not work yet** with Fedora's Python 3.15 ([why](platforms.md#fedora-kde-45)) | untested |
+| Glance | worked there; built from source on the television | untested; must be built from source |
+| Ambient | worked there, built from source; its prebuilt program ran in an x86_64 container | untested; must be built from source |
+| Applications (Flatpak) | Stremio TV and VacuumTube started there; playback untested | untested |
 
-If you need Home Assistant, the remote's extra buttons, CEC volume or the voice assistant, do not
-move to Fedora 45 yet: wait for releases that work with its Python (a fix for the bridge is in
-progress). You can still test the rest. There is an
-[untested workaround](platforms.md#fedora-kde-45); it changes `python3` for everything the user runs.
+If you need the remote's extra buttons or CEC volume, do not move to Fedora 45 yet: wait for a release
+of Remote that works with its Python. You can still test the rest. There is a
+[workaround](platforms.md#fedora-kde-45); it changes `python3` for everything the user runs.
 
 You need a second drive (an internal one or a fast USB SSD), a USB stick for the installer, a
 keyboard, and some place other than the television to keep the backup.
@@ -117,13 +118,17 @@ sudo dnf install plasma-bigscreen
 
 Restart, and choose the Plasma Bigscreen session on the login screen.
 
-Glance is built on the television, so it needs these build tools. Install them first, because
-Glance's installer names them only as `apt` packages:
+Glance is built on the television, so it needs these build tools. The last line is what Bridge Status
+and Assist need:
 
 ```sh
 sudo dnf install cmake gcc-c++ qt6-qtbase-devel qt6-qtdeclarative-devel \
-    qt6-qtmultimedia-devel qt6-qtwayland-devel layer-shell-qt-devel
+    qt6-qtmultimedia-devel qt6-qtwayland-devel layer-shell-qt-devel \
+    bigscreen-ui pipewire-utils wireplumber
 ```
+
+Home Assistant reaches the bridge on the ports 8765 and 8766. If it cannot, the
+[firewall](platforms.md#fedora-kde-45) may be in the way.
 
 ### Nura v26.12
 
@@ -151,7 +156,7 @@ user, follow [Without installing anything](platforms.md#ask-your-own-system). Th
   `root_steps` lists what an administrator still has to do.
 
 Stop here if Bigscreen itself is not running properly; the suite cannot fix that. On Fedora,
-remember that Bridge, Remote and Assist will not work even when they are not reported as blocked.
+Remote is reported as blocked (`python.no-dbus-next`) and does not work yet.
 
 ## 4. Restore the settings, then install
 
@@ -185,10 +190,12 @@ Options go after `sh -s --`:
 | `--all` | every application as well |
 | `--no-auto-update` | leave every automatic update off |
 
-On Fedora 45, install only what can work for now:
+On Fedora 45, leave Remote out for now, and install Assist with its own line, which brings its latest
+release, not the one the suite was tested with:
 
 ```sh
-curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/releases/latest/download/get.sh | sh -s -- --only glance,ambient
+curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-bigscreen-suite/releases/latest/download/get.sh | sh -s -- --only bridge,glance,ambient
+curl -fsSL https://github.com/Plasma-Bigscreen-Suite/plasma-assist/releases/latest/download/get.sh | sh
 ```
 
 Steps that need root are printed, never run. Run the printed commands yourself, log out and in if
@@ -230,7 +237,7 @@ a writable `/dev/uinput`. To see what a button sends:
 
 ```sh
 systemctl --user stop bigscreen-remote
-bigscreen-remote keys
+~/.local/share/bigscreen-remote/venv/bin/bigscreen-remote keys
 systemctl --user start bigscreen-remote
 ```
 
@@ -246,7 +253,7 @@ Only one program can use the adapter at a time.
 - [ ] The quick menu opens and closes: `plasma-glance open tv-controls`, then Back.
 - [ ] Ambient starts and stops: `plasma-ambient start`, then `plasma-ambient stop`.
 - [ ] Ambient starts by itself after the idle time you set.
-- [ ] Assist listens and shows its panel: `plasma-assist activate` (not on Fedora 45 yet).
+- [ ] Assist listens and shows its panel: `plasma-assist activate`.
 
 If Glance or Ambient is missing, run its install line again and read why the build stopped.
 
@@ -261,8 +268,6 @@ system's, and Fedora may ship those without H.264 or HEVC hardware decoding; thi
 Fedora 45. Adding a third-party repository for them is your choice. The suite never does it.
 
 ### Home Assistant
-
-Not possible on Fedora 45 until the bridge runs there.
 
 - [ ] `curl http://127.0.0.1:8765/health` answers on the television.
 - [ ] The television's entities are available again in Home Assistant, as the same device.

@@ -483,9 +483,22 @@ and in turn on more systems (next section): the probe on the real packages, ever
 `capabilities.toml` the image can look up, and the piped `get.sh` with that system's own `sh` and
 `sha256sum`. Each report is kept as an artifact. There is no desktop session, sound or device.
 
-In the Fedora containers dnf leaves a mirror that sends less than 200 KiB a second for ten seconds, as
-long as another is faster, and its downloads have a time limit: `tests/platforms/dnf-install.sh`. A job
-that reaches it fails and names the mirrors dnf gave up on.
+Every container of the CI gets its packages through `tests/platforms/install.sh`: a slow mirror is left
+for another, a download is tried four times, and all of them together have a time limit. A job that
+cannot install its packages fails and names the mirrors that were given up. What each package manager
+is told, and where that is documented:
+
+| | A slow mirror | A silent mirror | Documented in |
+|---|---|---|---|
+| dnf | `minrate`: 200 KiB a second, for ten seconds | `timeout` | dnf5.conf(5) |
+| zypper | `download.min_download_speed`, `..._time`: the same | the same, `download.connect_timeout` | zypp.conf(5) |
+| apt | no setting (`Dl-Limit` is a maximum): the attempt ends after two minutes | `Acquire::http::Timeout`: ten seconds, then the next of `apt-transport-mirror` | apt-transport-http(1), apt-transport-mirror(1) |
+| apk | no setting: the attempt ends after two minutes | `timeout`: ten seconds | apk(8) |
+| pacman | no setting: the attempt ends after two minutes | fixed: ten seconds, then the next `Server` | pacman.conf(5), `DisableDownloadTimeout` |
+| xbps | no setting: the attempt ends after two minutes | the same; `CONNECTION_TIMEOUT` is for connecting only | xbps-install(1) |
+
+When two attempts have failed, no mirror is fast enough; the last two take a slow one. Chimera Linux and
+KDE neon have one server each, which is asked again.
 
 ## Which systems a change is tested on
 

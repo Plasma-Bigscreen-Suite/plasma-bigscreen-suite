@@ -22,9 +22,8 @@ case "${1:-}" in
         install -D -m 644 "$here/neon-archive-keyring.asc" /etc/apt/keyrings/neon-archive-keyring.asc
         printf 'Types: deb\nURIs: %s\nSuites: noble\nComponents: main\nSigned-By: /etc/apt/keyrings/neon-archive-keyring.asc\n' \
             "$archive" > /etc/apt/sources.list.d/neon.sources
-        export DEBIAN_FRONTEND=noninteractive
-        apt-get update
-        apt-get install -y --no-install-recommends \
+        # The archive has no mirror: a slow or silent one is only asked again.
+        sh "$here/../../platforms/install.sh" \
             build-essential cmake pkg-config \
             qt6-base-dev qt6-declarative-dev qt6-multimedia-dev qt6-wayland-dev libwayland-dev \
             liblayershellqtinterface-dev qt6-multimedia qt6-wayland layer-shell-qt libgl1-mesa-dri \

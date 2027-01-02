@@ -70,14 +70,14 @@ jobs:
       container: fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c
       blackhole-hosts: ${{ inputs.blackhole-hosts }}
       # Fedora's mirrors can be out of step with each other for a while, so try again. What dnf is
-      # told, and the end of all its downloads, 45 minutes from now: tests/platforms/dnf-install.sh.
+      # told, and the end of all its downloads, 45 minutes from now: tests/platforms/install.sh.
       bootstrap: |
         mkdir -p /etc/dnf/libdnf5.conf.d
         printf '[main]\nminrate=200k\ntimeout=10\nmax_parallel_downloads=10\n' >/etc/dnf/libdnf5.conf.d/90-ci-mirrors.conf
-        echo "$(($(date +%s) + 2700))" >/run/dnf-deadline
+        echo "$(($(date +%s) + 2700))" >/run/install-deadline
         for attempt in 1 2 3 4; do
           if [ "$attempt" = 3 ]; then printf '[main]\nmax_parallel_downloads=10\n' >/etc/dnf/libdnf5.conf.d/90-ci-mirrors.conf; fi
-          left=$(($(cat /run/dnf-deadline) - $(date +%s)))
+          left=$(($(cat /run/install-deadline) - $(date +%s)))
           [ "$left" -gt 0 ] || { echo "No time is left for dnf"; exit 1; }
           timeout -k 10 "$left" dnf install -y git python3 bash && exit 0
           dnf clean metadata
